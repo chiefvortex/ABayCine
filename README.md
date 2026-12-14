@@ -103,7 +103,6 @@ Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
 - [ ] **Hidden Soft Skin Menu Unlock (`SoftSkinMenu`)** — Optional JPEG portrait softening toggle (with safe reset guard).
 - [ ] **Focus Bracketing** — Pure user-space automated focus-stacking capture via `libObj.so`.
 - [ ] **Native Playback Trash Guard** — Auto-detect Sony α7C Playback key ID so Trash always works as Delete in Playback without disabling `Trash/C -> Menu`.
-- [ ] **Community Contributions Welcome!** Pull Requests, FW 2.03 ports, and `.CUBE` LUT packs from the Sony BIONZ X community are always welcome under the MIT License.
 
 ---
 
