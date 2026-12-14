@@ -93,5 +93,15 @@ Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
 
 ---
 
+## 🙏 Credits & Acknowledgments / Ghi nhận nguồn mở
+
+ABayCine builds upon the incredible open-source reverse-engineering work of the Sony camera modding community:
+
+- **[Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE)** (`ma1co` & contributors, MIT License) — USB Mass Storage / Senser protocol (`vendor/pmca`).
+- **Sony BIONZ X / α7C Open-Plugin & LookPicker Community** (`QAQLeonard`, `nolan2628`, and contributors, MIT License) — clean-room SD/ZVLOOK01 parser (`zvc_sd.h`), `zvc_fl4` ISP LUT interface, `MenuA7C2` & `MenuTouchFull` modules.
+- See [LICENSE](LICENSE) (MIT) and [NOTICE](NOTICE) for full license details.
+
+---
+
 ## ⚠️ Disclaimer / Miễn trừ trách nhiệm
 For technical research and personal use on Sony α7C FW 2.03. Use at your own risk.
