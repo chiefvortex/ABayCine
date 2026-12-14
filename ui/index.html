@@ -451,6 +451,22 @@
       font-size: 12.5px;
       font-weight: 700;
     }
+    .prev-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .btn-mini {
+      border: 1px solid var(--border);
+      background: #10141d;
+      color: #cbd5e1;
+      font-size: 10.5px;
+      font-weight: 600;
+      padding: 4px 8px;
+      border-radius: 6px;
+      cursor: pointer;
+    }
+    .btn-mini:hover { border-color: var(--accent); color: #fff; }
     .toggle-ab {
       display: flex;
       align-items: center;
@@ -655,10 +671,15 @@
           <div class="lut-right">
             <div class="preview-card">
               <div class="prev-top">
-                <span id="prevTitle">Live LUT Preview — Kodak Portra 400</span>
-                <label class="toggle-ab">
-                  <input id="chkSplit" type="checkbox" checked onchange="renderPreview()" /> Split A/B
-                </label>
+                <span id="prevTitle">Live LUT Preview — ZV Standard (ST)</span>
+                <div class="prev-actions">
+                  <input id="photoInput" type="file" accept="image/*" style="display:none" onchange="onPhotoSelected(event)" />
+                  <button id="btnLoadPhoto" class="btn-mini" onclick="document.getElementById('photoInput').click()">🖼 Load Photo</button>
+                  <button id="btnResetChart" class="btn-mini" style="display:none" onclick="resetPreviewChart()">↺ Chart</button>
+                  <label class="toggle-ab">
+                    <input id="chkSplit" type="checkbox" checked onchange="renderPreview()" /> Split A/B
+                  </label>
+                </div>
               </div>
               <div class="canvas-wrap">
                 <canvas id="lutCanvas" width="520" height="235"></canvas>
@@ -705,6 +726,7 @@
     let selectedIdx = 0;
     let lang = 'en';
     let lastUsb = { connected: false, mode: '' };
+    let customPhotoImg = null;
 
     const I18N = {
       en: {
@@ -738,6 +760,8 @@
         dropSpan: 'Supports 1D/3D .CUBE (17/33/65) &amp; .BIN packs',
         btnPush: '⬆ Push to /ZVC/ABAYCINE.BIN',
         btnPack: '⟳ Convert &amp; Save As (.BIN)',
+        btnPhoto: '🖼 Load Photo',
+        btnChart: '↺ Chart',
         tagOrig: 'Original (Stock)',
         lblStr: 'Strength',
         lblSplit: 'A/B Split Ratio',
@@ -781,6 +805,8 @@
         dropSpan: 'Hỗ trợ 1D/3D .CUBE (17/33/65) &amp; gói .BIN',
         btnPush: '⬆ Chép vào /ZVC/ABAYCINE.BIN',
         btnPack: '⟳ Chuyển đổi &amp; Lưu file (.BIN)',
+        btnPhoto: '🖼 Chọn ảnh mẫu',
+        btnChart: '↺ Bảng màu',
         tagOrig: 'Gốc (Stock)',
         lblStr: 'Độ đậm (Strength)',
         lblSplit: 'Tỉ lệ chia A/B',
@@ -821,6 +847,8 @@
       document.querySelector('.drop-btn span').innerHTML = t.dropSpan;
       document.querySelector('.btn-push').textContent = t.btnPush;
       document.querySelector('.btn-pack').innerHTML = t.btnPack;
+      document.getElementById('btnLoadPhoto').textContent = t.btnPhoto;
+      document.getElementById('btnResetChart').textContent = t.btnChart;
       document.querySelector('.tag-l').textContent = t.tagOrig;
       const sls = document.querySelectorAll('.sl-grp label span');
       if (sls[0]) sls[0].textContent = t.lblStr;
@@ -954,13 +982,37 @@
       }
       if (res.looks && res.looks.length) {
         for (const lk of res.looks) {
-          if (looks.length < 18) looks.push(lk);
+          if (looks.length >= 18) looks.shift();
+          looks.push(lk);
         }
         selectedIdx = looks.length - 1;
         renderLutList();
         renderPreview();
-        document.getElementById('lutStatus').textContent = `Đã nạp thêm ${res.looks.length} LUT (tổng ${looks.length}/18 slot).`;
+        document.getElementById('lutStatus').textContent = `Loaded +${res.looks.length} LUT(s) (${looks.length}/18 slots).`;
       }
+    }
+
+    function onPhotoSelected(ev) {
+      const file = ev.target.files && ev.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (e) => {
+        const img = new Image();
+        img.onload = () => {
+          customPhotoImg = img;
+          document.getElementById('btnResetChart').style.display = 'inline-block';
+          renderPreview();
+        };
+        img.src = e.target.result;
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function resetPreviewChart() {
+      customPhotoImg = null;
+      document.getElementById('photoInput').value = '';
+      document.getElementById('btnResetChart').style.display = 'none';
+      renderPreview();
     }
 
     async function refreshSD() {
@@ -1104,7 +1156,16 @@
       const cv = document.getElementById('lutCanvas');
       const ctx = cv.getContext('2d');
       const w = cv.width, h = cv.height;
-      drawBaseScene(ctx, w, h);
+      if (customPhotoImg) {
+        ctx.fillStyle = '#0a0d13';
+        ctx.fillRect(0, 0, w, h);
+        const scale = Math.max(w / customPhotoImg.width, h / customPhotoImg.height);
+        const dw = customPhotoImg.width * scale;
+        const dh = customPhotoImg.height * scale;
+        ctx.drawImage(customPhotoImg, (w - dw) / 2, (h - dh) / 2, dw, dh);
+      } else {
+        drawBaseScene(ctx, w, h);
+      }
 
       const splitX = Math.round(w * splitRatio);
       const img = ctx.getImageData(0, 0, w, h);

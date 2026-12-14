@@ -76,21 +76,21 @@ def _make_s_curve(contrast: float = 1.0, lift: float = 0.0, gain: float = 1.0) -
 
 
 def get_builtin_presets() -> list[dict[str, Any]]:
-    res = []
-    for p in BUILTIN_PRESETS:
-        gamma = _make_s_curve(*p["curve_params"])
-        res.append({
+    from builtin_18_looks import BUILTIN_18_LOOKS
+    return [
+        {
             "id": p["id"],
             "name": p["name"],
             "color": p["color"],
-            "source": "Built-in",
+            "source": p["source"],
             "matrix": list(p["matrix"]),
-            "chroma": [0, 0, 0, 0, 128, 128, 128, 128],
-            "gamma": gamma,
-            "has_grid": 0,
-            "grid": [0] * 405,
-        })
-    return res
+            "chroma": list(p["chroma"]),
+            "gamma": list(p["gamma"]),
+            "has_grid": p["has_grid"],
+            "grid": list(p["grid"]),
+        }
+        for p in BUILTIN_18_LOOKS
+    ]
 
 
 def _trilinear(table: list[tuple[float, float, float]], size: int, r: float, g: float, b: float) -> tuple[float, float, float]:
