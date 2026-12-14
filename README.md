@@ -21,7 +21,7 @@ Adjustable live inside **`3 CINE → Bitrate`** on the camera:
 | **`150M/100M`** | **150 Mbps** | **100 Mbps** | **150 Mbps** |
 | **`200M/120M`** | **200 Mbps** | **120 Mbps** | **180 Mbps** |
 
-> *Tip: Always select Sony's highest stock bitrate slot (**4K 100M**, **1080p 50M**, or **120p 100M**) in the native Sony Menu so the numbers match 1:1. A **UHS-II V60 / V90** SD card is recommended for **4K 200 Mbps**.*
+> *Reading the label (`4K / 1080p`): The number **before `/`** is your **4K** bitrate (`150M` or `200M`), and the number **after `/`** is your **1080p (24p–60p)** bitrate (`100M` or `120M`). Always select Sony's highest stock bitrate slot (**4K 100M**, **1080p 50M**, or **120p 100M**) in the native Sony Menu so the numbers match 1:1. A **UHS-II V60 / V90** SD card is recommended for **4K 200 Mbps**.*
 
 #### 2. 1080p 4:2:2 Recording (`High 4:2:2` Profile 122)
 - Toggle inside **`3 CINE → 1080p 10b 4:2:2`** (supports **1080p 24p / 25p / 30p / 50p / 60p**; intentionally excluded from 100p/120p for 100% stability).
@@ -70,7 +70,7 @@ Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
 | **`150M/100M`** | **150 Mbps** | **100 Mbps** | **150 Mbps** |
 | **`200M/120M`** | **200 Mbps** | **120 Mbps** | **180 Mbps** |
 
-> *Mẹo tránh nhầm lẫn: Luôn chọn sẵn mức bitrate cao nhất trong menu gốc Sony (**4K 100M**, **1080p 50M**, hoặc **120p 100M**) để thông số trên menu `3 CINE` khớp 1:1. Khuyên dùng thẻ **UHS-II V60 / V90** khi quay **4K 200 Mbps**.*
+> *Cách đọc nhanh (`4K / 1080p`): Số **trước dấu `/`** là bitrate khi quay **4K** (`150M` hoặc `200M`), số **sau dấu `/`** là bitrate khi quay **1080p (24p–60p)** (`100M` hoặc `120M`). Hãy luôn chọn sẵn mức bitrate cao nhất trong menu gốc Sony (**4K 100M**, **1080p 50M**, hoặc **120p 100M**) để thông số trên menu `3 CINE` khớp 1:1. Khuyên dùng thẻ **UHS-II V60 / V90** khi quay **4K 200 Mbps**.*
 
 #### 2. Quay 1080p 4:2:2 (`High 4:2:2` Profile 122)
 - Bật trong **`3 CINE → 1080p 10b 4:2:2`** (hỗ trợ **1080p 24p / 25p / 30p / 50p / 60p**, không áp dụng cho 100p/120p để đảm bảo ổn định 100%).
