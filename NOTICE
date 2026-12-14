@@ -1,0 +1,19 @@
+ABayCine — Third-Party Licenses & Acknowledgments
+=================================================
+
+This project is released under the MIT License (see LICENSE).
+It builds upon and incorporates open-source components and research from:
+
+1. Sony-PMCA-RE (vendor/pmca)
+   - Author: ma1co and contributors
+   - License: MIT License
+   - Repository: https://github.com/ma1co/Sony-PMCA-RE
+
+2. Sony BIONZ X / a7C Open Plugin & LookPicker Research
+   - Clean-room SD/ZVLOOK01 parser (zvc_sd.h), zvc_fl4 kernel interface,
+     and MenuA7C2 / MenuTouchFull modules.
+   - License: MIT License
+
+3. Linux Kernel Module Note (kernel/cine_venc.c)
+   - The standalone kernel module cine_venc.c declares MODULE_LICENSE("GPL")
+     for compatibility with the Sony ILCE-7C Linux 3.0.27 kernel symbol loader.

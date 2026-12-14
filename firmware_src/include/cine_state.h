@@ -1,0 +1,219 @@
+/*
+ * CineA7C v3 — Unified Clean State (Context Guard + CineMenu + CineLookPicker)
+ */
+#ifndef CINE_STATE_H
+#define CINE_STATE_H
+
+#include <stdint.h>
+#include "a7c_fw203.h"
+#include "ui_cine.h"
+
+#define CINE_MAGIC          0x43413733u /* "CA73" */
+#define CINE_HOLD_MS        550u
+
+#define LP_TOTAL_ITEMS      19          /* 0 = Stock, 1..18 = LUT slots */
+#define LP_ROWS             5
+#define LP_NUM_PARAMS       6
+#define LP_PKT_BYTES        2048u
+#define LP_SD_BUF_BYTES     4096u
+
+/* Active overlay view (mutually exclusive floating dialogs) */
+enum {
+    CINE_VIEW_NONE   = 0,  /* Stock Live View (+ optional Cine HUD overlay) */
+    CINE_VIEW_MENU   = 1,  /* Independent floating Cine Menu (does NOT replace Sony Menu) */
+    CINE_VIEW_PICKER = 2   /* Independent Cine LookPicker (18 LUTs + 6-axis Tune + SD Import) */
+};
+
+/* Cine HUD overlay style on Live View */
+enum {
+    HUD_OFF     = 0,
+    HUD_ARRI    = 1,
+    HUD_SONY_FX = 2,
+    HUD_BMD     = 3,
+    HUD_BIG_SIX = 4,
+    HUD_COUNT   = 5
+};
+
+/* 16 real Aspect Ratio frame guides (+ OFF) */
+enum {
+    GUIDE_OFF   = 0,
+    GUIDE_276   = 1,  /* 2.76:1 Ultra Panavision */
+    GUIDE_239   = 2,  /* 2.39:1 Anamorphic Scope */
+    GUIDE_235   = 3,  /* 2.35:1 Cinemascope */
+    GUIDE_200   = 4,  /* 2.00:1 Univisium */
+    GUIDE_190   = 5,  /* 1.90:1 DCI Full */
+    GUIDE_185   = 6,  /* 1.85:1 Cinema Flat */
+    GUIDE_169   = 7,  /* 16:9   Widescreen */
+    GUIDE_166   = 8,  /* 1.66:1 European Flat */
+    GUIDE_32    = 9,  /* 3:2    Full Sensor */
+    GUIDE_143   = 10, /* 1.43:1 IMAX */
+    GUIDE_137   = 11, /* 1.37:1 Academy */
+    GUIDE_43    = 12, /* 4:3    Classic */
+    GUIDE_54    = 13, /* 5:4    Large Format */
+    GUIDE_11    = 14, /* 1:1    Square */
+    GUIDE_45    = 15, /* 4:5    Social Vertical */
+    GUIDE_916   = 16, /* 9:16   Reels / Vertical */
+    GUIDE_COUNT = 17
+};
+
+/* Cine Menu Tabs (4 vertical tabs on left column) */
+enum {
+    CM_TAB_HUD    = 0,
+    CM_TAB_LOOK   = 1,
+    CM_TAB_CINE   = 2,
+    CM_TAB_SYSTEM = 3,
+    CM_TAB_COUNT  = 4
+};
+
+/* LookPicker Tabs (3 clear tabs) */
+enum {
+    LP_TAB_LOOKS  = 0,
+    LP_TAB_TUNE   = 1,
+    LP_TAB_IMPORT = 2,
+    LP_TAB_COUNT  = 3
+};
+
+/* 6 real hardware ISP axes supported by zvc_fl4_fw203.ko */
+enum {
+    PAR_CONTRAST   = 0,
+    PAR_HIGHLIGHT  = 1,
+    PAR_SHADOW     = 2,
+    PAR_FADE       = 3,
+    PAR_SATURATION = 4,
+    PAR_STRENGTH   = 5
+};
+
+/* Per-slot 6-axis hardware ISP memory */
+struct lp_slot_adj {
+    int8_t  contrast;   /* -9..+9 */
+    int8_t  saturation; /* -9..+9 */
+    int8_t  highlight;  /* -9..+9 */
+    int8_t  shadow;     /* -9..+9 */
+    uint8_t fade;       /*  0..9  */
+    uint8_t strength10; /*  1..10 */
+    uint8_t pad[2];
+};
+
+/* Thread-safe input event ring (written by EventManager::push hook, drained on UI thread) */
+#define INPUT_Q_CAP 16
+struct input_queue {
+    volatile uint32_t head;
+    volatile uint32_t tail;
+    volatile uint32_t keys[INPUT_Q_CAP];
+};
+
+struct cine_app {
+    /* mlv2 Mods menu live status header (must stay at offset 0) */
+    uint32_t status_magic;     /* 0x46534c31u ("FSL1") */
+    char     status_text[16];
+
+    uint32_t magic;
+    int32_t  attached;
+    uint32_t ui_tid;
+    uint32_t last_tick_ms;
+
+    /* System handles & Ticker widget */
+    void    *ws_sys;
+    void    *infra_keys;
+    void    *ticker_layer;
+    uint32_t ticker_layer_id;
+    uintptr_t orig_ticker_vptr;
+    uintptr_t ticker_vtable[42];
+    uint8_t  ticker_buf[UI_PANEL_BYTES];
+
+    /* Shared Cine Rounded UI Engine */
+    struct ui_ctx ui;
+
+    /* Context Isolation (Live View vs Sony Menu vs Playback) */
+    volatile uint32_t hud_suppressed;     /* 1 while user opened Sony Menu / Settings / Playback */
+    volatile uint32_t playback_active;    /* 1 while user is inside Sony Playback */
+    volatile uint32_t active_view;        /* CINE_VIEW_NONE / MENU / PICKER */
+    uint32_t dirty;                       /* 1 = redraw needed on UI thread */
+
+    /* Hold-Trash detector (short press = Sony EVF/LCD intact; hold >= 550ms = Cine Menu) */
+    volatile uint32_t trash_down;
+    volatile uint32_t trash_down_ms;
+    volatile uint32_t trash_hold_fired;
+    volatile uint32_t trash_replaying;    /* 1 while re-injecting short Trash to Sony */
+    void             *evmgr_ptr;          /* captured EventManager* for safe short-press replay */
+
+    /* Input queue (input thread -> UI thread) */
+    struct input_queue inq;
+
+    /* Touch & Swipe state (independent of Menu Touch Full) */
+    uint32_t last_touch_state;
+    uint32_t swipe_mode;       /* 0=none, 1=left->right (Picker), 2=top->down (Menu) */
+    int32_t  swipe_x0;
+    int32_t  swipe_y0;
+    uint32_t swipe_t0;
+    int32_t  touch_down;
+    int32_t  touch_x;
+    int32_t  touch_y;
+    uint32_t wait_touch_release; /* Prevents swipe-lift from immediately closing overlay */
+
+    /* ---------------- Cine Menu State (2-column A7C nav) ---------------- */
+    int32_t  cm_tab;           /* 0..2 (HUD / LOOK / SYSTEM) */
+    int32_t  cm_focus_col;     /* 0 = Tab column (left), 1 = Item list (right) */
+    int32_t  cm_item;          /* 0..3 selected item inside current tab */
+
+    /* Cine HUD & Video Recording Settings */
+    int32_t  frame_guide;      /* GUIDE_OFF .. GUIDE_916 */
+    int32_t  center_mark;      /* 0=OFF, 1=CROSS, 2=CORNERS, 3=BOTH */
+    int32_t  rec_tally;        /* 0/1: 4-edge red cinema tally frame */
+    int32_t  venc_bitrate;     /* 0=STOCK(100M), 1=150M, 2=200M (real /proc/cine_venc B0..B2) */
+    int32_t  venc_422;         /* 0=4:2:0, 1=1080p 10-bit 4:2:2 (real /proc/cine_venc C0..C1) */
+    int32_t  venc_opengate;    /* 0=OFF, 1=Open Gate 3:2 6K 24p/25p (real /proc/cine_venc O0..O1) */
+    int32_t  lcd_color_idx;    /* 0..15 (7 = Stock Neutral) Monitor-Only LCD/EVF PanelColor */
+    int32_t  matte_dim;        /* 0=LINE, 1=DIM 50% */
+    volatile uint32_t last_key_id; /* Live hex key detector */
+    int32_t  opt_hold_trash;   /* 1 = Short-press Trash opens Cine Menu */
+    int32_t  opt_swipe_picker; /* 1 = Swipe Left opens LookPicker */
+    int32_t  opt_swipe_menu;   /* 1 = Swipe Top opens Cine Menu */
+
+    /* ---------------- Cine LookPicker State (Full 18 LUTs + 6 Tune + SD) ---------------- */
+    int32_t  lp_tab;           /* LP_TAB_LOOKS / TUNE / IMPORT */
+    int32_t  lp_focus_col;     /* 0 = Top tabs, 1 = Content list */
+    int32_t  lp_cursor;        /* 0 = Stock, 1..active_count */
+    int32_t  lp_scroll;        /* rolling 5-row window */
+    int32_t  lp_sel;           /* currently applied LUT slot (0..18) */
+    int32_t  lp_last_sel;      /* last non-zero LUT slot (1..18) */
+    int32_t  lp_ab_orig;       /* 1 = A/B comparing original Stock */
+    int32_t  lp_tune_idx;      /* 0..5 hardware axis */
+    int32_t  lp_tune_scroll;   /* 0..1 */
+    int32_t  lp_pack_cursor;   /* 0 = Built-in 18, 1..sd.pack_count */
+    int32_t  lp_pack_scroll;
+    int32_t  lp_pack_applied;
+    int32_t  lp_catalog_ready;
+    int32_t  lp_last_rc;
+    int32_t  lp_active_count;  /* 1..18 */
+    int32_t  lp_custom_pack;   /* 0 = Built-in, 1 = SD Pack */
+    uint32_t lp_cur_digest;
+
+    struct lp_slot_adj slot_adj[LP_TOTAL_ITEMS];
+    uint8_t  sd_buf[LP_SD_BUF_BYTES] __attribute__((aligned(8)));
+    uint8_t  pkt_buf[LP_PKT_BYTES];
+    char     look_names[LP_TOTAL_ITEMS][32];
+    char     pack_banner[36];
+};
+
+/* Global BSS state (linker places __smod_bss right after .text) */
+extern uint8_t __smod_bss[] __attribute__((visibility("hidden")));
+#define CINE_APP ((struct cine_app *)(void *)__smod_bss)
+
+/* Module APIs */
+void cine_menu_init(struct cine_app *app);
+void cine_menu_handle_key(struct cine_app *app, uint32_t key);
+void cine_menu_handle_touch(struct cine_app *app, int x, int y, int pressed);
+void cine_menu_render(struct cine_app *app);
+void cine_hud_render(struct cine_app *app);
+
+void cine_lp_init(struct cine_app *app);
+void cine_lp_open(struct cine_app *app);
+void cine_lp_handle_key(struct cine_app *app, uint32_t key);
+void cine_lp_handle_touch(struct cine_app *app, int x, int y, int pressed);
+void cine_lp_render(struct cine_app *app);
+void cine_lp_update_status(struct cine_app *app);
+int32_t cine_lp_apply_slot(struct cine_app *app, int32_t slot);
+void cine_lp_reset_active_adj(struct cine_app *app);
+
+#endif /* CINE_STATE_H */
