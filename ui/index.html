@@ -643,7 +643,7 @@
         <div class="console-card">
           <div class="console-hdr">ACTIVITY CONSOLE LOG</div>
           <div id="logBox" class="log-box">
-            <div>[READY] ABayCine v3.0 sẵn sàng. Bật máy lên Live View rồi cắm cáp USB (Mass Storage).</div>
+            <div id="logReadyLine">[READY] ABayCine v3.3 ready. Power on to Live View, then connect USB (Mass Storage).</div>
           </div>
         </div>
       </section>
@@ -854,6 +854,8 @@
       if (sls[0]) sls[0].textContent = t.lblStr;
       if (sls[1]) sls[1].textContent = t.lblSplit;
       document.getElementById('lutStatus').textContent = t.lutStatus;
+      const rl = document.getElementById('logReadyLine');
+      if (rl) rl.textContent = t.logReady;
       document.getElementById('usbSub').textContent = lastUsb.connected ? t.usbConn(lastUsb.mode) : t.usbWait;
     }
 
