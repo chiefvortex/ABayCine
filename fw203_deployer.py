@@ -117,7 +117,7 @@ class FW203Deployer:
         ver = self.tr.read_file("/version.txt").decode("ascii", errors="ignore").strip()
         if ver != FW203_VERSION:
             raise RuntimeError(
-                f"Chỉ hỗ trợ Sony A7C FW 2.03 ({FW203_VERSION}). Máy đang chạy: {ver or 'Unknown'}"
+                f"Only Sony a7C FW 2.03 ({FW203_VERSION}) is supported. Detected: {ver or 'Unknown'}"
             )
         return ver
 
@@ -137,7 +137,7 @@ class FW203Deployer:
             self.tr.run_sh("mkdir -p /tmp_bt/mlv2 /tmp_bt/mods")
 
     def install_ram(self) -> str:
-        self.log("Kiểm tra phiên bản FW 2.03...")
+        self.log("Verifying Sony a7C FW 2.03...")
         self.verify_fw203()
         self._ensure_tmp_bt()
 
@@ -152,35 +152,35 @@ class FW203Deployer:
             ("CineA7C_v3.mod", "/tmp_bt/mods/CineA7C_v3.mod"),
         ]
         for local_name, remote_path in files:
-            self.log(f"Đang nạp {local_name} -> {remote_path}...")
+            self.log(f"Uploading {local_name} -> {remote_path}...")
             data = (self.payload_dir / local_name).read_bytes()
             self._write_checked(remote_path, data)
 
         self.tr.run_sh("busybox chmod 700 /tmp_bt/mlv2_guard")
 
-        self.log("Nạp driver màu zvc_fl4.ko (CPU 0)...")
+        self.log("Loading color LUT driver zvc_fl4.ko (CPU 0)...")
         ins_rc, ins_out = self.tr.run_sh(
             "(grep -q '^zvc_fl4 ' /proc/modules || busybox taskset 0x1 insmod /tmp_bt/zvc_fl4.ko) 2>&1; echo RC=$?"
         )
         if ins_rc != 0 or "RC=0" not in ins_out:
-            raise RuntimeError(f"Không nạp được zvc_fl4_fw203.ko: {ins_out}")
+            raise RuntimeError(f"Failed to load zvc_fl4_fw203.ko: {ins_out}")
 
-        self.log("Nạp driver VENC Bitrate/4:2:2 cine_venc.ko (CPU 0)...")
+        self.log("Loading VENC Bitrate/4:2:2 driver cine_venc.ko (CPU 0)...")
         v_rc, v_out = self.tr.run_sh(
             "(grep -q '^cine_venc ' /proc/modules || busybox taskset 0x1 insmod /tmp_bt/cine_venc.ko) 2>&1; echo RC=$?"
         )
         if v_rc != 0 or "RC=0" not in v_out:
-            self.log(f"Cảnh báo cine_venc.ko: {v_out.strip()}")
+            self.log(f"Warning cine_venc.ko: {v_out.strip()}")
         else:
-            self.log("cine_venc.ko sẵn sàng (/proc/cine_venc)!")
+            self.log("cine_venc.ko ready (/proc/cine_venc)!")
 
-        self.log("Kiểm tra trạng thái mlv2_guard...")
+        self.log("Checking mlv2_guard state...")
         _, chk_out = self.tr.run_sh("/tmp_bt/mlv2_guard check /tmp_bt/mlv2.req 2>&1")
         if "MLV2_RESULT=0" not in chk_out:
-            raise RuntimeError(f"mlv2_guard check lỗi: {chk_out}")
+            raise RuntimeError(f"mlv2_guard check failed: {chk_out}")
 
         if "STATE hooks=stock" in chk_out:
-            self.log("Đang tiêm mlv2 vào im.elf (install)...")
+            self.log("Injecting mlv2 into im.elf (install)...")
             time.sleep(0.5)
             self.tr.run_sh(
                 "busybox rm -f /tmp_bt/mlv2_install.rc /tmp_bt/mlv2_install.log; "
@@ -198,15 +198,15 @@ class FW203Deployer:
                     break
             if rc_text != "0":
                 _, log_out = self.tr.run_sh("cat /tmp_bt/mlv2_install.log 2>/dev/null || true")
-                raise RuntimeError(f"mlv2_guard install lỗi (rc={rc_text or 'timeout'}): {log_out}")
+                raise RuntimeError(f"mlv2_guard install failed (rc={rc_text or 'timeout'}): {log_out}")
         else:
-            self.log("mlv2 đã chạy sẵn, đang hot-reload CineA7C_v3.mod...")
+            self.log("mlv2 already active, hot-reloading CineA7C_v3.mod...")
             self._write_checked("/tmp_bt/mlv2/reload", b"CineA7C_v3.mod\n")
 
-        return "Đã nạp CineA7C v3 lên RAM thành công! Rút cáp để test ngay (rút pin sẽ về zin)."
+        return "Pure-RAM deploy complete! Unplug USB cable to use immediately."
 
     def install_autoboot(self) -> str:
-        self.log("Kiểm tra phiên bản FW 2.03...")
+        self.log("Verifying Sony a7C FW 2.03...")
         self.verify_fw203()
         self._ensure_tmp_bt()
 
@@ -225,19 +225,19 @@ class FW203Deployer:
             ("CineA7C_v3.mod", "/setting/a7c_boot/sd/mods/CineA7C_v3.mod", "644"),
         ]
         for local_name, remote_path, mode in files:
-            self.log(f"Đang ghi {local_name} -> {remote_path}...")
+            self.log(f"Writing {local_name} -> {remote_path}...")
             data = (self.payload_dir / local_name).read_bytes()
             self._write_checked(remote_path, data)
             self.tr.run_sh(f"chmod {mode} {remote_path}")
 
-        self.log("Ghi /etc/ld.so.preload và sync...")
+        self.log("Writing /etc/ld.so.preload and syncing...")
         self.tr.run_sh("printf '/setting/a7c_boot/a7c_preload.so\\n' > /etc/ld.so.preload")
         self.tr.run_sh("chmod 644 /etc/ld.so.preload && sync")
-        return "Cài Auto-Boot CineA7C v3 (FW 2.03) thành công! Hãy tháo pin lắp lại để khởi động sạch."
+        return "Auto-Boot install complete! Power off and pull battery for 5s to reboot cleanly."
 
     def restore_stock(self) -> str:
-        self.log("Kiểm tra phiên bản FW 2.03...")
+        self.log("Verifying Sony a7C FW 2.03...")
         self.verify_fw203()
-        self.log("Đang gỡ bỏ /etc/ld.so.preload và /setting/a7c_boot...")
+        self.log("Removing /etc/ld.so.preload and /setting/a7c_boot...")
         self.tr.run_sh("rm -f /etc/ld.so.preload && rm -rf /setting/a7c_boot && sync")
-        return "Đã đưa máy ảnh Sony A7C FW 2.03 về zin 100%! Hãy tháo pin lắp lại."
+        return "Restored 100% factory stock! Power off and pull battery for 5s."
