@@ -25,6 +25,7 @@ class Api:
         return check_camera_usb()
 
     def install_mod(self, mode: str) -> dict:
+        dep = None
         try:
             dep = FW203Deployer(log_fn=self._log)
             if mode == "ram":
@@ -34,14 +35,21 @@ class Api:
             return {"ok": True, "message": msg}
         except Exception as exc:
             return {"ok": False, "message": str(exc)}
+        finally:
+            if dep is not None:
+                dep.tr.reset_conn()
 
     def restore_stock(self) -> dict:
+        dep = None
         try:
             dep = FW203Deployer(log_fn=self._log)
             msg = dep.restore_stock()
             return {"ok": True, "message": msg}
         except Exception as exc:
             return {"ok": False, "message": str(exc)}
+        finally:
+            if dep is not None:
+                dep.tr.reset_conn()
 
     # --- Color & LUTs Studio API ---
     def get_builtin_luts(self) -> list:

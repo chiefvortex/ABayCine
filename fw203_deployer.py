@@ -62,7 +62,24 @@ class CamTransport:
             sys.path.insert(0, str(vendor_dir))
         import cam  # type: ignore
         self._cam = cam
+        self.reset_conn()
         self._cam.C()
+
+    def reset_conn(self) -> None:
+        """Release any stale cached USB handle so replugging works without restarting the app."""
+        try:
+            old = getattr(self._cam, "_conn", None)
+            if old is not None:
+                try:
+                    old.stop()
+                except Exception:
+                    pass
+        except Exception:
+            pass
+        try:
+            self._cam._conn = None
+        except Exception:
+            pass
 
     def run_sh(self, cmd: str) -> tuple[int, str]:
         try:
