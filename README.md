@@ -1,9 +1,12 @@
-# ABayCine v3.0 — Sony α7C Cinema Suite (FW 2.03)
+# ABayCine v3.3 (Beta) — Sony α7C Cinema Suite (FW 2.03)
 
 **[English](#english) | [Tiếng Việt](#tiếng-việt)**
 
+> [!WARNING]
+> **BETA SOFTWARE / PHIÊN BẢN BETA:** This is an experimental personal open-source project provided **"as-is"** for educational & hobbyist use. Expect occasional bugs — use at your own risk (Pure RAM mode writes 0 bytes to Flash; pull battery 5s to return to stock).
+> *Đây là dự án cá nhân đang ở giai đoạn **Beta** chia sẻ phi lợi nhuận ("as-is"), không cam kết hỗ trợ hay bảo hành. Khuyên dùng chế độ **Pure RAM** (tháo pin 5 giây về zin 100%).*
+
 > **Pure-RAM Cinema Mod, Custom LUT Studio (`.CUBE → .BIN`), and Standalone Windows App exclusively for Sony α7C (`ILCE-7C`) Firmware `2.03` (`39119_08.2026013101`).**
-> *Zero Flash writes in Pure RAM mode — pull the battery for 5 seconds to return 100% to factory stock.*
 
 ---
 
