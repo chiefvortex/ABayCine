@@ -128,5 +128,12 @@ ABayCine builds upon the incredible open-source reverse-engineering work of the 
 
 ---
 
+## 💬 Feedback & Bug Reports / Góp ý & Báo lỗi
+
+Have feedback, suggestions, or bug reports after trying **ABayCine**? Drop a comment directly in the **[Feedback Thread (#1)](https://github.com/tinthien7918/ABayCine/issues/1)**!
+*Bạn dùng thử **ABayCine** thấy ổn hay gặp lỗi gì cứ để lại bình luận trực tiếp tại **[Luồng Góp ý (#1)](https://github.com/tinthien7918/ABayCine/issues/1)** nhé!*
+
+---
+
 ## ⚠️ Disclaimer / Miễn trừ trách nhiệm
 For technical research and personal use on Sony α7C FW 2.03. Use at your own risk.
