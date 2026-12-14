@@ -9,7 +9,8 @@ It builds upon and incorporates open-source components and research from:
    - License: MIT License
    - Repository: https://github.com/ma1co/Sony-PMCA-RE
 
-2. Sony BIONZ X / a7C Open Plugin & LookPicker Research
+2. sony-a7c-open-plugin (waisiwei17) & Sony BIONZ X Research Community
+   - Repository: https://github.com/waisiwei17/sony-a7c-open-plugin
    - Clean-room SD/ZVLOOK01 parser (zvc_sd.h), zvc_fl4 kernel interface,
      and MenuA7C2 / MenuTouchFull modules.
    - License: MIT License

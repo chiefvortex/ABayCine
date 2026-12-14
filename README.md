@@ -98,7 +98,8 @@ Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
 ABayCine builds upon the incredible open-source reverse-engineering work of the Sony camera modding community:
 
 - **[Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE)** (`ma1co` & contributors, MIT License) — USB Mass Storage / Senser protocol (`vendor/pmca`).
-- **Sony BIONZ X / α7C Open-Plugin & LookPicker Community** (`QAQLeonard`, `nolan2628`, and contributors, MIT License) — clean-room SD/ZVLOOK01 parser (`zvc_sd.h`), `zvc_fl4` ISP LUT interface, `MenuA7C2` & `MenuTouchFull` modules.
+- **[waisiwei17/sony-a7c-open-plugin](https://github.com/waisiwei17/sony-a7c-open-plugin)** (MIT License) — original Sony α7C open-plugin foundation, clean-room SD/ZVLOOK01 parser (`zvc_sd.h`), `zvc_fl4` ISP LUT interface, `MenuA7C2` & `MenuTouchFull` modules.
+- **Sony BIONZ X Modding Community** (`QAQLeonard`, `nolan2628`, and contributors) — BIONZ X firmware & camera plugin research.
 - See [LICENSE](LICENSE) (MIT) and [NOTICE](NOTICE) for full license details.
 
 ---
