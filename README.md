@@ -1,14 +1,64 @@
-# ABayCine — Sony α7C Cinema Suite (FW 2.03)
+# ABayCine v3.0 — Sony α7C Cinema Suite (FW 2.03)
 
-> **Pure-RAM Cinema Mod & Standalone Windows Installer exclusively for Sony α7C (`ILCE-7C`) Firmware `2.03` (`39119_08.2026013101`).**
-> *0 bytes written to Flash in RAM mode — pull the battery for 5 seconds to return 100% to factory stock.*
+**[English](#english) | [Tiếng Việt](#tiếng-việt)**
+
+> **Pure-RAM Cinema Mod, Custom LUT Studio (`.CUBE → .BIN`), and Standalone Windows App exclusively for Sony α7C (`ILCE-7C`) Firmware `2.03` (`39119_08.2026013101`).**
+> *Zero Flash writes in Pure RAM mode — pull the battery for 5 seconds to return 100% to factory stock.*
 
 ---
 
-## ✨ Tính năng chính (Key Features)
+<a id="english"></a>
+## 🇬🇧 English
 
-### 1. Nâng cấp Video Bitrate (Real-time VENC Patch)
-Thay đổi trực tiếp trong menu **`3 CINE → Bitrate`** (áp dụng cho XAVC S 4K và XAVC S HD):
+### ✨ Key Features
+
+#### 1. Upgraded Video Bitrates (Real-time VENC RAM Patch)
+Adjustable live inside **`3 CINE → Bitrate`** on the camera:
+
+| Preset | XAVC S 4K (24p / 25p / 30p) | XAVC S HD (24p / 25p / 30p / 50p / 60p) | XAVC S HD (100p / 120p) |
+| :--- | :---: | :---: | :---: |
+| **Stock (Default)** | **100 Mbps** | **50 Mbps** | **100 Mbps** |
+| **150M / 100M** | **150 Mbps** | **100 Mbps** | **150 Mbps** |
+| **200M / 120M** | **200 Mbps** | **120 Mbps** | **180 Mbps** |
+
+> *A **UHS-II V60 / V90** SD card is recommended for **4K 200 Mbps** recording.*
+
+#### 2. 1080p 4:2:2 Recording (`High 4:2:2` Profile 122)
+- Toggle inside **`3 CINE → 1080p 10b 4:2:2`** (supports **1080p 24p / 25p / 30p / 50p / 60p**; intentionally excluded from 100p/120p for 100% stability).
+- **100% Honest Technical Details:**
+  - **Chroma Subsampling:** **True 4:2:2** (doubles vertical chroma resolution vs stock 4:2:0 — cleaner edges, text, skin transitions, and chroma keying).
+  - **Encoder Bitstream:** `High 4:2:2` Profile (122), `yuv422p10le` (10-bit H.264 encoder pipeline + 100M/120M bitrate significantly reduces compression banding).
+  - **ISP Input Note:** The BIONZ X ISP YUV feed into VENC remains **8-bit (`val << 2`)** — this is **not True 10-bit sensor readout** like BIONZ XR bodies (α7C II / FX30).
+  - **Low Rolling Shutter:** Stock Full-Frame 1080p on α7C natively runs IMX410 **3×3 Hardware Pixel Binning (`2000×1124`)** with 1.00× Full-Frame FOV and ~10ms rolling shutter.
+
+#### 3. Custom LUT Studio (`.CUBE` / `.BIN` → SD `/ZVC/`)
+- Built-in desktop **Color & LUTs** tab with **EN / VI** UI switcher.
+- Import **1D/3D `.CUBE` (17/33/65)** or existing **`ZVLOOK01` `.BIN`** packs.
+- Interactive **Live LUT Preview** (Split A/B slider + Strength), **96-Point BIONZ X Tone Curve**, and **3×3 Color Matrix (+1024)**.
+- Auto-detects Sony SD cards and writes CRC32-verified **`/ZVC/ABAYCINE.BIN`** directly to your card.
+
+#### 4. 16 Transparent Aspect Guides + 18 Built-in Film LUTs + Full Touch Menu
+- **16 transparent Aspect Guides** floating cleanly over Sony's native Live View & HUD (`2.76:1`, `2.39:1`, `2.35:1`, `2.00:1`, `1.90:1`, `1.85:1`, `16:9`, `1.66:1`, `3:2`, `1.43:1`, `1.37:1`, `4:3`, `5:4`, `1:1`, `4:5`, `9:16`) + `Guide Matte` + `Markers` + `REC Tally Frame`.
+- **18 Film LUTs** + **6-axis hardware ISP Tune** (`zvc_fl4_fw203.ko`) + SD `/ZVC/*.BIN` import.
+- **Full Touch Menu** (`MenuTouchFull` + `MenuA7C2`).
+
+### 🚀 Installation & Safety
+1. **Requirements:** Sony α7C (`ILCE-7C`) on **FW 2.03**, Windows 10/11, USB-C data cable, Zadig (`libusb-win32` / `WinUSB`) driver, camera set to `USB Connection → Mass Storage`.
+2. **CRITICAL USB Boot Order:**
+   - **Unplug USB first**, power on the camera, and **wait until Live View appears (2–3 seconds)**.
+   - **Then plug in the USB cable.** *(Booting with USB already plugged in prevents Sony from clocking the ISP, causing `zvc_fl4.ko` to reboot the camera during loading).*
+3. Run **`ABayCine_v30.exe`** → choose **`Pure RAM (Recommended)`** or **`Auto-Boot`** → click **`Install to Camera`** → unplug USB when complete.
+4. **Controls on Camera:** Swipe down from top edge = **ABayCine Menu** · Swipe right from left edge = **LookPicker** · Half-press shutter = exit overlay immediately. *(Tip: turn `4 SYS → Trash/C -> Menu: OFF` if you want the Trash button to always act as native Delete in Playback).*
+
+---
+
+<a id="tiếng-việt"></a>
+## 🇻🇳 Tiếng Việt
+
+### ✨ Tính năng chính
+
+#### 1. Nâng cấp Video Bitrate (VENC RAM Patch trực tiếp)
+Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
 
 | Mức (Preset) | XAVC S 4K (24p / 25p / 30p) | XAVC S HD (24p / 25p / 30p / 50p / 60p) | XAVC S HD (100p / 120p) |
 | :--- | :---: | :---: | :---: |
@@ -18,59 +68,30 @@ Thay đổi trực tiếp trong menu **`3 CINE → Bitrate`** (áp dụng cho XA
 
 > *Khuyên dùng thẻ nhớ **UHS-II V60 / V90** khi quay mức **4K 200 Mbps**.*
 
-### 2. Chế độ 1080p 4:2:2 (High 4:2:2 Profile 122)
+#### 2. Quay 1080p 4:2:2 (`High 4:2:2` Profile 122)
 - Bật trong **`3 CINE → 1080p 10b 4:2:2`** (hỗ trợ **1080p 24p / 25p / 30p / 50p / 60p**, không áp dụng cho 100p/120p để đảm bảo ổn định 100%).
-- **Thông số kỹ thuật minh bạch (100% trung thực):**
-  - **Chroma Subsampling:** **4:2:2 thật** (gấp đôi độ phân giải màu dọc so với 4:2:0 gốc — viền màu, chữ và chroma key sắc nét hơn rõ rệt).
-  - **Encoder Bitstream:** `High 4:2:2` Profile (122), `yuv422p10le` (bộ mã hóa H.264 xử lý nội bộ 10-bit kết hợp bitrate 100M/120M giúp giảm mạnh banding khi nén).
-  - **Lưu ý độ sâu bit ISP:** Đường dẫn YUV từ ISP đẩy vào VENC của BIONZ X vẫn là **8-bit (`val << 2`)** — **không phải True 10-bit từ cảm biến** như các dòng BIONZ XR (α7C II / FX30).
-  - **Rolling Shutter thấp:** Trên α7C, chế độ 1080p Full-Frame zin đã sử dụng sẵn **3×3 Hardware Pixel Binning (`2000×1124`)** của cảm biến IMX410 (giữ nguyên góc rộng 1.00× Full-Frame, rolling shutter ~10ms).
+- **Thông số kỹ thuật minh bạch 100%:**
+  - **4:2:2 thật:** Gấp đôi độ phân giải màu dọc so với 4:2:0 gốc — viền màu, chữ và chroma key sắc nét hơn hẳn.
+  - **Encoder 10-bit H.264 (`yuv422p10le`) + 100M/120M:** Giảm mạnh banding khi nén ở vùng chuyển sắc.
+  - **Lưu ý nguồn ISP:** Đường dẫn YUV từ ISP vào VENC của BIONZ X vẫn là **8-bit (`val << 2`)** — **không phải True 10-bit từ cảm biến** như α7C II / FX30.
+  - **Rolling Shutter thấp (~10ms):** 1080p Full-Frame zin trên α7C đã chạy sẵn **3×3 Hardware Pixel Binning (`2000×1124`)** của IMX410, giữ nguyên góc rộng 1.00× Full-Frame.
 
-### 3. 16 Khung tỉ lệ điện ảnh trong suốt (Transparent Aspect Guides)
-- Nổi trong suốt trực tiếp trên Live View & HUD gốc Sony (không che icon thông số gốc, không khóa phím cứng).
-- Hỗ trợ đủ **16 tỉ lệ chuẩn điện ảnh & mạng xã hội:** `2.76:1`, `2.39:1`, `2.35:1`, `2.00:1`, `1.90:1`, `1.85:1`, `16:9`, `1.66:1`, `3:2`, `1.43:1`, `1.37:1`, `4:3`, `5:4`, `1:1`, `4:5`, `9:16`.
-- Kèm tùy chọn **Guide Matte (`LINE` / `DIM 50%`)**, **Markers (`CROSS` / `CORNERS` / `BOTH`)** và viền **REC Tally Frame**.
+#### 3. Custom LUT Studio (`.CUBE` / `.BIN` → Thẻ SD `/ZVC/`)
+- Tab **`Màu & LUTs`** tích hợp sẵn trong app Windows (hỗ trợ chuyển ngôn ngữ **EN / VI**).
+- Import file **`.CUBE` (1D/3D 17/33/65)** hoặc gói **`.BIN` (`ZVLOOK01`)**, xem trước **Live Split A/B Preview**, biểu đồ **Tone Curve 96 điểm** và **Ma trận màu 3×3 (+1024)**.
+- Tự nhận thẻ nhớ SD Sony và chép thẳng gói **`/ZVC/ABAYCINE.BIN`** đã kiểm định CRC32.
 
-### 4. LookPicker — 18 Film LUTs + 6-Axis ISP Tune + Thẻ SD `/ZVC/`
-- Tích hợp sẵn **18 màu phim điện ảnh** (Kodak, CineStill, Fuji...) xử lý trực tiếp bằng phần cứng ISP qua driver `zvc_fl4_fw203.ko`.
-- Tinh chỉnh trực tiếp **6 trục màu phần cứng**: Contrast, Saturation, Highlight, Shadow, Fade, Strength (10%–100%) + so sánh nhanh **A/B Bypass**.
-- Hỗ trợ nạp thêm gói màu tùy biến từ thẻ nhớ SD đặt trong thư mục `/ZVC/*.BIN`.
+#### 4. 16 Khung tỉ lệ trong suốt + 18 Film LUTs + Full Touch Menu
+- **16 khung Aspect Guides** nổi trong suốt trên Live View & HUD gốc Sony (`2.76:1`, `2.39:1`, `2.35:1`, `2.00:1`, `1.90:1`, `1.85:1`, `16:9`, `1.66:1`, `3:2`, `1.43:1`, `1.37:1`, `4:3`, `5:4`, `1:1`, `4:5`, `9:16`).
+- **18 màu phim điện ảnh** + **6 trục chỉnh ISP phần cứng** + nạp gói màu thẻ SD `/ZVC/*.BIN`.
+- **Cảm ứng toàn bộ Menu Sony** (`MenuTouchFull` + `MenuA7C2`).
 
-### 5. Full Touch Menu (`MenuTouchFull` + `MenuA7C2`)
-- Mở khóa cảm ứng đầy đủ trong Menu Sony và giao diện điều hướng nhanh.
-
----
-
-## 🚀 Hướng dẫn cài đặt & sử dụng (Installation)
-
-### Yêu cầu
-- Máy ảnh **Sony α7C (`ILCE-7C`)** đang chạy đúng Firmware **`2.03`**.
-- Máy tính Windows 10/11 + cáp USB-C truyền dữ liệu.
-- Driver **Zadig (`libusb-win32` / `WinUSB`)** cho Sony USB Mass Storage (`0x054C:0x0D29` và Service Mode `0x054C:0x0336`).
-- Trên máy ảnh: `Menu → Setup → USB Connection → Mass Storage`.
-
-### Quy trình nạp an toàn (QUAN TRỌNG!)
-> ⚠️ **Lưu ý bắt buộc khi nạp `zvc_fl4.ko`:**
-> 1. **Rút cáp USB ra trước**, bật nguồn máy ảnh và **chờ màn hình lên Live View (2–3 giây)**.
-> 2. **Sau khi đã lên Live View** mới cắm cáp USB kết nối với PC. *(Nếu cắm sẵn cáp lúc bật nguồn, Sony không cấp clock cho ISP khiến máy tự khởi động lại lúc nạp driver màu).*
-
-3. Mở **`ABayCine_v29.exe`** → chờ báo chấm xanh **Đã nhận Sony α7C (FW 2.03)**.
-4. Chọn **`Thử trên RAM (Khuyên dùng)`** (thuần RAM, tắt máy/rút pin về zin) hoặc **`Auto-Boot`**.
-5. Bấm **`Nạp ABayCine v29`** → chờ báo `HOÀN TẤT!` → rút cáp USB và sử dụng ngay.
-
-### Khôi phục về zin 100%
-- Nếu dùng chế độ **Thử trên RAM**: Chỉ cần tắt máy, tháo pin 5 giây là về zin 100%.
-- Nếu dùng chế độ **Auto-Boot**: Cắm cáp USB → mở `ABayCine_v29.exe` → bấm **`Restore về zin`**.
+### 🚀 Hướng dẫn cài đặt an toàn
+1. **Quy trình cắm cáp USB (QUAN TRỌNG):** **Rút cáp USB ra trước** → bật máy chờ lên **Live View (2–3 giây)** → **sau đó mới cắm cáp USB** (chế độ Mass Storage).
+2. Mở **`ABayCine_v30.exe`** → chọn **`Thử trên RAM (Khuyên dùng)`** hoặc **`Auto-Boot`** → bấm **`Nạp vào Máy ảnh`** → rút cáp USB và dùng ngay.
+3. **Thao tác trên máy:** Vuốt từ mép trên xuống = **ABayCine Menu** · Vuốt từ mép trái sang = **LookPicker** · Nhấn nửa cò chụp = thoát menu nổi ngay. *(Mẹo: tắt `4 SYS → Trash/C -> Menu: OFF` nếu muốn nút Thùng rác trong Playback luôn là nút Xóa zin).*
 
 ---
 
-## 🎮 Phím tắt & Thao tác nhanh trên máy ảnh
-- **Vuốt từ mép trên màn hình xuống:** Mở / đóng **ABayCine Menu** (`1 HUD` · `2 LOOK` · `3 CINE` · `4 SYS`).
-- **Vuốt từ mép trái màn hình sang phải:** Mở nhanh **LookPicker (18 Film LUTs)**.
-- **Nút Trash (Thùng rác):** Bấm nhanh để mở Cine Menu (có thể tắt trong **`4 SYS → Trash/C -> Menu: OFF`** nếu bạn muốn nút Thùng rác trong Playback luôn hoạt động như nút Xóa zin của Sony, khi đó mở Cine Menu bằng thao tác vuốt từ mép trên xuống).
-- **Nhấn nửa cò chụp (Half-press Shutter):** Thoát ngay menu nổi để quay/chụp tức thì.
-
----
-
-## ⚠️ Miễn trừ trách nhiệm (Disclaimer)
-Dự án này được phát triển cho mục đích nghiên cứu kỹ thuật và sử dụng cá nhân trên Sony α7C FW 2.03. Dù chế độ **Pure RAM** không ghi đè bất kỳ byte nào vào bộ nhớ Flash, người dùng tự chịu trách nhiệm khi sử dụng phần mềm không chính thức trên thiết bị của mình.
+## ⚠️ Disclaimer / Miễn trừ trách nhiệm
+For technical research and personal use on Sony α7C FW 2.03. Use at your own risk.
