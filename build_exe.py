@@ -11,12 +11,14 @@ HERE = Path(__file__).resolve().parent
 
 def main() -> None:
     exe_name = sys.argv[1] if len(sys.argv) > 1 else "ABayCine"
+    ico = HERE / "ui" / "abaycine.ico"
     cmd = [
         sys.executable, "-m", "PyInstaller",
         "--noconfirm",
         "--onefile",
         "--windowed",
         "--name", exe_name,
+        *(["--icon", str(ico)] if ico.exists() else []),
         "--add-data", f"{HERE / 'ui'};ui",
         "--add-data", f"{HERE / 'payload'};payload",
         "--add-data", f"{HERE / 'vendor'};vendor",
