@@ -18,19 +18,20 @@
 #### 1. Upgraded Video Bitrates (Real-time VENC RAM Patch)
 Adjustable live inside **`3 CINE → Bitrate`** on the camera:
 
-| Menu Display (`3 CINE → Bitrate`) | XAVC S 4K (set `100M` in Sony menu) | XAVC S HD 24p–60p (set `50M` in Sony menu) | XAVC S HD 100p/120p (set `100M` in Sony menu) |
+| Menu Display (`3 CINE → Bitrate`) | XAVC S 4K (set `100M` in Sony menu) | XAVC S HD 50p/60p (set `50M` in Sony menu) | XAVC S HD 100p/120p (set `100M` in Sony menu) |
 | :--- | :---: | :---: | :---: |
 | **`STOCK`** | **100 Mbps** (Stock) | **50 Mbps** (Stock) | **100 Mbps** (Stock) |
-| **`150M/100M`** | **150 Mbps** | **100 Mbps** | **150 Mbps** |
-| **`200M/120M`** | **200 Mbps** | **120 Mbps** | **180 Mbps** |
+| **`150M/100M`** | **150 Mbps** ✅ | **100 Mbps** *(untested)* | **150 Mbps** *(untested)* |
+| **`200M/120M`** | **200 Mbps** ✅ | **120 Mbps** *(untested)* | **180 Mbps** *(untested)* |
 
-> *Reading the label (`4K / 1080p`): The number **before `/`** is your **4K** bitrate (`150M` or `200M`), and the number **after `/`** is your **1080p (24p–60p)** bitrate (`100M` or `120M`). Always select Sony's highest stock bitrate slot (**4K 100M**, **1080p 50M**, or **120p 100M**) in the native Sony Menu so the numbers match 1:1. A **UHS-II V60 / V90** SD card is recommended for **4K 200 Mbps**.*
+> *Reading the label (`4K / 1080p`): The number **before `/`** is your **4K** bitrate (`150M` or `200M`), and the number **after `/`** is your **1080p 50p/60p** bitrate (`100M` or `120M`). Always select Sony's highest stock bitrate slot (**4K 100M**, **1080p 50p/60p 50M**, or **100p/120p 100M**) in the native Sony Menu so the numbers match 1:1. A **UHS-II V60 / V90** SD card is recommended for **4K 200 Mbps**.*
+> *Testing status: **4K 150M / 200M** and **1080p 60p 4:2:2 @ STOCK (50M)** have been verified on short test clips. **1080p 50p/60p (100M/120M)**, **1080p 100p/120p (150M/180M)**, and combining **4:2:2 + 100M/120M** are implemented in code but **not yet hardware-verified** (1080p 24p/25p/30p currently stay at stock bitrate).*
 
 #### 2. 1080p 4:2:2 Recording (`High 4:2:2` Profile 122)
 - Toggle inside **`3 CINE → 1080p 10b 4:2:2`** (supports **1080p 24p / 25p / 30p / 50p / 60p**; intentionally excluded from 100p/120p for 100% stability).
 - **100% Honest Technical Details:**
   - **Chroma Subsampling:** **True 4:2:2** (doubles vertical chroma resolution vs stock 4:2:0 — cleaner edges, text, skin transitions, and chroma keying).
-  - **Encoder Bitstream:** `High 4:2:2` Profile (122), `yuv422p10le` (10-bit H.264 encoder pipeline + 100M/120M bitrate significantly reduces compression banding).
+  - **Encoder Bitstream:** `High 4:2:2` Profile (122), `yuv422p10le` (10-bit H.264 encoder pipeline helps reduce compression rounding/banding; combining with `100M/120M` bitrate is experimental/untested).
   - **ISP Input Note:** The BIONZ X ISP YUV feed into VENC remains **8-bit (`val << 2`)** — this is **not True 10-bit sensor readout** like BIONZ XR bodies (α7C II / FX30).
   - **Low Rolling Shutter:** Stock Full-Frame 1080p on α7C natively runs IMX410 **3×3 Hardware Pixel Binning (`2000×1124`)** with 1.00× Full-Frame FOV and ~10ms rolling shutter.
 
@@ -67,19 +68,20 @@ Adjustable live inside **`3 CINE → Bitrate`** on the camera:
 #### 1. Nâng cấp Video Bitrate (VENC RAM Patch trực tiếp)
 Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
 
-| Hiển thị (`3 CINE → Bitrate`) | XAVC S 4K (chọn `100M` ở menu Sony) | XAVC S HD 24p–60p (chọn `50M` ở menu Sony) | XAVC S HD 100p/120p (chọn `100M` ở menu Sony) |
+| Hiển thị (`3 CINE → Bitrate`) | XAVC S 4K (chọn `100M` ở menu Sony) | XAVC S HD 50p/60p (chọn `50M` ở menu Sony) | XAVC S HD 100p/120p (chọn `100M` ở menu Sony) |
 | :--- | :---: | :---: | :---: |
 | **`STOCK`** | **100 Mbps** (Zin) | **50 Mbps** (Zin) | **100 Mbps** (Zin) |
-| **`150M/100M`** | **150 Mbps** | **100 Mbps** | **150 Mbps** |
-| **`200M/120M`** | **200 Mbps** | **120 Mbps** | **180 Mbps** |
+| **`150M/100M`** | **150 Mbps** ✅ | **100 Mbps** *(chưa test)* | **150 Mbps** *(chưa test)* |
+| **`200M/120M`** | **200 Mbps** ✅ | **120 Mbps** *(chưa test)* | **180 Mbps** *(chưa test)* |
 
-> *Cách đọc nhanh (`4K / 1080p`): Số **trước dấu `/`** là bitrate khi quay **4K** (`150M` hoặc `200M`), số **sau dấu `/`** là bitrate khi quay **1080p (24p–60p)** (`100M` hoặc `120M`). Hãy luôn chọn sẵn mức bitrate cao nhất trong menu gốc Sony (**4K 100M**, **1080p 50M**, hoặc **120p 100M**) để thông số trên menu `3 CINE` khớp 1:1. Khuyên dùng thẻ **UHS-II V60 / V90** khi quay **4K 200 Mbps**.*
+> *Cách đọc nhanh (`4K / 1080p`): Số **trước dấu `/`** là bitrate khi quay **4K** (`150M` hoặc `200M`), số **sau dấu `/`** là bitrate khi quay **1080p 50p/60p** (`100M` hoặc `120M`). Hãy luôn chọn sẵn mức bitrate cao nhất trong menu gốc Sony (**4K 100M**, **1080p 50p/60p 50M**, hoặc **100p/120p 100M**) để thông số trên menu `3 CINE` khớp 1:1. Khuyên dùng thẻ **UHS-II V60 / V90** khi quay **4K 200 Mbps**.*
+> *Trạng thái kiểm thử: Đã xác nhận quay thực tế (clip ngắn) ở **4K 150M / 200M** và **1080p 60p 4:2:2 ở mức STOCK (50M)**. Các mức **1080p 50p/60p (100M/120M)**, **1080p 100p/120p (150M/180M)** và **kết hợp 4:2:2 + 100M/120M** hiện mới có trong code, **chưa test thực tế trên máy** (1080p 24p/25p/30p hiện giữ nguyên bitrate gốc).*
 
 #### 2. Quay 1080p 4:2:2 (`High 4:2:2` Profile 122)
 - Bật trong **`3 CINE → 1080p 10b 4:2:2`** (hỗ trợ **1080p 24p / 25p / 30p / 50p / 60p**, không áp dụng cho 100p/120p để đảm bảo ổn định 100%).
 - **Thông số kỹ thuật minh bạch 100%:**
   - **4:2:2 thật:** Gấp đôi độ phân giải màu dọc so với 4:2:0 gốc — viền màu, chữ và chroma key sắc nét hơn hẳn.
-  - **Encoder 10-bit H.264 (`yuv422p10le`) + 100M/120M:** Giảm mạnh banding khi nén ở vùng chuyển sắc.
+  - **Encoder 10-bit H.264 (`yuv422p10le`):** Giảm sai số làm tròn/banding khi nén ở vùng chuyển sắc (việc kết hợp thêm `100M/120M` hiện chưa test thực tế).
   - **Lưu ý nguồn ISP:** Đường dẫn YUV từ ISP vào VENC của BIONZ X vẫn là **8-bit (`val << 2`)** — **không phải True 10-bit từ cảm biến** như α7C II / FX30.
   - **Rolling Shutter thấp (~10ms):** 1080p Full-Frame zin trên α7C đã chạy sẵn **3×3 Hardware Pixel Binning (`2000×1124`)** của IMX410, giữ nguyên góc rộng 1.00× Full-Frame.
 
