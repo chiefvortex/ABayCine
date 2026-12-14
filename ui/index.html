@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ABayCine v29 — Sony α7C Cinema Suite</title>
+  <style>
+    :root {
+      --bg: #07090d;
+      --card: rgba(20, 25, 36, 0.88);
+      --border: rgba(255, 255, 255, 0.08);
+      --border-hi: rgba(245, 166, 35, 0.45);
+      --amber: #f5a623;
+      --amber-2: #ffbe4f;
+      --teal: #2dd4bf;
+      --red: #f43f5e;
+      --text: #f8fafc;
+      --dim: #94a3b8;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+      background:
+        radial-gradient(650px circle at 92% -10%, rgba(245, 166, 35, 0.14), transparent 55%),
+        radial-gradient(500px circle at 5% 110%, rgba(45, 212, 191, 0.09), transparent 50%),
+        var(--bg);
+      color: var(--text);
+      padding: 20px 22px;
+      user-select: none;
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+    }
+    .logo-mark {
+      width: 34px;
+      height: 34px;
+      border-radius: 10px;
+      background: linear-gradient(135deg, var(--amber), #d97706);
+      display: grid;
+      place-items: center;
+      font-weight: 900;
+      font-size: 14px;
+      color: #0b0d11;
+      box-shadow: 0 4px 16px rgba(245, 166, 35, 0.35);
+    }
+    .brand-txt h1 {
+      font-size: 19px;
+      font-weight: 800;
+      letter-spacing: 0.4px;
+      line-height: 1.1;
+    }
+    .brand-txt span {
+      font-size: 11px;
+      color: var(--dim);
+      letter-spacing: 0.6px;
+      text-transform: uppercase;
+    }
+    .badge-fw {
+      font-size: 11px;
+      font-weight: 700;
+      padding: 5px 11px;
+      border-radius: 999px;
+      background: rgba(245, 166, 35, 0.12);
+      color: var(--amber-2);
+      border: 1px solid rgba(245, 166, 35, 0.35);
+    }
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+      margin-bottom: 14px;
+    }
+    .chip {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 9px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      color: #cbd5e1;
+    }
+    .chip b { color: var(--amber-2); }
+    .usb-pill {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 11px 14px;
+      border-radius: 13px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      margin-bottom: 14px;
+      font-size: 12.5px;
+    }
+    .usb-left { display: flex; align-items: center; gap: 10px; }
+    .dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: #64748b;
+      flex-shrink: 0;
+    }
+    .dot.on {
+      background: var(--teal);
+      box-shadow: 0 0 12px rgba(45, 212, 191, 0.75);
+    }
+    .usb-tip {
+      font-size: 11px;
+      color: var(--amber-2);
+      opacity: 0.9;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1.25fr 0.75fr;
+      gap: 12px;
+      margin-bottom: 13px;
+    }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 15px;
+      padding: 15px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 11px;
+    }
+    .card.featured {
+      border-color: rgba(245, 166, 35, 0.28);
+    }
+    .card h2 {
+      font-size: 14.5px;
+      font-weight: 700;
+      margin-bottom: 4px;
+    }
+    .card p {
+      font-size: 11.8px;
+      color: var(--dim);
+      line-height: 1.45;
+    }
+    .mode-row {
+      display: flex;
+      gap: 5px;
+      background: rgba(7, 9, 13, 0.75);
+      padding: 4px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+    }
+    .mode-btn {
+      flex: 1;
+      border: none;
+      background: transparent;
+      color: var(--dim);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 7px 8px;
+      border-radius: 7px;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    .mode-btn.active {
+      background: linear-gradient(135deg, var(--amber), #e59312);
+      color: #090b0f;
+    }
+    .btn {
+      width: 100%;
+      border: none;
+      border-radius: 11px;
+      padding: 10px 14px;
+      font-size: 13px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--amber), #e59312);
+      color: #090b0f;
+      box-shadow: 0 4px 14px rgba(245, 166, 35, 0.25);
+    }
+    .btn-primary:hover:not(:disabled) { filter: brightness(1.08); }
+    .btn-danger {
+      background: rgba(244, 63, 94, 0.12);
+      color: #fda4af;
+      border: 1px solid rgba(244, 63, 94, 0.35);
+    }
+    .btn-danger:hover:not(:disabled) { background: rgba(244, 63, 94, 0.22); }
+    .log-box {
+      background: #05070a;
+      border: 1px solid var(--border);
+      border-radius: 13px;
+      padding: 11px 13px;
+      height: 118px;
+      overflow-y: auto;
+      font-family: Consolas, monospace;
+      font-size: 11.2px;
+      color: #cbd5e1;
+      line-height: 1.5;
+    }
+    .log-ok { color: var(--teal); }
+    .log-err { color: #fb7185; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="brand">
+      <div class="logo-mark">A7C</div>
+      <div class="brand-txt">
+        <h1>ABayCine <span style="color:var(--amber-2);font-size:12px;">v29</span></h1>
+        <span>Sony α7C Cinema Suite · Pure RAM</span>
+      </div>
+    </div>
+    <span class="badge-fw">ILCE-7C · FW 2.03</span>
+  </div>
+
+  <div class="chips">
+    <span class="chip"><b>4K</b> 150M / 200M</span>
+    <span class="chip"><b>1080p60</b> 10-bit 4:2:2</span>
+    <span class="chip"><b>16</b> Aspect Guides</span>
+    <span class="chip"><b>18</b> Film LUTs + SD</span>
+    <span class="chip"><b>Touch</b> Full Menu</span>
+  </div>
+
+  <div class="usb-pill">
+    <div class="usb-left">
+      <div id="usbDot" class="dot"></div>
+      <div id="usbText">Đang quét kết nối USB Sony α7C...</div>
+    </div>
+    <span class="usb-tip">Bật lên Live View rồi mới cắm cáp</span>
+  </div>
+
+  <div class="grid">
+    <div class="card featured">
+      <div>
+        <h2>Nạp CineA7C v3 (Stable)</h2>
+        <p>Bitrate 4K/HD, 1080p 10-bit 4:2:2, 16 khung tỉ lệ trong suốt, LookPicker 18 LUT + 6 trục ISP.</p>
+      </div>
+      <div class="mode-row">
+        <button id="mRam" class="mode-btn active" onclick="setMode('ram')">Thử trên RAM (Khuyên dùng)</button>
+        <button id="mAuto" class="mode-btn" onclick="setMode('autoboot')">Auto-Boot</button>
+      </div>
+      <button id="btnInstall" class="btn btn-primary" onclick="runInstall()">Nạp ABayCine v29</button>
+    </div>
+
+    <div class="card">
+      <div>
+        <h2>Về zin 100%</h2>
+        <p>Gỡ sạch <code>ld.so.preload</code> & <code>a7c_boot</code>, khôi phục máy về nguyên bản Sony.</p>
+      </div>
+      <button id="btnRestore" class="btn btn-danger" onclick="runRestore()">Restore về zin</button>
+    </div>
+  </div>
+
+  <div id="logBox" class="log-box">
+    <div>Sẵn sàng. Bật máy không cắm cáp → chờ lên Live View → cắm cáp USB (Mass Storage) rồi bấm Nạp.</div>
+  </div>
+
+  <script>
+    let installMode = 'ram';
+    let busy = false;
+
+    function setMode(m) {
+      installMode = m;
+      document.getElementById('mAuto').classList.toggle('active', m === 'autoboot');
+      document.getElementById('mRam').classList.toggle('active', m === 'ram');
+    }
+
+    function addLog(msg, cls = '') {
+      const box = document.getElementById('logBox');
+      const div = document.createElement('div');
+      if (cls) div.className = cls;
+      div.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
+      box.appendChild(div);
+      box.scrollTop = box.scrollHeight;
+    }
+
+    function setBusy(b) {
+      busy = b;
+      document.getElementById('btnInstall').disabled = b;
+      document.getElementById('btnRestore').disabled = b;
+    }
+
+    async function pollUsb() {
+      if (!window.pywebview || !window.pywebview.api) return;
+      try {
+        const st = await window.pywebview.api.check_usb();
+        const dot = document.getElementById('usbDot');
+        const txt = document.getElementById('usbText');
+        if (st.connected) {
+          dot.classList.add('on');
+          txt.textContent = `Đã nhận Sony α7C (${st.pid} · ${st.mode}) — Sẵn sàng FW 2.03`;
+        } else {
+          dot.classList.remove('on');
+          txt.textContent = 'Chưa thấy Sony α7C (Bật lên Live View rồi cắm cáp USB)';
+        }
+      } catch (e) {}
+    }
+
+    async function runInstall() {
+      if (busy) return;
+      setBusy(true);
+      addLog(installMode === 'autoboot' ? 'Bắt đầu cài Auto-Boot (FW 2.03)...' : 'Bắt đầu nạp thử lên RAM (FW 2.03)...');
+      try {
+        const res = await window.pywebview.api.install_mod(installMode);
+        if (res && res.ok) {
+          addLog('HOÀN TẤT! Rút cáp USB và sử dụng ngay trên máy ảnh.', 'log-ok');
+        } else {
+          addLog('Lỗi: ' + (res && res.error ? res.error : 'Không rõ nguyên nhân'), 'log-err');
+        }
+      } catch (e) {
+        addLog('Lỗi gọi API: ' + e, 'log-err');
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    async function runRestore() {
+      if (busy) return;
+      if (!confirm('Bạn có chắc muốn gỡ sạch mod và khôi phục máy ảnh về 100% zin?')) return;
+      setBusy(true);
+      addLog('Đang khôi phục về zin 100%...');
+      try {
+        const res = await window.pywebview.api.restore_stock();
+        if (res && res.ok) {
+          addLog('ĐÃ KHÔI PHỤC VỀ ZIN 100%! Hãy tắt máy, tháo pin 5 giây rồi bật lại.', 'log-ok');
+        } else {
+          addLog('Lỗi khôi phục: ' + (res && res.error ? res.error : 'Không rõ'), 'log-err');
+        }
+      } catch (e) {
+        addLog('Lỗi gọi API: ' + e, 'log-err');
+      } finally {
+        setBusy(false);
+      }
+    }
+
+    setInterval(pollUsb, 1500);
+    window.addEventListener('pywebviewready', pollUsb);
+  </script>
+</body>
+</html>
