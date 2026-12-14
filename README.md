@@ -24,7 +24,7 @@ Adjustable live inside **`3 CINE → Bitrate`** on the camera:
 | **`150M/100M`** | **150 Mbps** ✅ | **100 Mbps** *(untested)* | **150 Mbps** *(untested)* |
 | **`200M/120M`** | **200 Mbps** ✅ | **120 Mbps** *(untested)* | **180 Mbps** *(untested)* |
 
-> *Reading the label (`4K / 1080p`): The number **before `/`** is your **4K** bitrate (`150M` or `200M`), and the number **after `/`** is your **1080p 50p/60p** bitrate (`100M` or `120M`). Always select Sony's highest stock bitrate slot (**4K 100M**, **1080p 50p/60p 50M**, or **100p/120p 100M**) in the native Sony Menu so the numbers match 1:1. A **UHS-II V60 / V90** SD card is recommended for **4K 200 Mbps**.*
+> *Reading the label (`4K / 1080p60`): The number **before `/`** is your **4K** bitrate (`150M` or `200M`), and the number **after `/`** is your **1080p 50p/60p** bitrate (`100M` or `120M`). **Note:** `1080p 100p/120p` is NOT `100M/120M` — it boosts to **`150M` / `180M`** (omitted from the on-camera label due to menu width). Always select Sony's highest stock bitrate slot (**4K 100M**, **1080p 50p/60p 50M**, or **100p/120p 100M**) in the native Sony Menu so the numbers match 1:1. A **UHS-II V60 / V90** SD card is recommended for **4K 200M** and **1080p 120p 180M**.*
 > *Testing status: **4K 150M / 200M** and **1080p 60p 4:2:2 @ STOCK (50M)** have been verified on short test clips. **1080p 50p/60p (100M/120M)**, **1080p 100p/120p (150M/180M)**, and combining **4:2:2 + 100M/120M** are implemented in code but **not yet hardware-verified** (1080p 24p/25p/30p currently stay at stock bitrate).*
 
 #### 2. 1080p 4:2:2 Recording (`High 4:2:2` Profile 122)
@@ -74,7 +74,7 @@ Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
 | **`150M/100M`** | **150 Mbps** ✅ | **100 Mbps** *(chưa test)* | **150 Mbps** *(chưa test)* |
 | **`200M/120M`** | **200 Mbps** ✅ | **120 Mbps** *(chưa test)* | **180 Mbps** *(chưa test)* |
 
-> *Cách đọc nhanh (`4K / 1080p`): Số **trước dấu `/`** là bitrate khi quay **4K** (`150M` hoặc `200M`), số **sau dấu `/`** là bitrate khi quay **1080p 50p/60p** (`100M` hoặc `120M`). Hãy luôn chọn sẵn mức bitrate cao nhất trong menu gốc Sony (**4K 100M**, **1080p 50p/60p 50M**, hoặc **100p/120p 100M**) để thông số trên menu `3 CINE` khớp 1:1. Khuyên dùng thẻ **UHS-II V60 / V90** khi quay **4K 200 Mbps**.*
+> *Cách đọc nhanh (`4K / 1080p60`): Số **trước dấu `/`** là bitrate khi quay **4K** (`150M` hoặc `200M`), số **sau dấu `/`** là bitrate khi quay **1080p 50p/60p** (`100M` hoặc `120M`). **Lưu ý:** Riêng **1080p 100p/120p** KHÔNG phải `100M/120M` mà sẽ tăng lên **`150M` / `180M`** (bị lược trên màn hình máy ảnh do khung menu hẹp). Hãy luôn chọn sẵn mức bitrate cao nhất trong menu gốc Sony (**4K 100M**, **1080p 50p/60p 50M**, hoặc **100p/120p 100M**) để thông số trên menu `3 CINE` khớp 1:1. Khuyên dùng thẻ **UHS-II V60 / V90** khi quay **4K 200M** và **1080p 120p 180M**.*
 > *Trạng thái kiểm thử: Đã xác nhận quay thực tế (clip ngắn) ở **4K 150M / 200M** và **1080p 60p 4:2:2 ở mức STOCK (50M)**. Các mức **1080p 50p/60p (100M/120M)**, **1080p 100p/120p (150M/180M)** và **kết hợp 4:2:2 + 100M/120M** hiện mới có trong code, **chưa test thực tế trên máy** (1080p 24p/25p/30p hiện giữ nguyên bitrate gốc).*
 
 #### 2. Quay 1080p 4:2:2 (`High 4:2:2` Profile 122)
