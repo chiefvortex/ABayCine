@@ -3,274 +3,695 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ABayCine v29 — Sony α7C Cinema Suite</title>
+  <title>ABayCine v3.0 — Sony α7C Cinema Suite</title>
   <style>
     :root {
-      --bg: #07090d;
-      --card: rgba(20, 25, 36, 0.88);
+      --bg: #0c0f15;
+      --sidebar: #11151e;
+      --card: #151a24;
+      --card-2: #191f2b;
       --border: rgba(255, 255, 255, 0.08);
-      --border-hi: rgba(245, 166, 35, 0.45);
-      --amber: #f5a623;
-      --amber-2: #ffbe4f;
+      --border-hi: rgba(235, 134, 82, 0.45);
+      --accent: #e8844c;
+      --accent-2: #f5b041;
       --teal: #2dd4bf;
       --red: #f43f5e;
-      --text: #f8fafc;
-      --dim: #94a3b8;
+      --text: #f1f5f9;
+      --dim: #8b96a8;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
-      background:
-        radial-gradient(650px circle at 92% -10%, rgba(245, 166, 35, 0.14), transparent 55%),
-        radial-gradient(500px circle at 5% 110%, rgba(45, 212, 191, 0.09), transparent 50%),
-        var(--bg);
+    html, body {
+      height: 100%;
+      background: var(--bg);
       color: var(--text);
-      padding: 20px 22px;
+      font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
       user-select: none;
+      overflow: hidden;
     }
-    .header {
+    .shell {
       display: flex;
+      height: 100vh;
+    }
+
+    /* Sidebar */
+    .sidebar {
+      width: 196px;
+      background: var(--sidebar);
+      border-right: 1px solid var(--border);
+      display: flex;
+      flex-direction: column;
       justify-content: space-between;
-      align-items: center;
-      margin-bottom: 14px;
+      padding: 16px 12px 14px;
+      flex-shrink: 0;
     }
     .brand {
       display: flex;
       align-items: center;
-      gap: 11px;
+      gap: 10px;
+      padding: 2px 4px 18px;
     }
-    .logo-mark {
+    .logo {
       width: 34px;
       height: 34px;
-      border-radius: 10px;
-      background: linear-gradient(135deg, var(--amber), #d97706);
+      border-radius: 9px;
+      background: linear-gradient(135deg, #ef7f55, #d4653b);
       display: grid;
       place-items: center;
-      font-weight: 900;
-      font-size: 14px;
-      color: #0b0d11;
-      box-shadow: 0 4px 16px rgba(245, 166, 35, 0.35);
-    }
-    .brand-txt h1 {
-      font-size: 19px;
       font-weight: 800;
-      letter-spacing: 0.4px;
-      line-height: 1.1;
-    }
-    .brand-txt span {
-      font-size: 11px;
-      color: var(--dim);
-      letter-spacing: 0.6px;
-      text-transform: uppercase;
-    }
-    .badge-fw {
-      font-size: 11px;
-      font-weight: 700;
-      padding: 5px 11px;
-      border-radius: 999px;
-      background: rgba(245, 166, 35, 0.12);
-      color: var(--amber-2);
-      border: 1px solid rgba(245, 166, 35, 0.35);
-    }
-    .chips {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 7px;
-      margin-bottom: 14px;
-    }
-    .chip {
-      font-size: 11px;
-      font-weight: 600;
-      padding: 4px 9px;
-      border-radius: 8px;
-      background: rgba(255, 255, 255, 0.04);
-      border: 1px solid var(--border);
-      color: #cbd5e1;
-    }
-    .chip b { color: var(--amber-2); }
-    .usb-pill {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 10px;
-      padding: 11px 14px;
-      border-radius: 13px;
-      background: var(--card);
-      border: 1px solid var(--border);
-      margin-bottom: 14px;
-      font-size: 12.5px;
-    }
-    .usb-left { display: flex; align-items: center; gap: 10px; }
-    .dot {
-      width: 9px;
-      height: 9px;
-      border-radius: 50%;
-      background: #64748b;
+      font-size: 13px;
+      color: #fff;
+      box-shadow: 0 4px 14px rgba(232, 132, 76, 0.35);
       flex-shrink: 0;
     }
-    .dot.on {
-      background: var(--teal);
-      box-shadow: 0 0 12px rgba(45, 212, 191, 0.75);
+    .brand h1 { font-size: 15px; font-weight: 700; line-height: 1.15; }
+    .brand span { font-size: 10.5px; color: var(--dim); }
+
+    .nav { display: flex; flex-direction: column; gap: 6px; }
+    .nav-btn {
+      position: relative;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      width: 100%;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--dim);
+      font-size: 12.5px;
+      font-weight: 600;
+      padding: 10px 12px;
+      border-radius: 9px;
+      cursor: pointer;
+      text-align: left;
+      transition: 0.15s;
     }
-    .usb-tip {
+    .nav-btn:hover { color: var(--text); background: rgba(255, 255, 255, 0.03); }
+    .nav-btn.active {
+      color: #f6ad7b;
+      background: rgba(232, 132, 76, 0.12);
+      border-color: rgba(232, 132, 76, 0.25);
+    }
+    .nav-btn.active::before {
+      content: "";
+      position: absolute;
+      left: -12px;
+      top: 7px;
+      bottom: 7px;
+      width: 3px;
+      border-radius: 0 3px 3px 0;
+      background: var(--accent);
+    }
+
+    .usb-box {
+      border-radius: 10px;
+      padding: 10px 11px;
+      background: rgba(100, 116, 139, 0.1);
+      border: 1px solid var(--border);
       font-size: 11px;
-      color: var(--amber-2);
-      opacity: 0.9;
+      line-height: 1.4;
     }
-    .grid {
+    .usb-box.on {
+      background: rgba(45, 212, 191, 0.08);
+      border-color: rgba(45, 212, 191, 0.3);
+    }
+    .usb-head { display: flex; align-items: center; gap: 7px; font-weight: 700; color: var(--text); margin-bottom: 2px; }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: #64748b; flex-shrink: 0; }
+    .usb-box.on .dot { background: var(--teal); box-shadow: 0 0 9px rgba(45, 212, 191, 0.8); }
+    .usb-sub { color: var(--dim); font-size: 10.5px; }
+
+    /* Main Content */
+    .main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      padding: 16px 18px 12px;
+      overflow: hidden;
+    }
+    .tab-pane { display: none; flex: 1; flex-direction: column; gap: 12px; min-height: 0; }
+    .tab-pane.active { display: flex; }
+
+    /* Pills Strip */
+    .pills {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 11px;
+      border-radius: 8px;
+      background: var(--card);
+      border: 1px solid var(--border);
+      font-size: 11.5px;
+      font-weight: 600;
+      color: #dbe4f0;
+    }
+    .pill i { font-style: normal; color: var(--accent-2); }
+
+    /* Cards & Grids */
+    .mod-grid {
       display: grid;
-      grid-template-columns: 1.25fr 0.75fr;
+      grid-template-columns: 1.15fr 0.85fr;
       gap: 12px;
-      margin-bottom: 13px;
     }
     .card {
       background: var(--card);
       border: 1px solid var(--border);
-      border-radius: 15px;
-      padding: 15px;
+      border-radius: 12px;
+      padding: 15px 16px;
+    }
+    .card-title { font-size: 15px; font-weight: 700; margin-bottom: 3px; }
+    .card-sub { font-size: 11.5px; color: var(--dim); margin-bottom: 13px; }
+
+    .label-sm { font-size: 11.5px; font-weight: 600; color: #cbd5e1; margin-bottom: 6px; }
+    .seg {
       display: flex;
-      flex-direction: column;
-      justify-content: space-between;
-      gap: 11px;
-    }
-    .card.featured {
-      border-color: rgba(245, 166, 35, 0.28);
-    }
-    .card h2 {
-      font-size: 14.5px;
-      font-weight: 700;
-      margin-bottom: 4px;
-    }
-    .card p {
-      font-size: 11.8px;
-      color: var(--dim);
-      line-height: 1.45;
-    }
-    .mode-row {
-      display: flex;
-      gap: 5px;
-      background: rgba(7, 9, 13, 0.75);
-      padding: 4px;
-      border-radius: 10px;
+      gap: 4px;
+      padding: 3px;
+      border-radius: 9px;
+      background: #0d1118;
       border: 1px solid var(--border);
+      margin-bottom: 6px;
     }
-    .mode-btn {
+    .seg-btn {
       flex: 1;
       border: none;
+      border-radius: 7px;
+      padding: 7px 8px;
       background: transparent;
       color: var(--dim);
       font-size: 12px;
       font-weight: 600;
-      padding: 7px 8px;
-      border-radius: 7px;
       cursor: pointer;
       transition: 0.15s;
     }
-    .mode-btn.active {
-      background: linear-gradient(135deg, var(--amber), #e59312);
-      color: #090b0f;
+    .seg-btn.active {
+      background: linear-gradient(135deg, #f5b041, #e8844c);
+      color: #0b0e14;
     }
-    .btn {
+    .hint { font-size: 11px; color: var(--dim); text-align: center; margin-bottom: 12px; }
+
+    .btn-cta {
       width: 100%;
       border: none;
-      border-radius: 11px;
-      padding: 10px 14px;
-      font-size: 13px;
-      font-weight: 700;
+      border-radius: 10px;
+      padding: 11px 14px;
+      background: linear-gradient(135deg, #ee9258, #d46d3a);
+      color: #111318;
+      font-size: 13.5px;
+      font-weight: 800;
       cursor: pointer;
+      box-shadow: 0 5px 18px rgba(232, 132, 76, 0.28);
       transition: 0.15s;
     }
-    .btn:disabled { opacity: 0.45; cursor: not-allowed; }
-    .btn-primary {
-      background: linear-gradient(135deg, var(--amber), #e59312);
-      color: #090b0f;
-      box-shadow: 0 4px 14px rgba(245, 166, 35, 0.25);
+    .btn-cta:hover:not(:disabled) { filter: brightness(1.07); }
+    .btn-cta:disabled { opacity: 0.45; cursor: not-allowed; }
+    .ready-note { font-size: 11px; color: var(--teal); text-align: center; margin-top: 8px; }
+
+    .feat-list { list-style: none; display: flex; flex-direction: column; gap: 11px; margin-top: 8px; }
+    .feat-list li {
+      display: flex;
+      align-items: flex-start;
+      gap: 9px;
+      font-size: 12px;
+      color: #cbd5e1;
+      line-height: 1.4;
     }
-    .btn-primary:hover:not(:disabled) { filter: brightness(1.08); }
-    .btn-danger {
-      background: rgba(244, 63, 94, 0.12);
-      color: #fda4af;
-      border: 1px solid rgba(244, 63, 94, 0.35);
+    .feat-ico {
+      width: 20px;
+      height: 20px;
+      border-radius: 6px;
+      background: rgba(45, 212, 191, 0.12);
+      color: var(--teal);
+      display: grid;
+      place-items: center;
+      font-size: 11px;
+      flex-shrink: 0;
+      margin-top: 1px;
     }
-    .btn-danger:hover:not(:disabled) { background: rgba(244, 63, 94, 0.22); }
-    .log-box {
-      background: #05070a;
+
+    .restore-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 12px 16px;
+      border-radius: 11px;
+      background: rgba(244, 63, 94, 0.08);
+      border: 1px solid rgba(244, 63, 94, 0.28);
+    }
+    .restore-bar h3 { font-size: 13.5px; font-weight: 700; color: #fecdd3; }
+    .restore-bar p { font-size: 11px; color: #fda4af; opacity: 0.85; margin-top: 2px; }
+    .btn-restore {
+      border: 1px solid rgba(244, 63, 94, 0.45);
+      background: rgba(244, 63, 94, 0.18);
+      color: #ffe4e6;
+      font-size: 12px;
+      font-weight: 700;
+      padding: 8px 15px;
+      border-radius: 8px;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .btn-restore:hover:not(:disabled) { background: rgba(244, 63, 94, 0.3); }
+    .btn-restore:disabled { opacity: 0.45; cursor: not-allowed; }
+
+    .console-card {
+      flex: 1;
+      min-height: 115px;
+      display: flex;
+      flex-direction: column;
+      background: #090c11;
       border: 1px solid var(--border);
-      border-radius: 13px;
-      padding: 11px 13px;
-      height: 118px;
+      border-radius: 11px;
+      padding: 10px 13px;
+    }
+    .console-hdr {
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.9px;
+      color: var(--dim);
+      margin-bottom: 6px;
+    }
+    .log-box {
+      flex: 1;
       overflow-y: auto;
       font-family: Consolas, monospace;
       font-size: 11.2px;
-      color: #cbd5e1;
       line-height: 1.5;
+      color: #cbd5e1;
     }
     .log-ok { color: var(--teal); }
     .log-err { color: #fb7185; }
+
+    /* TAB 2: Color & LUTs */
+    .lut-layout {
+      display: grid;
+      grid-template-columns: 248px 1fr;
+      gap: 12px;
+      flex: 1;
+      min-height: 0;
+    }
+    .lut-lib {
+      display: flex;
+      flex-direction: column;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-top: 2px solid var(--accent);
+      border-radius: 12px;
+      padding: 12px;
+      min-height: 0;
+      gap: 9px;
+    }
+    .lut-lib h2 { font-size: 13px; font-weight: 700; }
+    .drop-btn {
+      width: 100%;
+      border: 1px dashed rgba(255, 255, 255, 0.22);
+      border-radius: 9px;
+      background: rgba(255, 255, 255, 0.02);
+      color: var(--text);
+      padding: 10px 8px;
+      cursor: pointer;
+      text-align: center;
+      transition: 0.15s;
+    }
+    .drop-btn:hover { border-color: var(--accent); background: rgba(232, 132, 76, 0.08); }
+    .drop-btn strong { display: block; font-size: 12px; margin-bottom: 2px; }
+    .drop-btn span { font-size: 10px; color: var(--dim); }
+
+    .lut-list {
+      flex: 1;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      padding-right: 2px;
+    }
+    .lut-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 7px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      background: #10141d;
+      border: 1px solid var(--border);
+      font-size: 11.8px;
+      cursor: pointer;
+      transition: 0.12s;
+    }
+    .lut-item:hover { border-color: rgba(255, 255, 255, 0.18); }
+    .lut-item.active {
+      background: rgba(232, 132, 76, 0.13);
+      border-color: var(--border-hi);
+      color: #fff;
+    }
+    .lut-left { display: flex; align-items: center; gap: 8px; overflow: hidden; }
+    .lut-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+    .lut-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+    .lut-del {
+      border: none;
+      background: transparent;
+      color: var(--dim);
+      font-size: 13px;
+      cursor: pointer;
+      padding: 0 3px;
+    }
+    .lut-del:hover { color: var(--red); }
+
+    .sd-row { display: flex; gap: 5px; align-items: center; }
+    .sd-sel {
+      flex: 1;
+      background: #0d1118;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 6px 7px;
+      font-size: 11px;
+    }
+    .sd-ref {
+      border: 1px solid var(--border);
+      background: #10141d;
+      color: var(--dim);
+      border-radius: 7px;
+      padding: 5px 8px;
+      font-size: 11px;
+      cursor: pointer;
+    }
+    .sd-ref:hover { color: var(--text); }
+
+    .btn-push {
+      width: 100%;
+      border: none;
+      border-radius: 8px;
+      padding: 9px;
+      background: linear-gradient(135deg, #ee9258, #d46d3a);
+      color: #0b0e14;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .btn-pack {
+      width: 100%;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 8px;
+      background: #10141d;
+      color: #cbd5e1;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .btn-pack:hover { border-color: rgba(255, 255, 255, 0.22); }
+
+    .lut-right {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      min-height: 0;
+    }
+    .preview-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+    .prev-top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12.5px;
+      font-weight: 700;
+    }
+    .toggle-ab {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      color: var(--dim);
+      cursor: pointer;
+    }
+    .canvas-wrap {
+      position: relative;
+      width: 100%;
+      height: 235px;
+      border-radius: 9px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: #0a0d13;
+    }
+    #lutCanvas { width: 100%; height: 100%; display: block; }
+    .tag-l, .tag-r {
+      position: absolute;
+      top: 8px;
+      padding: 3px 8px;
+      border-radius: 6px;
+      font-size: 10.5px;
+      font-weight: 700;
+      background: rgba(8, 10, 15, 0.72);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+    }
+    .tag-l { left: 8px; color: #e2e8f0; }
+    .tag-r { right: 8px; color: var(--accent-2); }
+
+    .sliders {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    .sl-grp label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--dim);
+      margin-bottom: 4px;
+    }
+    .sl-grp label b { color: var(--text); }
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .bottom-metrics {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      flex: 1;
+      min-height: 125px;
+    }
+    .metric-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .metric-card h3 { font-size: 11.5px; font-weight: 700; color: #cbd5e1; }
+    #curveSvg { width: 100%; flex: 1; background: #0d1118; border-radius: 7px; border: 1px solid var(--border); }
+    .mat-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+      flex: 1;
+      align-content: center;
+    }
+    .mat-cell {
+      background: #0d1118;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px 4px;
+      text-align: center;
+      font-family: Consolas, monospace;
+      font-size: 11.5px;
+      color: #dbeafe;
+    }
+
+    .statusbar {
+      display: flex;
+      justify-content: space-between;
+      font-size: 10.5px;
+      color: var(--dim);
+      padding-top: 8px;
+      border-top: 1px solid var(--border);
+      margin-top: auto;
+    }
+    .statusbar b { color: var(--teal); font-weight: 600; }
   </style>
 </head>
 <body>
-  <div class="header">
-    <div class="brand">
-      <div class="logo-mark">A7C</div>
-      <div class="brand-txt">
-        <h1>ABayCine <span style="color:var(--amber-2);font-size:12px;">v29</span></h1>
-        <span>Sony α7C Cinema Suite · Pure RAM</span>
-      </div>
-    </div>
-    <span class="badge-fw">ILCE-7C · FW 2.03</span>
-  </div>
-
-  <div class="chips">
-    <span class="chip"><b>4K</b> 150M / 200M</span>
-    <span class="chip"><b>1080p60</b> 10-bit 4:2:2</span>
-    <span class="chip"><b>16</b> Aspect Guides</span>
-    <span class="chip"><b>18</b> Film LUTs + SD</span>
-    <span class="chip"><b>Touch</b> Full Menu</span>
-  </div>
-
-  <div class="usb-pill">
-    <div class="usb-left">
-      <div id="usbDot" class="dot"></div>
-      <div id="usbText">Đang quét kết nối USB Sony α7C...</div>
-    </div>
-    <span class="usb-tip">Bật lên Live View rồi mới cắm cáp</span>
-  </div>
-
-  <div class="grid">
-    <div class="card featured">
+  <div class="shell">
+    <!-- Left Sidebar -->
+    <aside class="sidebar">
       <div>
-        <h2>Nạp CineA7C v3 (Stable)</h2>
-        <p>Bitrate 4K/HD, 1080p 10-bit 4:2:2, 16 khung tỉ lệ trong suốt, LookPicker 18 LUT + 6 trục ISP.</p>
+        <div class="brand">
+          <div class="logo">α7C</div>
+          <div>
+            <h1>ABayCine</h1>
+            <span>v3.0 · Cinema Suite</span>
+          </div>
+        </div>
+        <nav class="nav">
+          <button id="navColor" class="nav-btn" onclick="switchTab('color')">🎨 Color &amp; LUTs</button>
+          <button id="navMod" class="nav-btn active" onclick="switchTab('mod')">⚙️ Mod &amp; Firmware</button>
+        </nav>
       </div>
-      <div class="mode-row">
-        <button id="mRam" class="mode-btn active" onclick="setMode('ram')">Thử trên RAM (Khuyên dùng)</button>
-        <button id="mAuto" class="mode-btn" onclick="setMode('autoboot')">Auto-Boot</button>
+      <div id="usbBox" class="usb-box">
+        <div class="usb-head"><span class="dot"></span><span id="usbTitle">Sony α7C</span></div>
+        <div id="usbSub" class="usb-sub">Scanning USB...</div>
       </div>
-      <button id="btnInstall" class="btn btn-primary" onclick="runInstall()">Nạp ABayCine v29</button>
-    </div>
+    </aside>
 
-    <div class="card">
-      <div>
-        <h2>Về zin 100%</h2>
-        <p>Gỡ sạch <code>ld.so.preload</code> & <code>a7c_boot</code>, khôi phục máy về nguyên bản Sony.</p>
-      </div>
-      <button id="btnRestore" class="btn btn-danger" onclick="runRestore()">Restore về zin</button>
-    </div>
-  </div>
+    <!-- Main Workspace -->
+    <main class="main">
+      <!-- TAB: MOD & FIRMWARE -->
+      <section id="tabMod" class="tab-pane active">
+        <div class="pills">
+          <span class="pill"><i>▶</i> 4K 150M / 200M</span>
+          <span class="pill"><i>▶</i> 1080p60 4:2:2</span>
+          <span class="pill"><i>▶</i> 16 Aspect Guides</span>
+          <span class="pill"><i>▶</i> 18 Film LUTs</span>
+          <span class="pill"><i>▶</i> Full Touch Menu</span>
+        </div>
 
-  <div id="logBox" class="log-box">
-    <div>Sẵn sàng. Bật máy không cắm cáp → chờ lên Live View → cắm cáp USB (Mass Storage) rồi bấm Nạp.</div>
+        <div class="mod-grid">
+          <div class="card">
+            <div class="card-title">Deploy CineA7C Mod</div>
+            <div class="card-sub">Bật máy (chưa cắm cáp) → lên Live View → mới cắm cáp USB.</div>
+            <div class="label-sm">Mode Selection</div>
+            <div class="seg">
+              <button id="mRam" class="seg-btn active" onclick="setMode('ram')">✓ Pure RAM (Recommended)</button>
+              <button id="mAuto" class="seg-btn" onclick="setMode('autoboot')">Auto-Boot</button>
+            </div>
+            <div class="hint" id="modeHint">An toàn 100% · Chạy thuần trên RAM · Tháo pin 5s về zin</div>
+            <button id="btnInstall" class="btn-cta" onclick="runInstall()">⬇ Install to Camera</button>
+            <div class="ready-note">✓ FW 2.03 verified · Completely reversible</div>
+          </div>
+
+          <div class="card">
+            <div class="card-title">Mod Deployment Features</div>
+            <ul class="feat-list">
+              <li><span class="feat-ico">4:2</span><span>1080p 24p–60p <b>4:2:2</b> (High 4:2:2, 10-bit H.264 Enc / 8-bit ISP)</span></li>
+              <li><span class="feat-ico">↑</span><span>Bitrate: <b>4K 150M/200M</b> · <b>HD 100M/120M</b> · <b>120p 150M/180M</b></span></li>
+              <li><span class="feat-ico">🎨</span><span>18 Film LUTs + 6-axis ISP Tune + SD <b>/ZVC/*.BIN</b></span></li>
+              <li><span class="feat-ico">⛶</span><span>16 khung Aspect Guides trong suốt (2.39:1, 3:2, 9:16...)</span></li>
+              <li><span class="feat-ico">👆</span><span>Full Touch Navigation Menu (MenuTouchFull + MenuA7C2)</span></li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="restore-bar">
+          <div>
+            <h3>Restore 100% Stock</h3>
+            <p>Xóa sạch <code>/etc/ld.so.preload</code> &amp; <code>/setting/a7c_boot</code>, đưa máy về nguyên bản Sony.</p>
+          </div>
+          <button id="btnRestore" class="btn-restore" onclick="runRestore()">Restore Stock</button>
+        </div>
+
+        <div class="console-card">
+          <div class="console-hdr">ACTIVITY CONSOLE LOG</div>
+          <div id="logBox" class="log-box">
+            <div>[READY] ABayCine v3.0 sẵn sàng. Bật máy lên Live View rồi cắm cáp USB (Mass Storage).</div>
+          </div>
+        </div>
+      </section>
+
+      <!-- TAB: COLOR & LUTS -->
+      <section id="tabColor" class="tab-pane">
+        <div class="lut-layout">
+          <!-- Left LUT Library -->
+          <div class="lut-lib">
+            <h2>LUT Library (ZVC LOOKS)</h2>
+            <button class="drop-btn" onclick="importLuts()">
+              <strong>⬆ Import .CUBE / .BIN</strong>
+              <span>Hỗ trợ 1D/3D .CUBE (17/33/65) &amp; gói .BIN</span>
+            </button>
+            <div id="lutList" class="lut-list"></div>
+            <div class="sd-row">
+              <select id="sdSelect" class="sd-sel"><option value="">Đang quét thẻ SD...</option></select>
+              <button class="sd-ref" onclick="refreshSD()" title="Quét lại thẻ SD">↻</button>
+            </div>
+            <button class="btn-push" onclick="pushToSD()">⬆ Push to /ZVC/ABAYCINE.BIN</button>
+            <button class="btn-pack" onclick="exportBin()">⟳ Convert &amp; Save As (.BIN)</button>
+          </div>
+
+          <!-- Right Preview + Curve + Matrix -->
+          <div class="lut-right">
+            <div class="preview-card">
+              <div class="prev-top">
+                <span id="prevTitle">Live LUT Preview — Kodak Portra 400</span>
+                <label class="toggle-ab">
+                  <input id="chkSplit" type="checkbox" checked onchange="renderPreview()" /> Split A/B
+                </label>
+              </div>
+              <div class="canvas-wrap">
+                <canvas id="lutCanvas" width="520" height="235"></canvas>
+                <span class="tag-l">Gốc (Stock)</span>
+                <span id="tagRight" class="tag-r">Kodak Portra 400 (100%)</span>
+              </div>
+              <div class="sliders">
+                <div class="sl-grp">
+                  <label><span>Strength (Độ đậm)</span><b id="valStr">100%</b></label>
+                  <input id="slStr" type="range" min="0" max="100" value="100" oninput="renderPreview()" />
+                </div>
+                <div class="sl-grp">
+                  <label><span>A/B Split Ratio</span><b id="valSplit">50%</b></label>
+                  <input id="slSplit" type="range" min="0" max="100" value="50" oninput="renderPreview()" />
+                </div>
+              </div>
+            </div>
+
+            <div class="bottom-metrics">
+              <div class="metric-card">
+                <h3>Tone Curve (BIONZ X 96-Point)</h3>
+                <svg id="curveSvg" viewBox="0 0 240 100" preserveAspectRatio="none"></svg>
+              </div>
+              <div class="metric-card">
+                <h3>Color Matrix 3×3 (+1024)</h3>
+                <div id="matGrid" class="mat-grid"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="statusbar">
+          <span id="lutStatus">Chọn file .CUBE / .BIN rồi bấm Push to /ZVC/ để chép thẳng vào thẻ nhớ SD.</span>
+          <span>ABayCine v3.0 · <b>READY</b></span>
+        </div>
+      </section>
+    </main>
   </div>
 
   <script>
     let installMode = 'ram';
     let busy = false;
+    let looks = [];
+    let selectedIdx = 0;
+
+    function switchTab(t) {
+      document.getElementById('tabMod').classList.toggle('active', t === 'mod');
+      document.getElementById('tabColor').classList.toggle('active', t === 'color');
+      document.getElementById('navMod').classList.toggle('active', t === 'mod');
+      document.getElementById('navColor').classList.toggle('active', t === 'color');
+      if (t === 'color') {
+        refreshSD();
+        renderPreview();
+      }
+    }
 
     function setMode(m) {
       installMode = m;
-      document.getElementById('mAuto').classList.toggle('active', m === 'autoboot');
       document.getElementById('mRam').classList.toggle('active', m === 'ram');
+      document.getElementById('mAuto').classList.toggle('active', m === 'autoboot');
+      document.getElementById('modeHint').textContent = m === 'ram'
+        ? 'An toàn 100% · Chạy thuần trên RAM · Tháo pin 5s về zin'
+        : 'Tự khởi chạy mỗi khi bật máy · Có thể gỡ sạch bằng Restore Stock';
     }
 
     function addLog(msg, cls = '') {
@@ -292,14 +713,14 @@
       if (!window.pywebview || !window.pywebview.api) return;
       try {
         const st = await window.pywebview.api.check_usb();
-        const dot = document.getElementById('usbDot');
-        const txt = document.getElementById('usbText');
+        const box = document.getElementById('usbBox');
+        const sub = document.getElementById('usbSub');
         if (st.connected) {
-          dot.classList.add('on');
-          txt.textContent = `Đã nhận Sony α7C (${st.pid} · ${st.mode}) — Sẵn sàng FW 2.03`;
+          box.classList.add('on');
+          sub.textContent = `Connected · FW 2.03 (${st.mode})`;
         } else {
-          dot.classList.remove('on');
-          txt.textContent = 'Chưa thấy Sony α7C (Bật lên Live View rồi cắm cáp USB)';
+          box.classList.remove('on');
+          sub.textContent = 'Disconnected · Chờ cáp USB';
         }
       } catch (e) {}
     }
@@ -313,7 +734,7 @@
         if (res && res.ok) {
           addLog('HOÀN TẤT! Rút cáp USB và sử dụng ngay trên máy ảnh.', 'log-ok');
         } else {
-          addLog('Lỗi: ' + (res && res.error ? res.error : 'Không rõ nguyên nhân'), 'log-err');
+          addLog('Lỗi: ' + (res && res.message ? res.message : 'Không rõ nguyên nhân'), 'log-err');
         }
       } catch (e) {
         addLog('Lỗi gọi API: ' + e, 'log-err');
@@ -330,9 +751,9 @@
       try {
         const res = await window.pywebview.api.restore_stock();
         if (res && res.ok) {
-          addLog('ĐÃ KHÔI PHỤC VỀ ZIN 100%! Hãy tắt máy, tháo pin 5 giây rồi bật lại.', 'log-ok');
+          addLog('ĐÃ KHÔI PHỤC VỀ ZIN 100%! Tắt máy, tháo pin 5 giây rồi bật lại.', 'log-ok');
         } else {
-          addLog('Lỗi khôi phục: ' + (res && res.error ? res.error : 'Không rõ'), 'log-err');
+          addLog('Lỗi khôi phục: ' + (res && res.message ? res.message : 'Không rõ'), 'log-err');
         }
       } catch (e) {
         addLog('Lỗi gọi API: ' + e, 'log-err');
@@ -341,8 +762,249 @@
       }
     }
 
-    setInterval(pollUsb, 1500);
-    window.addEventListener('pywebviewready', pollUsb);
+    /* ---------------- Color & LUTs Studio ---------------- */
+    function renderLutList() {
+      const el = document.getElementById('lutList');
+      el.innerHTML = '';
+      looks.forEach((lk, idx) => {
+        const row = document.createElement('div');
+        row.className = 'lut-item' + (idx === selectedIdx ? ' active' : '');
+        row.onclick = () => { selectedIdx = idx; renderLutList(); renderPreview(); };
+        const num = String(idx + 1).padStart(2, '0');
+        row.innerHTML = `
+          <div class="lut-left">
+            <span class="lut-dot" style="background:${lk.color || '#f5a623'}"></span>
+            <span class="lut-name">${num}. ${lk.name}</span>
+          </div>
+          <button class="lut-del" title="Xóa" onclick="removeLut(event, ${idx})">×</button>
+        `;
+        el.appendChild(row);
+      });
+    }
+
+    function removeLut(ev, idx) {
+      ev.stopPropagation();
+      if (looks.length <= 1) return;
+      looks.splice(idx, 1);
+      if (selectedIdx >= looks.length) selectedIdx = looks.length - 1;
+      renderLutList();
+      renderPreview();
+    }
+
+    async function importLuts() {
+      if (!window.pywebview || !window.pywebview.api) return;
+      const res = await window.pywebview.api.browse_lut_files();
+      if (!res.ok) {
+        document.getElementById('lutStatus').textContent = 'Lỗi đọc LUT: ' + res.error;
+        return;
+      }
+      if (res.looks && res.looks.length) {
+        for (const lk of res.looks) {
+          if (looks.length < 18) looks.push(lk);
+        }
+        selectedIdx = looks.length - 1;
+        renderLutList();
+        renderPreview();
+        document.getElementById('lutStatus').textContent = `Đã nạp thêm ${res.looks.length} LUT (tổng ${looks.length}/18 slot).`;
+      }
+    }
+
+    async function refreshSD() {
+      if (!window.pywebview || !window.pywebview.api) return;
+      const drives = await window.pywebview.api.list_sd_drives();
+      const sel = document.getElementById('sdSelect');
+      sel.innerHTML = '';
+      if (!drives || !drives.length) {
+        sel.innerHTML = '<option value="">Không thấy thẻ SD (Cắm đầu đọc thẻ)</option>';
+        return;
+      }
+      for (const d of drives) {
+        const opt = document.createElement('option');
+        opt.value = d.drive;
+        opt.textContent = d.label;
+        sel.appendChild(opt);
+      }
+    }
+
+    async function pushToSD() {
+      if (!window.pywebview || !window.pywebview.api) return;
+      const drive = document.getElementById('sdSelect').value;
+      const res = await window.pywebview.api.push_luts_to_sd(looks, drive, 'ABAYCINE.BIN');
+      if (res.ok) {
+        document.getElementById('lutStatus').textContent = `✓ Đã chép ${res.count} LUT (${res.bytes}B) -> ${res.path}`;
+      } else {
+        document.getElementById('lutStatus').textContent = 'Lỗi: ' + res.error;
+      }
+    }
+
+    async function exportBin() {
+      if (!window.pywebview || !window.pywebview.api) return;
+      const res = await window.pywebview.api.export_lut_bin(looks);
+      if (res.ok && !res.cancelled) {
+        document.getElementById('lutStatus').textContent = `✓ Đã xuất gói ZVLOOK01 (${res.bytes}B) -> ${res.path}`;
+      } else if (!res.ok) {
+        document.getElementById('lutStatus').textContent = 'Lỗi xuất .BIN: ' + res.error;
+      }
+    }
+
+    function applyLutRgb(r, g, b, lk, str) {
+      const m = lk.matrix;
+      const gam = lk.gamma;
+      const nr = r / 255, ng = g / 255, nb = b / 255;
+      let mr = (m[0] * nr + m[1] * ng + m[2] * nb) / 1024;
+      let mg = (m[3] * nr + m[4] * ng + m[5] * nb) / 1024;
+      let mb = (m[6] * nr + m[7] * ng + m[8] * nb) / 1024;
+      const mapG = (v) => {
+        const c = Math.max(0, Math.min(1, v));
+        const pos = c * 95;
+        const i0 = Math.floor(pos), i1 = Math.min(95, i0 + 1);
+        const f = pos - i0;
+        return ((gam[i0] * (1 - f) + gam[i1] * f) / 1023) * 255;
+      };
+      const or = mapG(mr), og = mapG(mg), ob = mapG(mb);
+      return [
+        Math.max(0, Math.min(255, Math.round(r * (1 - str) + or * str))),
+        Math.max(0, Math.min(255, Math.round(g * (1 - str) + og * str))),
+        Math.max(0, Math.min(255, Math.round(b * (1 - str) + ob * str))),
+      ];
+    }
+
+    function drawBaseScene(ctx, w, h) {
+      // Sky gradient + sun glow
+      const sky = ctx.createLinearGradient(0, 0, 0, h * 0.62);
+      sky.addColorStop(0, '#1f64a8');
+      sky.addColorStop(0.55, '#68a6d8');
+      sky.addColorStop(1, '#f3d9a4');
+      ctx.fillStyle = sky;
+      ctx.fillRect(0, 0, w, h * 0.62);
+
+      const sun = ctx.createRadialGradient(w * 0.78, h * 0.36, 4, w * 0.78, h * 0.36, 95);
+      sun.addColorStop(0, '#fff9db');
+      sun.addColorStop(0.35, 'rgba(255,232,163,0.65)');
+      sun.addColorStop(1, 'rgba(255,232,163,0)');
+      ctx.fillStyle = sun;
+      ctx.fillRect(0, 0, w, h * 0.65);
+
+      // Green hills
+      const grass = ctx.createLinearGradient(0, h * 0.52, 0, h);
+      grass.addColorStop(0, '#3a6b35');
+      grass.addColorStop(1, '#182b18');
+      ctx.fillStyle = grass;
+      ctx.beginPath();
+      ctx.moveTo(0, h * 0.56);
+      ctx.quadraticCurveTo(w * 0.25, h * 0.45, w * 0.52, h * 0.56);
+      ctx.quadraticCurveTo(w * 0.78, h * 0.64, w, h * 0.52);
+      ctx.lineTo(w, h);
+      ctx.lineTo(0, h);
+      ctx.closePath();
+      ctx.fill();
+
+      // 3 Skin-tone spheres
+      const skins = [
+        [w * 0.23, h * 0.45, '#fde4cf', '#c48f70', '#5c3b28'],
+        [w * 0.38, h * 0.45, '#e8b68e', '#9c6644', '#402517'],
+        [w * 0.53, h * 0.45, '#9d6847', '#5a3622', '#1d100a'],
+      ];
+      for (const [cx, cy, c0, c1, c2] of skins) {
+        const g = ctx.createRadialGradient(cx - 10, cy - 10, 4, cx, cy, 30);
+        g.addColorStop(0, c0);
+        g.addColorStop(0.65, c1);
+        g.addColorStop(1, c2);
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(cx, cy, 29, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // 18-patch ColorChecker strip
+      const patches = [
+        '#735244','#c29682','#627a9d','#576c43','#8580b1','#67bdaa',
+        '#d67e2c','#505ba6','#c15a63','#5e3c6c','#9dbc40','#e0a32e',
+        '#383d96','#469449','#af363c','#e7c71f','#bb5695','#0885a1'
+      ];
+      const pw = (w - 32) / patches.length;
+      patches.forEach((col, i) => {
+        ctx.fillStyle = col;
+        ctx.fillRect(16 + i * pw + 1, h - 46, pw - 2, 22);
+      });
+      // Grayscale ramp
+      const gr = ctx.createLinearGradient(16, 0, w - 16, 0);
+      gr.addColorStop(0, '#0a0a0a');
+      gr.addColorStop(1, '#f5f5f5');
+      ctx.fillStyle = gr;
+      ctx.fillRect(16, h - 18, w - 32, 10);
+    }
+
+    function renderPreview() {
+      if (!looks.length) return;
+      const lk = looks[selectedIdx];
+      const str = Number(document.getElementById('slStr').value) / 100;
+      const splitOn = document.getElementById('chkSplit').checked;
+      const splitRatio = splitOn ? Number(document.getElementById('slSplit').value) / 100 : 0;
+
+      document.getElementById('valStr').textContent = Math.round(str * 100) + '%';
+      document.getElementById('valSplit').textContent = Math.round(Number(document.getElementById('slSplit').value)) + '%';
+      document.getElementById('prevTitle').textContent = `Live LUT Preview — ${lk.name}`;
+      document.getElementById('tagRight').textContent = `${lk.name} (${Math.round(str * 100)}%)`;
+
+      const cv = document.getElementById('lutCanvas');
+      const ctx = cv.getContext('2d');
+      const w = cv.width, h = cv.height;
+      drawBaseScene(ctx, w, h);
+
+      const splitX = Math.round(w * splitRatio);
+      const img = ctx.getImageData(0, 0, w, h);
+      const d = img.data;
+      for (let y = 0; y < h; y++) {
+        for (let x = splitX; x < w; x++) {
+          const i = (y * w + x) * 4;
+          const [r, g, b] = applyLutRgb(d[i], d[i + 1], d[i + 2], lk, str);
+          d[i] = r; d[i + 1] = g; d[i + 2] = b;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+
+      if (splitOn) {
+        ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(splitX, 0);
+        ctx.lineTo(splitX, h);
+        ctx.stroke();
+      }
+
+      // Render 96-point Tone Curve SVG
+      const svg = document.getElementById('curveSvg');
+      let gridHtml = '';
+      for (let i = 1; i < 4; i++) {
+        gridHtml += `<line x1="${i*60}" y1="0" x2="${i*60}" y2="100" stroke="rgba(255,255,255,0.06)" />`;
+        gridHtml += `<line x1="0" y1="${i*25}" x2="240" y2="${i*25}" stroke="rgba(255,255,255,0.06)" />`;
+      }
+      gridHtml += `<line x1="0" y1="100" x2="240" y2="0" stroke="rgba(255,255,255,0.12)" stroke-dasharray="3 3" />`;
+      const pts = lk.gamma.map((v, idx) => {
+        const x = (idx / 95) * 240;
+        const y = 100 - (v / 1023) * 100;
+        return `${x.toFixed(1)},${y.toFixed(1)}`;
+      }).join(' ');
+      svg.innerHTML = gridHtml + `<polyline fill="none" stroke="#e8844c" stroke-width="2.2" points="${pts}" />`;
+
+      // Render 3x3 Color Matrix
+      const mg = document.getElementById('matGrid');
+      mg.innerHTML = lk.matrix.map(v => `<div class="mat-cell">${(v / 1024).toFixed(3)}</div>`).join('');
+    }
+
+    async function initApp() {
+      if (window.pywebview && window.pywebview.api) {
+        looks = await window.pywebview.api.get_builtin_luts();
+        renderLutList();
+        renderPreview();
+        pollUsb();
+        refreshSD();
+      }
+    }
+
+    setInterval(pollUsb, 1800);
+    window.addEventListener('pywebviewready', initApp);
   </script>
 </body>
 </html>
