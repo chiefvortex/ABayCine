@@ -93,6 +93,20 @@ Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
 
 ---
 
+## 🗺️ Roadmap (Upcoming / Dự kiến phát triển)
+
+*All future features will strictly remain **Pure-RAM / safety-first** with hardware signature verification:*
+
+- [ ] **LCD Hardware Color Calibration (`ScreenCal`)** — Fix the α7C LCD green/yellow tint directly via hardware registers (port from `waisiwei17/sony-a7c-open-plugin` to FW 2.03).
+- [ ] **Custom Electronic Shutter Sound (`ShutterSound`)** — 3 built-in tones + custom `SD:/SOUNDS/*.bin` support.
+- [ ] **In-Camera Lossless JPEG Aspect Crop (`AspectCrop`)** — 9 framing ratios including 65:24 XPan exported to `SD:/CROP/`.
+- [ ] **Hidden Soft Skin Menu Unlock (`SoftSkinMenu`)** — Optional JPEG portrait softening toggle (with safe reset guard).
+- [ ] **Focus Bracketing** — Pure user-space automated focus-stacking capture via `libObj.so`.
+- [ ] **Native Playback Trash Guard** — Auto-detect Sony α7C Playback key ID so Trash always works as Delete in Playback without disabling `Trash/C -> Menu`.
+- [ ] **Community Contributions Welcome!** Pull Requests, FW 2.03 ports, and `.CUBE` LUT packs from the Sony BIONZ X community are always welcome under the MIT License.
+
+---
+
 ## 🙏 Credits & Acknowledgments / Ghi nhận nguồn mở
 
 ABayCine builds upon the incredible open-source reverse-engineering work of the Sony camera modding community:
