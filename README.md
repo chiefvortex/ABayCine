@@ -15,13 +15,13 @@
 #### 1. Upgraded Video Bitrates (Real-time VENC RAM Patch)
 Adjustable live inside **`3 CINE → Bitrate`** on the camera:
 
-| Preset | XAVC S 4K (24p / 25p / 30p) | XAVC S HD (24p / 25p / 30p / 50p / 60p) | XAVC S HD (100p / 120p) |
+| Menu Display (`3 CINE → Bitrate`) | XAVC S 4K (set `100M` in Sony menu) | XAVC S HD 24p–60p (set `50M` in Sony menu) | XAVC S HD 100p/120p (set `100M` in Sony menu) |
 | :--- | :---: | :---: | :---: |
-| **Stock (Default)** | **100 Mbps** | **50 Mbps** | **100 Mbps** |
-| **150M / 100M** | **150 Mbps** | **100 Mbps** | **150 Mbps** |
-| **200M / 120M** | **200 Mbps** | **120 Mbps** | **180 Mbps** |
+| **`STOCK`** | **100 Mbps** (Stock) | **50 Mbps** (Stock) | **100 Mbps** (Stock) |
+| **`150M/100M`** | **150 Mbps** | **100 Mbps** | **150 Mbps** |
+| **`200M/120M`** | **200 Mbps** | **120 Mbps** | **180 Mbps** |
 
-> *A **UHS-II V60 / V90** SD card is recommended for **4K 200 Mbps** recording.*
+> *Tip: Always select Sony's highest stock bitrate slot (**4K 100M**, **1080p 50M**, or **120p 100M**) in the native Sony Menu so the numbers match 1:1. A **UHS-II V60 / V90** SD card is recommended for **4K 200 Mbps**.*
 
 #### 2. 1080p 4:2:2 Recording (`High 4:2:2` Profile 122)
 - Toggle inside **`3 CINE → 1080p 10b 4:2:2`** (supports **1080p 24p / 25p / 30p / 50p / 60p**; intentionally excluded from 100p/120p for 100% stability).
@@ -47,8 +47,12 @@ Adjustable live inside **`3 CINE → Bitrate`** on the camera:
 2. **CRITICAL USB Boot Order:**
    - **Unplug USB first**, power on the camera, and **wait until Live View appears (2–3 seconds)**.
    - **Then plug in the USB cable.** *(Booting with USB already plugged in prevents Sony from clocking the ISP, causing `zvc_fl4.ko` to reboot the camera during loading).*
-3. Run **`ABayCine_v30.exe`** → choose **`Pure RAM (Recommended)`** or **`Auto-Boot`** → click **`Install to Camera`** → unplug USB when complete.
-4. **Controls on Camera:** Swipe down from top edge = **ABayCine Menu** · Swipe right from left edge = **LookPicker** · Half-press shutter = exit overlay immediately. *(Tip: turn `4 SYS → Trash/C -> Menu: OFF` if you want the Trash button to always act as native Delete in Playback).*
+3. Run **`ABayCine_v33.exe`** → choose **`Pure RAM (Recommended)`** or **`Auto-Boot`** → click **`Install to Camera`** → unplug USB when complete.
+4. **Controls on Camera:**
+   - **Swipe down from top edge** = Open/close **ABayCine Menu** (`1 HUD · 2 LOOK · 3 CINE · 4 SYS`).
+   - **Swipe right from left edge** = Open **LookPicker (18 Film LUTs)**.
+   - **Half-press shutter** = Exit overlay immediately.
+   > ⚠️ **Trash Button & Playback Note:** Starting in `v3.3`, **`4 SYS → Trash/C -> Menu`** defaults to **`OFF`** so the Trash button works 100% natively as **Delete** in Playback! If you turn it `ON` and find it interferes with deleting photos/videos in Playback, simply go to **`4 SYS` (Tab 4) → `Trash/C -> Menu: OFF`** and use **Swipe Top** to open ABayCine Menu instead.
 
 ---
 
@@ -60,13 +64,13 @@ Adjustable live inside **`3 CINE → Bitrate`** on the camera:
 #### 1. Nâng cấp Video Bitrate (VENC RAM Patch trực tiếp)
 Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
 
-| Mức (Preset) | XAVC S 4K (24p / 25p / 30p) | XAVC S HD (24p / 25p / 30p / 50p / 60p) | XAVC S HD (100p / 120p) |
+| Hiển thị (`3 CINE → Bitrate`) | XAVC S 4K (chọn `100M` ở menu Sony) | XAVC S HD 24p–60p (chọn `50M` ở menu Sony) | XAVC S HD 100p/120p (chọn `100M` ở menu Sony) |
 | :--- | :---: | :---: | :---: |
-| **Stock (Mặc định)** | **100 Mbps** | **50 Mbps** | **100 Mbps** |
-| **150M / 100M** | **150 Mbps** | **100 Mbps** | **150 Mbps** |
-| **200M / 120M** | **200 Mbps** | **120 Mbps** | **180 Mbps** |
+| **`STOCK`** | **100 Mbps** (Zin) | **50 Mbps** (Zin) | **100 Mbps** (Zin) |
+| **`150M/100M`** | **150 Mbps** | **100 Mbps** | **150 Mbps** |
+| **`200M/120M`** | **200 Mbps** | **120 Mbps** | **180 Mbps** |
 
-> *Khuyên dùng thẻ nhớ **UHS-II V60 / V90** khi quay mức **4K 200 Mbps**.*
+> *Mẹo tránh nhầm lẫn: Luôn chọn sẵn mức bitrate cao nhất trong menu gốc Sony (**4K 100M**, **1080p 50M**, hoặc **120p 100M**) để thông số trên menu `3 CINE` khớp 1:1. Khuyên dùng thẻ **UHS-II V60 / V90** khi quay **4K 200 Mbps**.*
 
 #### 2. Quay 1080p 4:2:2 (`High 4:2:2` Profile 122)
 - Bật trong **`3 CINE → 1080p 10b 4:2:2`** (hỗ trợ **1080p 24p / 25p / 30p / 50p / 60p**, không áp dụng cho 100p/120p để đảm bảo ổn định 100%).
@@ -88,8 +92,12 @@ Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
 
 ### 🚀 Hướng dẫn cài đặt an toàn
 1. **Quy trình cắm cáp USB (QUAN TRỌNG):** **Rút cáp USB ra trước** → bật máy chờ lên **Live View (2–3 giây)** → **sau đó mới cắm cáp USB** (chế độ Mass Storage).
-2. Mở **`ABayCine_v30.exe`** → chọn **`Thử trên RAM (Khuyên dùng)`** hoặc **`Auto-Boot`** → bấm **`Nạp vào Máy ảnh`** → rút cáp USB và dùng ngay.
-3. **Thao tác trên máy:** Vuốt từ mép trên xuống = **ABayCine Menu** · Vuốt từ mép trái sang = **LookPicker** · Nhấn nửa cò chụp = thoát menu nổi ngay. *(Mẹo: tắt `4 SYS → Trash/C -> Menu: OFF` nếu muốn nút Thùng rác trong Playback luôn là nút Xóa zin).*
+2. Mở **`ABayCine_v33.exe`** → chọn **`Thử trên RAM (Khuyên dùng)`** hoặc **`Auto-Boot`** → bấm **`Nạp vào Máy ảnh`** → rút cáp USB và dùng ngay.
+3. **Thao tác trên máy:**
+   - **Vuốt từ mép trên màn hình xuống** = Mở / đóng **ABayCine Menu** (`1 HUD · 2 LOOK · 3 CINE · 4 SYS`).
+   - **Vuốt từ mép trái màn hình sang** = Mở nhanh **LookPicker (18 Film LUTs)**.
+   - **Nhấn nửa cò chụp** = Thoát menu nổi ngay lập tức.
+   > ⚠️ **Lưu ý quan trọng về nút Thùng rác (Trash) trong Playback:** Từ bản `v3.3`, mục **`4 SYS → Trash/C -> Menu`** được **TẮT sẵn (`OFF`)** để khi vào xem lại ảnh/video (**Playback**), nút Thùng rác hoạt động 100% như nút **Xóa zin** của Sony! Nếu bạn từng bật tùy chọn này lên và thấy bất tiện khi xóa ảnh, hãy vào **`4 SYS` (mục số 4) → tắt `Trash/C -> Menu: OFF`** rồi dùng thao tác **vuốt từ mép trên xuống** để mở Cine Menu.
 
 ---
 
