@@ -46,6 +46,8 @@ Adjustable live inside **`3 CINE → Bitrate`** on the camera:
   - **ISP Input Note:** The BIONZ X ISP YUV feed into VENC remains **8-bit (`val << 2`)** — this is **not True 10-bit sensor readout** like BIONZ XR bodies (α7C II / FX30).
   - **Low Rolling Shutter:** Stock Full-Frame 1080p on α7C natively runs IMX410 **3×3 Hardware Pixel Binning (`2000×1124`)** with 1.00× Full-Frame FOV and ~10ms rolling shutter.
 
+  ![MediaInfo 1080p60 High 4:2:2 10-bit H.264](docs/images/mediainfo_1080p60_422.jpg)
+
 #### 3. Custom LUT Studio (`.CUBE` / `.BIN` → SD `/ZVC/`)
 - Built-in desktop **Color & LUTs** tab with **EN / VI** UI switcher.
 - Import **1D/3D `.CUBE` (17/33/65)** or existing **`ZVLOOK01` `.BIN`** packs.
