@@ -17,7 +17,7 @@
 
 | Mod & Firmware Deployer (Pure RAM / Auto-Boot) | In-Camera 24MP Double Exposure Sample |
 | :---: | :---: |
-| ![Mod & Firmware Deployer](docs/images/ui_deploy.jpg) | ![24MP Double Exposure Sample](docs/images/sample_double_exposure.jpg) |
+| ![Mod & Firmware Deployer](docs/images/ui_deploy.jpg) | ![24MP Double Exposure Sample](docs/images/sample_double_exposure_v2.jpg) |
 
 ---
 
