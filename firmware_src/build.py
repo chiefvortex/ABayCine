@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """
 Build CineA7C_v3.mod (SMOD v2 Freestanding Thumb) for Sony ILCE-7C FW 2.03.
-Output: build/CineA7C_v3.mod
+Output: G:\BUILD LẠI A7C CINE PROJ\build\CineA7C_v3.mod
 """
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-REF_REPO = Path(os.environ.get("A7C_REF_REPO", str(HERE.parent / "a7c-fw202-open-plugin")))
+REF_REPO = Path(r"C:\Users\lethi\.gemini\antigravity\scratch\a7c-fw202-open-plugin")
 MLV2_DIR = REF_REPO / "fw202_src" / "mlv2"
 RELOC_LAYOUT = HERE / "include" / "reference_layout_ilce7c.txt"
 
@@ -87,7 +87,7 @@ def main() -> None:
         f"-I{MLV2_DIR}",
     ]
 
-    c_files = ["ui_cine.c", "cine_menu.c", "cine_lookpicker.c", "main.c"]
+    c_files = ["ui_cine.c", "cine_menu.c", "cine_lookpicker.c", "cine_double.c", "main.c"]
     objs: list[str] = []
     for cf in c_files:
         obj_rel = f"build/_work/{Path(cf).stem}.o"
@@ -114,6 +114,7 @@ def main() -> None:
         "--auto-on",
         "--bss", "98304",
         "--data-symbol", "zvc_look_packets",
+        "--data-symbol", "dbl_jpg_qt",
         "--hook", "0x065a1894:2de9f04184b0044602af0846:cine_event_push_trampoline",
         "--reloc-layout", "include/reference_layout_ilce7c.txt",
         "--out", "build/CineA7C_v3.mod",

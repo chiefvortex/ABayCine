@@ -1,4 +1,4 @@
-# ABayCine v4.0 (Beta) — Sony α7C Cinema Suite (FW 2.03)
+# ABayCine v4.1 (Beta) — Sony α7C Cinema & Photo Suite (FW 2.03)
 
 **[English](#english) | [Tiếng Việt](#tiếng-việt)**
 
@@ -42,7 +42,13 @@ Adjustable live inside **`3 CINE → Bitrate`** on the camera:
 - Interactive **Live LUT Preview** (Split A/B slider + Strength), **96-Point BIONZ X Tone Curve**, and **3×3 Color Matrix (+1024)**.
 - Auto-detects Sony SD cards and writes CRC32-verified **`/ZVC/ABAYCINE.BIN`** directly to your card.
 
-#### 4. All-in-One FW 2.03 Suite (`Tab 7 Mods` — 100% English UI) & Shutter Sound Studio
+#### 4. In-Camera 24MP Double Exposure Studio (`4 PHOTO` Tab — NEW in v4.1!)
+- **Full 24MP (`6000×4000`) In-Camera Blending** saved directly to **`SD:/DOUBLE/DBL_XXXX.JPG`** (zero PC needed, < 1.2 MB streaming RAM, non-blocking UI).
+- **Auto 2-Shot Mode + Live View Ghost Overlay:** Shoot Photo 1 → translucent 55% **Ghost Overlay** appears right over Sony Live View for precision framing → shoot Photo 2 → auto-blends and pops up **In-Camera Preview**!
+- **5 Standard Blend Modes + 10%–100% Opacity:** `SCREEN`, `AVERAGE` (~2s ultra-fast 4:2:2 DCT-domain path!), `BRIGHT` (Lighten), `ADDITIVE` (Add), and `DARK` (Darken).
+- **Standalone 5-Tab Menu:** `1 HUD · 2 LOOK · 3 CINE · 4 PHOTO · 5 SYS`.
+
+#### 5. All-in-One FW 2.03 Suite (`Tab 7 Mods` — 100% English UI) & Shutter Sound Studio
 - **16 transparent Aspect Guides** + **18 Film LUTs** + **6-axis hardware ISP Tune** (`CineA7C v3`).
 - **Screen Cal (`ScreenCal.mod`):** 8-axis hardware LCD color calibration + sRGB D65 presets (fixes α7C green/yellow LCD tint; monitor-only, 0 effect on JPEG/RAW/Video).
 - **Soft Skin Menu (`SoftSkinMenu.mod`):** Unlocks Sony's native `Soft Skin Effect` inside `📷1 → Shooting Assist`. *(⚠️ Important: set `Soft Skin Effect → Off` on camera before restoring stock or pulling the battery!)*
@@ -55,9 +61,9 @@ Adjustable live inside **`3 CINE → Bitrate`** on the camera:
 2. **CRITICAL USB Boot Order:**
    - **Unplug USB first**, power on the camera, and **wait until Live View appears (2–3 seconds)**.
    - **Then plug in the USB cable.** *(Booting with USB already plugged in prevents Sony from clocking the ISP, causing `zvc_fl4.ko` to reboot the camera during loading).*
-3. Run **`ABayCine_v40.exe`** → choose **`Pure RAM (Recommended)`** or **`Auto-Boot`** → click **`Install to Camera`** → unplug USB when complete.
+3. Run **`ABayCine_v41.exe`** → choose **`Pure RAM (Recommended)`** or **`Auto-Boot`** → click **`Install to Camera`** → unplug USB when complete.
 4. **Controls on Camera:**
-   - **Trash/C button** (in Live View) or **Swipe down from top edge** = Open/close **ABayCine Menu** (`1 HUD · 2 LOOK · 3 CINE · 4 SYS`). In **Playback**, Trash works 100% natively as **Delete**!
+   - **Trash/C button** (in Live View) or **Swipe down from top edge** = Open/close **ABayCine Menu** (`1 HUD · 2 LOOK · 3 CINE · 4 PHOTO · 5 SYS`). In **Playback**, Trash works 100% natively as **Delete**!
    - **Swipe right from left edge** = Open **LookPicker (18 Film LUTs)**.
    - **MENU → Tab 7 (`Mods`)** = Access `Screen Cal`, `Soft Skin Menu`, `Shutter Sound`, `Aspect Crop`, `Menu Touch Full`, `Menu A7C2`, and `CineA7C v3`.
    - **Half-press shutter** = Exit overlay immediately.
@@ -94,7 +100,13 @@ Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
 - Import file **`.CUBE` (1D/3D 17/33/65)** hoặc gói **`.BIN` (`ZVLOOK01`)**, xem trước **Live Split A/B Preview**, biểu đồ **Tone Curve 96 điểm** và **Ma trận màu 3×3 (+1024)**.
 - Tự nhận thẻ nhớ SD Sony và chép thẳng gói **`/ZVC/ABAYCINE.BIN`** đã kiểm định CRC32.
 
-#### 4. Bộ mở rộng All-in-One FW 2.03 (`Tab 7 Mods` — 100% tiếng Anh) & Tạo Tiếng Màn Trập
+#### 4. Phơi sáng kép 24MP ngay trên máy (`4 PHOTO` — MỚI ở v4.1!)
+- **Ghép ảnh Double Exposure 24MP (`6000×4000`) trực tiếp trên máy ảnh**, lưu vào **`SD:/DOUBLE/DBL_XXXX.JPG`** (không cần máy tính, chỉ tốn < 1.2 MB RAM).
+- **Auto 2-Shot + Lớp bóng mờ Ghost Overlay trên Live View:** Chụp tấm 1 → tự hiện **lớp bóng mờ 55%** đè lên Live View để canh bố cục → chụp tấm 2 → tự động ghép 24MP và tự bật **Preview ngay trên LCD**!
+- **5 chế độ hòa trộn + chỉnh Opacity 10%–100%:** `SCREEN`, `AVERAGE` *(đường chạy DCT 4:2:2 siêu nhanh ~2 giây!)*, `BRIGHT` (Lighten), `ADDITIVE` (Add), `DARK` (Darken).
+- **Menu 5 tab gọn gàng:** `1 HUD · 2 LOOK · 3 CINE · 4 PHOTO · 5 SYS`.
+
+#### 5. Bộ mở rộng All-in-One FW 2.03 (`Tab 7 Mods` — 100% tiếng Anh) & Tạo Tiếng Màn Trập
 - **16 khung Aspect Guides** trong suốt + **18 màu phim điện ảnh** + **6 trục chỉnh ISP** (`CineA7C v3`).
 - **Screen Cal (`ScreenCal.mod`):** Cân màu phần cứng màn hình LCD 8 trục + preset sRGB D65 (khắc phục ám xanh/vàng màn hình α7C, không ảnh hưởng file ảnh/video).
 - **Soft Skin Menu (`SoftSkinMenu.mod`):** Mở khóa mục làm mịn da zin **`Soft Skin Effect`** trong `📷1 → Shooting Assist`. *(⚠️ Lưu ý: nhớ chỉnh `Soft Skin Effect → Off` trên máy trước khi Restore Stock hoặc tháo pin!)*
@@ -104,9 +116,9 @@ Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
 
 ### 🚀 Hướng dẫn cài đặt an toàn
 1. **Quy trình cắm cáp USB (QUAN TRỌNG):** **Rút cáp USB ra trước** → bật máy chờ lên **Live View (2–3 giây)** → **sau đó mới cắm cáp USB** (chế độ Mass Storage).
-2. Mở **`ABayCine_v40.exe`** → chọn **`Thử trên RAM (Khuyên dùng)`** hoặc **`Auto-Boot`** → bấm **`Nạp vào Máy ảnh`** → rút cáp USB và dùng ngay.
+2. Mở **`ABayCine_v41.exe`** → chọn **`Thử trên RAM (Khuyên dùng)`** hoặc **`Auto-Boot`** → bấm **`Nạp vào Máy ảnh`** → rút cáp USB và dùng ngay.
 3. **Thao tác trên máy:**
-   - **Nút Thùng rác** (ngoài Live View) hoặc **Vuốt từ mép trên xuống** = Mở / đóng **ABayCine Menu** (`1 HUD · 2 LOOK · 3 CINE · 4 SYS`). Trong **Playback**, nút Thùng rác hoạt động 100% như nút **Xóa ảnh zin**!
+   - **Nút Thùng rác** (ngoài Live View) hoặc **Vuốt từ mép trên xuống** = Mở / đóng **ABayCine Menu** (`1 HUD · 2 LOOK · 3 CINE · 4 PHOTO · 5 SYS`). Trong **Playback**, nút Thùng rác hoạt động 100% như nút **Xóa ảnh zin**!
    - **Vuốt từ mép trái sang** = Mở nhanh **LookPicker (18 Film LUTs)**.
    - **MENU → Tab 7 (`Mods`)** = Truy cập `Screen Cal`, `Soft Skin Menu`, `Shutter Sound`, `Aspect Crop`, `Menu Touch Full`, `Menu A7C2` và `CineA7C v3`.
    - **Nhấn nửa cò chụp** = Thoát menu nổi ngay lập tức.
@@ -122,8 +134,9 @@ Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
 - [x] **In-Camera Lossless JPEG Aspect Crop (`AspectCrop`)** — Included in `v4.0` (100% English UI).
 - [x] **Hidden Soft Skin Menu Unlock (`SoftSkinMenu`)** — Included in `v4.0`.
 - [x] **Native Playback Trash Guard** — Fixed in `v4.0` via live `libObj + 0x13E90D0` Playback flag.
+- [x] **In-Camera 24MP Double Exposure Studio** — Included in `v4.1` (Auto 2-Shot + Live View Ghost Overlay + In-Camera Preview + 5 Blend Modes + Opacity).
 - [ ] **Big 6 Cinema Status HUD** — Reverse live FW 2.03 getters for WB, Audio L/R, STBY/REC, and Timecode.
-- [ ] **Focus Bracketing & Double Exposure** — Pure user-space automated focus stacking & in-camera blend.
+- [ ] **Focus Bracketing** — Pure user-space automated focus stepping & stacking (`4 PHOTO` tab).
 - [ ] **Open Gate 3:2 (R&D)** — Tracking BIONZ X / IMX410 community research (`ArcaneLantern`).
 
 ---

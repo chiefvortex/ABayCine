@@ -60,6 +60,24 @@
 #define FN_VDFCH_SET_PCOLOR (LIBOBJ_REF_BASE + 0x0010f854u) /* ARM PLT */
 #define FN_VDF_PCOLOR_CTOR  (LIBOBJ_REF_BASE + 0x003a7af1u) /* Thumb */
 
+/* Verified FW 2.03 GPU Bitmap / GEN_CacheInsImg API (for Ghost Overlay & Preview) */
+#define FN_CIMG_CTOR        (LIBOBJ_REF_BASE + 0x00152601u) /* GEN_CacheInsImg::GEN_CacheInsImg() */
+#define FN_CIMG_DTOR        (LIBOBJ_REF_BASE + 0x00152561u) /* GEN_CacheInsImg::~GEN_CacheInsImg() */
+#define FN_CIMG_SET_SIZE    (LIBOBJ_REF_BASE + 0x00152151u) /* GEN_CacheInsImg::setSize(float,float) */
+#define FN_CIMG_INIT_DATA   (LIBOBJ_REF_BASE + 0x00152063u) /* GEN_CacheInsImg::initializeImageData() */
+#define FN_IMGDATA_GET_GFX  (LIBOBJ_REF_BASE + 0x0085a785u) /* libra::ImageData::sys_getImageData() */
+#define FN_IMGDATA_GET_RES  (LIBOBJ_REF_BASE + 0x0085a95bu) /* libra::ImageData::getResID() */
+#define FN_GFX_GET_INTERNAL (LIBOBJ_REF_BASE + 0x0064118du) /* GraphicsImage::sys_getInternalObject() */
+#define FN_GRM_LOCK_WRITE   (LIBOBJ_REF_BASE + 0x00684ea5u) /* GRM_bitmapWriteLockBits(bmp,rect,out) */
+#define FN_GRM_UNLOCK_WRITE (LIBOBJ_REF_BASE + 0x00684eb5u) /* GRM_bitmapWriteUnlockBits(bmp) */
+#define FN_GRM_ROW_PIXELS   (LIBOBJ_REF_BASE + 0x00684fcfu) /* GRM_bitmapGetRowPixelCount(bmp,out) */
+#define FN_BMP_ROW_BYTES    (LIBOBJ_REF_BASE + 0x0069cdfdu) /* BMP_GetRowByteCount(bmp,int16_t*) */
+#define FN_GRM_CREATE       (LIBOBJ_REF_BASE + 0x00684c11u) /* GRM_bitmapCreate(arena,w,h,fmt,yuv,sw,sh,out,order,pos) */
+#define FN_GRM_DESTROY      (LIBOBJ_REF_BASE + 0x00684ed5u) /* GRM_bitmapDestroy(bmp) */
+#define FN_CIMG_BLIT        (LIBOBJ_REF_BASE + 0x001527d1u) /* GEN_CacheInsImg::blit(wgt,src_bmp,dst_bmp,async) */
+#define FN_SPRITE_SET_RES   (LIBOBJ_REF_BASE + 0x00624e15u) /* Sprite::setResID(sprite,res,0x80) */
+#define FN_SPRITE_REFRESH   (LIBOBJ_REF_BASE + 0x00624ef5u) /* Sprite::refresh(sprite) */
+
 /* Label Alignment & Font IDs */
 #define HALIGN_LEFT         0x02066025u
 #define HALIGN_CENTER       0x02066026u
@@ -130,6 +148,16 @@ typedef void    *(*plist_get_fn)(const void *, uint32_t, uint32_t);
 typedef void     (*plist_dtor_fn)(void *);
 typedef void     (*vdfch_ctor_fn)(void *, uint16_t);
 typedef int      (*vdfch_set_pcolor_fn)(void *, const void *);
+typedef void    *(*ptr_unary_fn)(void *);
+typedef uint32_t (*u32_unary_fn)(void *);
+typedef int      (*grm_lock_fn)(void *, int, void **);
+typedef int      (*grm_unlock_fn)(void *);
+typedef int      (*grm_row_fn)(void *, uint32_t *);
+typedef int      (*bmp_row_bytes_fn)(void *, int16_t *);
+typedef int      (*grm_create_fn)(void *, int16_t, int16_t, int32_t, int32_t, int16_t, int16_t, void **, int32_t, int32_t);
+typedef int      (*grm_destroy_fn)(void *);
+typedef void     (*cimg_blit_fn)(void *, void *, void *, int32_t);
+typedef void     (*sprite_res_fn)(void *, uint32_t, uint32_t);
 
 /* Trampoline symbols from src/cine_trampoline.S */
 extern uint32_t cine_orig_event_push(void *mgr, void *ev, int notify);

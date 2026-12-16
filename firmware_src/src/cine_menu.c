@@ -14,10 +14,10 @@
 #define CM_H        380
 
 #define CM_TAB_X    68
-#define CM_TAB_Y    110
+#define CM_TAB_Y    108
 #define CM_TAB_W    134
-#define CM_TAB_H    52
-#define CM_TAB_GAP  10
+#define CM_TAB_H    42
+#define CM_TAB_GAP  7
 
 #define CM_ITEM_X   216
 #define CM_ITEM_Y   110
@@ -109,7 +109,8 @@ static void cine_menu_activate_item(struct cine_app *app, int tab, int item) {
             app->venc_422 = !app->venc_422;
             (void)venc_send_cmd('C', app->venc_422 ? '1' : '0');
         } else if (item == 2) {
-            app->matte_dim = !app->matte_dim;
+            /* Reserved for Open Gate R&D */
+            return;
         } else {
             app->venc_bitrate = 0;
             app->venc_422 = 0;
@@ -118,6 +119,26 @@ static void cine_menu_activate_item(struct cine_app *app, int tab, int item) {
             app->frame_guide = GUIDE_OFF;
             app->center_mark = 0;
             app->rec_tally = 0;
+        }
+    } else if (tab == CM_TAB_PHOTO) {
+        if (item == 0) {
+            cine_dbl_open(app);
+            return;
+        } else if (item == 1) {
+            /* Quick toggle Auto 2-Shot right from PHOTO tab */
+            if (app->dbl_auto_stage > 0) {
+                app->dbl_auto_stage = 0;
+                cine_dbl_bmp_set_visible(app, 0);
+            } else {
+                cine_dbl_open(app);
+                return;
+            }
+        } else if (item == 2) {
+            cine_dbl_open_preview(app);
+            return;
+        } else {
+            /* Reserved for Focus Bracketing */
+            return;
         }
     } else {
         if (item == 0) {
@@ -299,11 +320,25 @@ static void get_item_label_val(const struct cine_app *app, int tab, int item,
             *out_name = "1080p 10b 4:2:2";
             (void)cine_str_append(val_buf, 0, val_cap, app->venc_422 ? "ON" : "OFF");
         } else if (item == 2) {
-            *out_name = "Guide Matte";
-            (void)cine_str_append(val_buf, 0, val_cap, app->matte_dim ? "DIM 50%" : "LINE");
+            *out_name = "Open Gate 3:2";
+            (void)cine_str_append(val_buf, 0, val_cap, "R&D");
         } else {
             *out_name = "Reset All Mods";
             (void)cine_str_append(val_buf, 0, val_cap, "STOCK");
+        }
+    } else if (tab == CM_TAB_PHOTO) {
+        if (item == 0) {
+            *out_name = "Double Exposure";
+            (void)cine_str_append(val_buf, 0, val_cap, "24MP >");
+        } else if (item == 1) {
+            *out_name = "Auto 2-Shot";
+            (void)cine_str_append(val_buf, 0, val_cap, app->dbl_auto_stage ? "ON (STOP)" : "OPEN >");
+        } else if (item == 2) {
+            *out_name = "Preview Double";
+            (void)cine_str_append(val_buf, 0, val_cap, "VIEW >");
+        } else {
+            *out_name = "Focus Bracketing";
+            (void)cine_str_append(val_buf, 0, val_cap, "SOON");
         }
     } else {
         if (item == 0) {
@@ -351,7 +386,7 @@ void cine_menu_render(struct cine_app *app) {
     ui_rect(ui, CM_X + 14, CM_Y + 46, CM_W - 28, 1, CINE_COL_BORDER, 0, 0);
 
     static const char kTabNames[CM_TAB_COUNT][12] = {
-        "1  HUD", "2  LOOK", "3  CINE", "4  SYS"
+        "1  HUD", "2  LOOK", "3  CINE", "4  PHOTO", "5  SYS"
     };
     for (int t = 0; t < CM_TAB_COUNT; t++) {
         int ty = CM_TAB_Y + t * (CM_TAB_H + CM_TAB_GAP);
@@ -388,6 +423,31 @@ void cine_menu_render(struct cine_app *app) {
     ui_text(ui, CM_X + 16, CM_Y + CM_H - 28, CM_W - 32, 22,
             hint, CINE_COL_TEXT_DIM, HALIGN_CENTER, 0.64f);
 
+    /* 5. Canon/Fuji Auto Double Exposure Live View Pill */
+    if (app->dbl_busy || app->dbl_auto_stage > 0 || app->dbl_saved_until_ms) {
+        ui_rounded_pill(ui, 130, 44, 380, 34, CINE_COL_BG_GLASS);
+        char msg[56];
+        int mp = 0;
+        if (app->dbl_busy) {
+            mp = cine_str_append(msg, mp, sizeof(msg), "DBL BLENDING... ");
+            mp = cine_uint_append(msg, mp, sizeof(msg), (uint32_t)app->dbl_pct);
+            (void)cine_str_append(msg, mp, sizeof(msg), "%");
+            int fw = (360 * app->dbl_pct) / 100;
+            if (fw < 8) fw = 8;
+            ui_rounded_pill(ui, 140, 72, fw, 4, CINE_COL_AMBER);
+        } else if (app->dbl_saved_until_ms) {
+            mp = cine_str_append(msg, mp, sizeof(msg), "DBL SAVED /DOUBLE/");
+            (void)cine_str_append(msg, mp, sizeof(msg), app->dbl_out_name);
+        } else if (app->dbl_auto_stage == 1) {
+            (void)cine_str_append(msg, 0, sizeof(msg), "DBL 1/2 : SHOOT PHOTO 1");
+        } else {
+            mp = cine_str_append(msg, mp, sizeof(msg), "DBL 2/2 : SHOOT PHOTO 2 (");
+            mp = cine_str_append(msg, mp, sizeof(msg), app->dbl_name_a);
+            (void)cine_str_append(msg, mp, sizeof(msg), ")");
+        }
+        ui_text(ui, 136, 44, 368, 30, msg, CINE_COL_AMBER, HALIGN_CENTER, 0.70f);
+    }
+
     ui_end_frame(ui);
     ui_set_visible(ui, 1);
 }
@@ -404,7 +464,10 @@ void cine_hud_render(struct cine_app *app) {
 
     int need_hud = (app->frame_guide != GUIDE_OFF ||
                     app->center_mark != 0 ||
-                    app->rec_tally != 0);
+                    app->rec_tally != 0 ||
+                    app->dbl_auto_stage > 0 ||
+                    app->dbl_busy != 0 ||
+                    app->dbl_saved_until_ms != 0u);
     if (!need_hud) {
         ui_set_visible(ui, 0);
         return;
@@ -461,6 +524,31 @@ void cine_hud_render(struct cine_app *app) {
         ui_rect(ui, 0, 441, 640, 3, CINE_COL_RED, 0, 0);
         ui_rect(ui, 0, 36, 3, 408, CINE_COL_RED, 0, 0);
         ui_rect(ui, 637, 36, 3, 408, CINE_COL_RED, 0, 0);
+    }
+
+    /* 5. Canon/Fuji Auto Double Exposure Live View Pill */
+    if (app->dbl_busy || app->dbl_auto_stage > 0 || app->dbl_saved_until_ms) {
+        ui_rounded_pill(ui, 130, 44, 380, 34, CINE_COL_BG_GLASS);
+        char msg[56];
+        int mp = 0;
+        if (app->dbl_busy) {
+            mp = cine_str_append(msg, mp, sizeof(msg), "DBL BLENDING... ");
+            mp = cine_uint_append(msg, mp, sizeof(msg), (uint32_t)app->dbl_pct);
+            (void)cine_str_append(msg, mp, sizeof(msg), "%");
+            int fw = (360 * app->dbl_pct) / 100;
+            if (fw < 8) fw = 8;
+            ui_rounded_pill(ui, 140, 72, fw, 4, CINE_COL_AMBER);
+        } else if (app->dbl_saved_until_ms) {
+            mp = cine_str_append(msg, mp, sizeof(msg), "DBL SAVED /DOUBLE/");
+            (void)cine_str_append(msg, mp, sizeof(msg), app->dbl_out_name);
+        } else if (app->dbl_auto_stage == 1) {
+            (void)cine_str_append(msg, 0, sizeof(msg), "DBL 1/2 : SHOOT PHOTO 1");
+        } else {
+            mp = cine_str_append(msg, mp, sizeof(msg), "DBL 2/2 : SHOOT PHOTO 2 (");
+            mp = cine_str_append(msg, mp, sizeof(msg), app->dbl_name_a);
+            (void)cine_str_append(msg, mp, sizeof(msg), ")");
+        }
+        ui_text(ui, 136, 44, 368, 30, msg, CINE_COL_AMBER, HALIGN_CENTER, 0.70f);
     }
 
     ui_end_frame(ui);

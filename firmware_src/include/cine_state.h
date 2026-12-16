@@ -19,9 +19,11 @@
 
 /* Active overlay view (mutually exclusive floating dialogs) */
 enum {
-    CINE_VIEW_NONE   = 0,  /* Stock Live View (+ optional Cine HUD overlay) */
-    CINE_VIEW_MENU   = 1,  /* Independent floating Cine Menu (does NOT replace Sony Menu) */
-    CINE_VIEW_PICKER = 2   /* Independent Cine LookPicker (18 LUTs + 6-axis Tune + SD Import) */
+    CINE_VIEW_NONE     = 0,  /* Stock Live View (+ optional Cine HUD overlay) */
+    CINE_VIEW_MENU     = 1,  /* Independent floating Cine Menu (does NOT replace Sony Menu) */
+    CINE_VIEW_PICKER   = 2,  /* Independent Cine LookPicker (18 LUTs + 6-axis Tune + SD Import) */
+    CINE_VIEW_DOUBLE   = 3,  /* In-Camera 24MP Double Exposure Studio */
+    CINE_VIEW_DBL_PREV = 4   /* In-Camera Full-Color Preview of /DOUBLE/DBL_XXXX.JPG */
 };
 
 /* Cine HUD overlay style on Live View */
@@ -56,13 +58,14 @@ enum {
     GUIDE_COUNT = 17
 };
 
-/* Cine Menu Tabs (4 vertical tabs on left column) */
+/* Cine Menu Tabs (5 vertical tabs on left column) */
 enum {
     CM_TAB_HUD    = 0,
     CM_TAB_LOOK   = 1,
     CM_TAB_CINE   = 2,
-    CM_TAB_SYSTEM = 3,
-    CM_TAB_COUNT  = 4
+    CM_TAB_PHOTO  = 3,
+    CM_TAB_SYSTEM = 4,
+    CM_TAB_COUNT  = 5
 };
 
 /* LookPicker Tabs (3 clear tabs) */
@@ -194,6 +197,33 @@ struct cine_app {
     uint8_t  pkt_buf[LP_PKT_BYTES];
     char     look_names[LP_TOTAL_ITEMS][32];
     char     pack_banner[36];
+
+    /* ---------------- In-Camera Double Exposure Studio ---------------- */
+    int32_t  dbl_mode;         /* 0=SCREEN, 1=AVERAGE, 2=LIGHTEN, 3=ADD, 4=DARKEN */
+    int32_t  dbl_mix_idx;      /* 0..4 (50/50, 60/40, 70/30, 40/60, 30/70) */
+    int32_t  dbl_cursor;       /* 0..3 */
+    int32_t  dbl_busy;         /* 1 while streaming MCU blend in progress */
+    int32_t  dbl_pct;          /* 0..100 */
+    int32_t  dbl_pair_ok;      /* 1 if 2 newest JPGs found */
+    int32_t  dbl_auto_stage;   /* 0=OFF, 1=WAIT_SHOT1, 2=WAIT_SHOT2 (Canon/Fuji Auto 2-Shot!) */
+    uint32_t dbl_last_poll_ms; /* throttle SD poll to ~700ms in Auto 2-Shot mode */
+    uint32_t dbl_saved_until_ms; /* show brief SAVED toast on Live View */
+    void    *dbl_work;         /* temporary mmap2 workspace (freed on finish/abort) */
+    char     dbl_baseline[32]; /* newest JPG filename when Auto 2-Shot started */
+    char     dbl_path_a[96];
+    char     dbl_path_b[96];
+    char     dbl_name_a[32];
+    char     dbl_name_b[32];
+    char     dbl_out_name[20];
+    char     dbl_out_path[64];
+    char     dbl_status[64];
+
+    /* GPU Bitmap Layer (GEN_CacheInsImg 480x320) for Ghost Overlay & Preview */
+    void    *dbl_bmp_layer;
+    uint32_t dbl_bmp_layer_id;
+    int32_t  dbl_bmp_ready;
+    int32_t  dbl_bmp_visible;
+    uint8_t  dbl_bmp_wgt[640] __attribute__((aligned(8)));
 };
 
 /* Global BSS state (linker places __smod_bss right after .text) */
@@ -215,5 +245,15 @@ void cine_lp_render(struct cine_app *app);
 void cine_lp_update_status(struct cine_app *app);
 int32_t cine_lp_apply_slot(struct cine_app *app, int32_t slot);
 void cine_lp_reset_active_adj(struct cine_app *app);
+
+void cine_dbl_init(struct cine_app *app);
+void cine_dbl_open(struct cine_app *app);
+void cine_dbl_open_preview(struct cine_app *app);
+void cine_dbl_teardown(struct cine_app *app);
+void cine_dbl_tick(struct cine_app *app);
+void cine_dbl_handle_key(struct cine_app *app, uint32_t key);
+void cine_dbl_handle_touch(struct cine_app *app, int x, int y, int pressed);
+void cine_dbl_render(struct cine_app *app);
+void cine_dbl_bmp_set_visible(struct cine_app *app, int vis);
 
 #endif /* CINE_STATE_H */

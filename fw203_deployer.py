@@ -179,7 +179,16 @@ class FW203Deployer:
             self.log("cine_venc.ko ready (/proc/cine_venc)!")
 
         self.log("Checking mlv2_guard state...")
+        time.sleep(0.3)
         _, chk_out = self.tr.run_sh("/tmp_bt/mlv2_guard check /tmp_bt/mlv2.req 2>&1")
+        if "not found" in chk_out.lower():
+            raise RuntimeError(
+                "Camera rebooted mid-deploy (/tmp_bt RAM wiped). "
+                "Unplug USB -> Power ON to Live View 3s -> Plug USB -> Click Deploy again!"
+            )
+        if "MLV2_RESULT=0" not in chk_out:
+            time.sleep(0.6)
+            _, chk_out = self.tr.run_sh("/tmp_bt/mlv2_guard check /tmp_bt/mlv2.req 2>&1")
         if "MLV2_RESULT=0" not in chk_out:
             raise RuntimeError(f"mlv2_guard check failed: {chk_out}")
 

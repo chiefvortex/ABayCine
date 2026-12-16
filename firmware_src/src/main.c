@@ -43,6 +43,8 @@ static void cine_tick(void *self) {
             cine_menu_handle_key(app, key);
         } else if (app->active_view == CINE_VIEW_PICKER) {
             cine_lp_handle_key(app, key);
+        } else if (app->active_view == CINE_VIEW_DOUBLE || app->active_view == CINE_VIEW_DBL_PREV) {
+            cine_dbl_handle_key(app, key);
         }
     }
 
@@ -57,6 +59,7 @@ static void cine_tick(void *self) {
         if (pb_now) {
             app->active_view = CINE_VIEW_NONE;
             app->hud_suppressed = 1u;
+            cine_dbl_bmp_set_visible(app, 0);
         } else {
             app->hud_suppressed = 0u;
         }
@@ -130,20 +133,34 @@ static void cine_tick(void *self) {
                     cine_menu_handle_touch(app, app->touch_x, app->touch_y, 1);
                 } else if (app->active_view == CINE_VIEW_PICKER) {
                     cine_lp_handle_touch(app, app->touch_x, app->touch_y, 1);
+                } else if (app->active_view == CINE_VIEW_DOUBLE || app->active_view == CINE_VIEW_DBL_PREV) {
+                    cine_dbl_handle_touch(app, app->touch_x, app->touch_y, 1);
                 }
             }
             app->last_touch_state = (uint32_t)st;
         }
     }
 
+    /* 3b. Non-blocking incremental Double Exposure worker & Auto 2-Shot watcher */
+    if (app->dbl_busy || app->dbl_auto_stage > 0 || app->dbl_saved_until_ms) {
+        cine_dbl_tick(app);
+    }
+
     /* 4. Redraw only when dirty */
     if (app->dirty) {
         app->dirty = 0u;
         if (app->active_view == CINE_VIEW_MENU) {
+            cine_dbl_bmp_set_visible(app, 0);
             cine_menu_render(app);
         } else if (app->active_view == CINE_VIEW_PICKER) {
+            cine_dbl_bmp_set_visible(app, 0);
             cine_lp_render(app);
+        } else if (app->active_view == CINE_VIEW_DOUBLE || app->active_view == CINE_VIEW_DBL_PREV) {
+            cine_dbl_render(app);
         } else {
+            if (app->hud_suppressed || app->playback_active || app->dbl_auto_stage != 2) {
+                cine_dbl_bmp_set_visible(app, 0);
+            }
             cine_hud_render(app);
         }
     }
@@ -289,6 +306,7 @@ int cine_life(int on) {
     if (!on) {
         if (app->magic == CINE_MAGIC) {
             app->active_view = CINE_VIEW_NONE;
+            cine_dbl_teardown(app);
             teardown_runtime(app);
             (void)cine_lp_apply_slot(app, 0);
             app->status_magic = 0u;
@@ -310,6 +328,7 @@ int cine_life(int on) {
     cine_memset(app, 0, sizeof(*app));
     cine_menu_init(app);
     cine_lp_init(app);
+    cine_dbl_init(app);
 
     int rc = setup_runtime(app);
     if (rc != 0) return rc;
