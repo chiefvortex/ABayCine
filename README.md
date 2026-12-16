@@ -9,6 +9,16 @@
 
 > **Pure-RAM Cinema Mod, Custom LUT Studio (`.CUBE → .BIN`), and Standalone Windows App exclusively for Sony α7C (`ILCE-7C`) Firmware `2.03` (`39119_08.2026013101`).**
 
+### 📸 Screenshots & Sample
+
+| Color & LUT Studio (EN / VI) | Shutter Sound Studio (`.WAV/.MP3 → .BIN`) |
+| :---: | :---: |
+| ![Color & LUT Studio](docs/images/ui_luts.jpg) | ![Shutter Sound Studio](docs/images/ui_shutter.jpg) |
+
+| Mod & Firmware Deployer (Pure RAM / Auto-Boot) | In-Camera 24MP Double Exposure Sample |
+| :---: | :---: |
+| ![Mod & Firmware Deployer](docs/images/ui_deploy.jpg) | ![24MP Double Exposure Sample](docs/images/sample_double_exposure.jpg) |
+
 ---
 
 <a id="english"></a>
