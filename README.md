@@ -45,8 +45,9 @@ Adjustable live inside **`3 CINE → Bitrate`** on the camera:
 #### 4. In-Camera 24MP Double Exposure Studio (`4 PHOTO` Tab — NEW in v4.1!)
 - **Full 24MP (`6000×4000`) In-Camera Blending** saved directly to **`SD:/DOUBLE/DBL_XXXX.JPG`** (zero PC needed, < 1.2 MB streaming RAM, non-blocking UI).
 - **Auto 2-Shot Mode + Live View Ghost Overlay:** Shoot Photo 1 → translucent 55% **Ghost Overlay** appears right over Sony Live View for precision framing → shoot Photo 2 → auto-blends and pops up **In-Camera Preview**!
-- **5 Standard Blend Modes + 10%–100% Opacity:** `SCREEN`, `AVERAGE` (~2s ultra-fast 4:2:2 DCT-domain path!), `BRIGHT` (Lighten), `ADDITIVE` (Add), and `DARK` (Darken).
+- **5 Standard Blend Modes + 10%–100% Opacity:** `SCREEN`, `AVERAGE` (fast 4:2:2 DCT-domain path), `BRIGHT` (Lighten), `ADDITIVE` (Add), and `DARK` (Darken).
 - **Standalone 5-Tab Menu:** `1 HUD · 2 LOOK · 3 CINE · 4 PHOTO · 5 SYS`.
+- **Real-World Speed Note (tested on a UHS-II V60 SD card):** Processing is ~5–27s depending on mode & card speed — Ghost Overlay after Shot 1 takes **~5–10s** to appear, full 24MP blend + save + auto-preview after Shot 2 takes **~15–25s**, and opening **Preview Double** from the menu takes **~5–10s** to load.
 
 #### 5. All-in-One FW 2.03 Suite (`Tab 7 Mods` — 100% English UI) & Shutter Sound Studio
 - **16 transparent Aspect Guides** + **18 Film LUTs** + **6-axis hardware ISP Tune** (`CineA7C v3`).
@@ -103,8 +104,9 @@ Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
 #### 4. Phơi sáng kép 24MP ngay trên máy (`4 PHOTO` — MỚI ở v4.1!)
 - **Ghép ảnh Double Exposure 24MP (`6000×4000`) trực tiếp trên máy ảnh**, lưu vào **`SD:/DOUBLE/DBL_XXXX.JPG`** (không cần máy tính, chỉ tốn < 1.2 MB RAM).
 - **Auto 2-Shot + Lớp bóng mờ Ghost Overlay trên Live View:** Chụp tấm 1 → tự hiện **lớp bóng mờ 55%** đè lên Live View để canh bố cục → chụp tấm 2 → tự động ghép 24MP và tự bật **Preview ngay trên LCD**!
-- **5 chế độ hòa trộn + chỉnh Opacity 10%–100%:** `SCREEN`, `AVERAGE` *(đường chạy DCT 4:2:2 siêu nhanh ~2 giây!)*, `BRIGHT` (Lighten), `ADDITIVE` (Add), `DARK` (Darken).
+- **5 chế độ hòa trộn + chỉnh Opacity 10%–100%:** `SCREEN`, `AVERAGE` *(đường chạy DCT 4:2:2 nhanh hơn)*, `BRIGHT` (Lighten), `ADDITIVE` (Add), `DARK` (Darken).
 - **Menu 5 tab gọn gàng:** `1 HUD · 2 LOOK · 3 CINE · 4 PHOTO · 5 SYS`.
+- **Lưu ý tốc độ thực tế (đã test trên thẻ SD V60):** Tổng thời gian xử lý khoảng **5–27 giây** tùy chế độ & tốc độ thẻ — ảnh bóng mờ **Ghost Overlay** sau tấm 1 mất **~5–10 giây** để hiện lên Live View; sau tấm 2 mất **~15–25 giây** để ghép xong 24MP, lưu vào thẻ và tự hiện Preview; bấm nút **Preview** trong menu mất khoảng **5–10 giây** để tải ảnh lên.
 
 #### 5. Bộ mở rộng All-in-One FW 2.03 (`Tab 7 Mods` — 100% tiếng Anh) & Tạo Tiếng Màn Trập
 - **16 khung Aspect Guides** trong suốt + **18 màu phim điện ảnh** + **6 trục chỉnh ISP** (`CineA7C v3`).
