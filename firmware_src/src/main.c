@@ -50,6 +50,19 @@ static void cine_tick(void *self) {
     if ((now - app->last_tick_ms) < 10u) return;
     app->last_tick_ms = now;
 
+    /* Sync real hardware Playback state (libObj + 0x13E90D0 == 0x100) */
+    uint32_t pb_now = ((*(const volatile uint32_t *)PLAYBACK_STATE_ADDR) == 0x100u) ? 1u : 0u;
+    if (pb_now != app->playback_active) {
+        app->playback_active = pb_now;
+        if (pb_now) {
+            app->active_view = CINE_VIEW_NONE;
+            app->hud_suppressed = 1u;
+        } else {
+            app->hud_suppressed = 0u;
+        }
+        app->dirty = 1u;
+    }
+
     int on_liveview = (!app->playback_active);
 
     /* 3. Direct Touchscreen & Edge-Swipe Gestures (independent of Menu Touch Full) */
@@ -187,13 +200,15 @@ uint32_t cine_event_push_hook(void *mgr, void *ev, int notify) {
         app->last_key_id = id;
     }
 
+    int pb_live = ((*(const volatile uint32_t *)PLAYBACK_STATE_ADDR) == 0x100u);
+
     /* Overlay closed: immediately hide HUD when entering Sony Menu / Playback / Settings */
     if (id == KEY_PLAY_PRESS) {
-        app->playback_active = !app->playback_active;
+        app->playback_active = pb_live ? 0u : 1u;
         app->hud_suppressed = app->playback_active ? 1u : 0u;
         app->dirty = 1u;
     } else if (id == KEY_MENU_PRESS) {
-        app->playback_active = 0u;
+        app->playback_active = pb_live ? 1u : 0u;
         /* Always drop HUD when pressing MENU so Sony Stock Menu is NEVER covered! */
         app->hud_suppressed = 1u;
         app->dirty = 1u;
@@ -201,7 +216,7 @@ uint32_t cine_event_push_hook(void *mgr, void *ev, int notify) {
         app->playback_active = 0u;
         app->hud_suppressed = 0u;
         app->dirty = 1u;
-    } else if (!app->playback_active && !app->hud_suppressed && app->opt_hold_trash) {
+    } else if (!pb_live && !app->playback_active && !app->hud_suppressed && app->opt_hold_trash) {
         if (id == KEY_TRASH_PRESS) {
             /* Instant short-press Trash/C -> open Cine Menu (works in Photo & Movie modes!) */
             app->hud_suppressed = 0u;

@@ -147,8 +147,12 @@ class FW203Deployer:
             ("mlv2_guard_compact.elf", "/tmp_bt/mlv2_guard"),
             ("zvc_fl4_fw203.ko", "/tmp_bt/zvc_fl4.ko"),
             ("cine_venc_fw203.ko", "/tmp_bt/cine_venc.ko"),
-            ("MenuTouchFull.mod", "/tmp_bt/mods/MenuTouchFull.mod"),
             ("MenuA7C2.mod", "/tmp_bt/mods/MenuA7C2.mod"),
+            ("MenuTouchFull.mod", "/tmp_bt/mods/MenuTouchFull.mod"),
+            ("ScreenCal.mod", "/tmp_bt/mods/ScreenCal.mod"),
+            ("SoftSkinMenu.mod", "/tmp_bt/mods/SoftSkinMenu.mod"),
+            ("ShutterSound.mod", "/tmp_bt/mods/ShutterSound.mod"),
+            ("AspectCrop.mod", "/tmp_bt/mods/AspectCrop.mod"),
             ("CineA7C_v3.mod", "/tmp_bt/mods/CineA7C_v3.mod"),
         ]
         for local_name, remote_path in files:
@@ -209,6 +213,7 @@ class FW203Deployer:
         self.log("Verifying Sony a7C FW 2.03...")
         self.verify_fw203()
         self._ensure_tmp_bt()
+        self.tr.run_sh("busybox rm -f /tmp_bt/mods/MenuA7C2.mod")
 
         self.tr.run_sh(
             "mkdir -p /setting/a7c_boot /setting/a7c_boot/sd/a7c_boot /setting/a7c_boot/sd/mods"
@@ -220,8 +225,12 @@ class FW203Deployer:
             ("mlv2.req", "/setting/a7c_boot/sd/a7c_boot/mlv2.req", "644"),
             ("mlv2_guard_compact.elf", "/setting/a7c_boot/sd/a7c_boot/mlv2_guard", "755"),
             ("zvc_fl4_fw203.ko", "/setting/a7c_boot/sd/a7c_boot/zvc_fl4.ko", "644"),
-            ("MenuTouchFull.mod", "/setting/a7c_boot/sd/mods/MenuTouchFull.mod", "644"),
             ("MenuA7C2.mod", "/setting/a7c_boot/sd/mods/MenuA7C2.mod", "644"),
+            ("MenuTouchFull.mod", "/setting/a7c_boot/sd/mods/MenuTouchFull.mod", "644"),
+            ("ScreenCal.mod", "/setting/a7c_boot/sd/mods/ScreenCal.mod", "644"),
+            ("SoftSkinMenu.mod", "/setting/a7c_boot/sd/mods/SoftSkinMenu.mod", "644"),
+            ("ShutterSound.mod", "/setting/a7c_boot/sd/mods/ShutterSound.mod", "644"),
+            ("AspectCrop.mod", "/setting/a7c_boot/sd/mods/AspectCrop.mod", "644"),
             ("CineA7C_v3.mod", "/setting/a7c_boot/sd/mods/CineA7C_v3.mod", "644"),
         ]
         for local_name, remote_path, mode in files:

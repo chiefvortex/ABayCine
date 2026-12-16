@@ -1,4 +1,4 @@
-# ABayCine v3.3 (Beta) — Sony α7C Cinema Suite (FW 2.03)
+# ABayCine v4.0 (Beta) — Sony α7C Cinema Suite (FW 2.03)
 
 **[English](#english) | [Tiếng Việt](#tiếng-việt)**
 
@@ -22,10 +22,10 @@ Adjustable live inside **`3 CINE → Bitrate`** on the camera:
 | Menu Display (`3 CINE → Bitrate`) | XAVC S 4K (set `100M` in Sony menu) | XAVC S HD 50p/60p (set `50M` in Sony menu) | XAVC S HD 100p/120p (set `100M` in Sony menu) |
 | :--- | :---: | :---: | :---: |
 | **`STOCK`** | **100 Mbps** (Stock) | **50 Mbps** (Stock) | **100 Mbps** (Stock) |
-| **`150M/100M`** | **150 Mbps** ✅ | **100 Mbps** *(untested)* | **150 Mbps** *(untested)* |
-| **`200M/120M`** | **200 Mbps** ✅ | **120 Mbps** *(untested)* | **180 Mbps** *(untested)* |
+| **`150/100/150`** | **150 Mbps** ✅ | **100 Mbps** *(untested)* | **150 Mbps** *(untested)* |
+| **`200/120/180`** | **200 Mbps** ✅ | **120 Mbps** *(untested)* | **180 Mbps** *(untested)* |
 
-> *Reading the label (`4K / 1080p60`): The number **before `/`** is your **4K** bitrate (`150M` or `200M`), and the number **after `/`** is your **1080p 50p/60p** bitrate (`100M` or `120M`). **Note:** `1080p 100p/120p` is NOT `100M/120M` — it boosts to **`150M` / `180M`** (omitted from the on-camera label due to menu width). Always select Sony's highest stock bitrate slot (**4K 100M**, **1080p 50p/60p 50M**, or **100p/120p 100M**) in the native Sony Menu so the numbers match 1:1. A **UHS-II V60 / V90** SD card is recommended for **4K 200M** and **1080p 120p 180M**.*
+> *Reading the label (`4K / 1080p60 / 1080p120`): Starting in `v4.0`, the on-camera label shows all 3 tiers explicitly (`150/100/150` and `200/120/180`). Always select Sony's highest stock bitrate slot (**4K 100M**, **1080p 50p/60p 50M**, or **100p/120p 100M**) in the native Sony Menu so the numbers match 1:1. A **UHS-II V60 / V90** SD card is recommended for **4K 200M** and **1080p 120p 180M**.*
 > *Testing status: **4K 150M / 200M** and **1080p 60p 4:2:2 @ STOCK (50M)** have been verified on short test clips. **1080p 50p/60p (100M/120M)**, **1080p 100p/120p (150M/180M)**, and combining **4:2:2 + 100M/120M** are implemented in code but **not yet hardware-verified** (1080p 24p/25p/30p currently stay at stock bitrate).*
 
 #### 2. 1080p 4:2:2 Recording (`High 4:2:2` Profile 122)
@@ -42,22 +42,25 @@ Adjustable live inside **`3 CINE → Bitrate`** on the camera:
 - Interactive **Live LUT Preview** (Split A/B slider + Strength), **96-Point BIONZ X Tone Curve**, and **3×3 Color Matrix (+1024)**.
 - Auto-detects Sony SD cards and writes CRC32-verified **`/ZVC/ABAYCINE.BIN`** directly to your card.
 
-#### 4. 16 Transparent Aspect Guides + 18 Built-in Film LUTs + Full Touch Menu
-- **16 transparent Aspect Guides** floating cleanly over Sony's native Live View & HUD (`2.76:1`, `2.39:1`, `2.35:1`, `2.00:1`, `1.90:1`, `1.85:1`, `16:9`, `1.66:1`, `3:2`, `1.43:1`, `1.37:1`, `4:3`, `5:4`, `1:1`, `4:5`, `9:16`) + `Guide Matte` + `Markers` + `REC Tally Frame`.
-- **18 Film LUTs** + **6-axis hardware ISP Tune** (`zvc_fl4_fw203.ko`) + SD `/ZVC/*.BIN` import.
-- **Full Touch Menu** (`MenuTouchFull` + `MenuA7C2`).
+#### 4. All-in-One FW 2.03 Suite (`Tab 7 Mods` — 100% English UI) & Shutter Sound Studio
+- **16 transparent Aspect Guides** + **18 Film LUTs** + **6-axis hardware ISP Tune** (`CineA7C v3`).
+- **Screen Cal (`ScreenCal.mod`):** 8-axis hardware LCD color calibration + sRGB D65 presets (fixes α7C green/yellow LCD tint; monitor-only, 0 effect on JPEG/RAW/Video).
+- **Soft Skin Menu (`SoftSkinMenu.mod`):** Unlocks Sony's native `Soft Skin Effect` inside `📷1 → Shooting Assist`. *(⚠️ Important: set `Soft Skin Effect → Off` on camera before restoring stock or pulling the battery!)*
+- **Shutter Sound Studio (`ShutterSound.mod` + Desktop Tab):** Convert any `.WAV / .MP3` shutter sound to **Sony SDS ADPCM (24 kHz)**, preview how it sounds on α7C, and push directly to **`SD:/SOUNDS/*.bin`**.
+- **Aspect Crop (`AspectCrop.mod`):** In-camera lossless JPEG aspect crop (`XPan 65:24`, `2.39:1`, `4:5`, `9:16` → `SD:/CROP/`).
+- **Full Touch Menu (`MenuTouchFull` v0.5.1 + `MenuA7C2`)** & **Native Playback Trash/Delete Fix** (`libObj + 0x13E90D0 == 0x100` hardware guard — Trash opens Cine Menu in Live View and always acts as native Delete in Playback!).
 
 ### 🚀 Installation & Safety
 1. **Requirements:** Sony α7C (`ILCE-7C`) on **FW 2.03**, Windows 10/11, USB-C data cable, Zadig (`libusb-win32` / `WinUSB`) driver, camera set to `USB Connection → Mass Storage`.
 2. **CRITICAL USB Boot Order:**
    - **Unplug USB first**, power on the camera, and **wait until Live View appears (2–3 seconds)**.
    - **Then plug in the USB cable.** *(Booting with USB already plugged in prevents Sony from clocking the ISP, causing `zvc_fl4.ko` to reboot the camera during loading).*
-3. Run **`ABayCine_v33.exe`** → choose **`Pure RAM (Recommended)`** or **`Auto-Boot`** → click **`Install to Camera`** → unplug USB when complete.
+3. Run **`ABayCine_v40.exe`** → choose **`Pure RAM (Recommended)`** or **`Auto-Boot`** → click **`Install to Camera`** → unplug USB when complete.
 4. **Controls on Camera:**
-   - **Swipe down from top edge** = Open/close **ABayCine Menu** (`1 HUD · 2 LOOK · 3 CINE · 4 SYS`).
+   - **Trash/C button** (in Live View) or **Swipe down from top edge** = Open/close **ABayCine Menu** (`1 HUD · 2 LOOK · 3 CINE · 4 SYS`). In **Playback**, Trash works 100% natively as **Delete**!
    - **Swipe right from left edge** = Open **LookPicker (18 Film LUTs)**.
+   - **MENU → Tab 7 (`Mods`)** = Access `Screen Cal`, `Soft Skin Menu`, `Shutter Sound`, `Aspect Crop`, `Menu Touch Full`, `Menu A7C2`, and `CineA7C v3`.
    - **Half-press shutter** = Exit overlay immediately.
-   > ⚠️ **Trash Button & Playback Note:** Starting in `v3.3`, **`4 SYS → Trash/C -> Menu`** defaults to **`OFF`** so the Trash button works 100% natively as **Delete** in Playback! If you turn it `ON` and find it interferes with deleting photos/videos in Playback, simply go to **`4 SYS` (Tab 4) → `Trash/C -> Menu: OFF`** and use **Swipe Top** to open ABayCine Menu instead.
 
 ---
 
@@ -72,10 +75,10 @@ Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
 | Hiển thị (`3 CINE → Bitrate`) | XAVC S 4K (chọn `100M` ở menu Sony) | XAVC S HD 50p/60p (chọn `50M` ở menu Sony) | XAVC S HD 100p/120p (chọn `100M` ở menu Sony) |
 | :--- | :---: | :---: | :---: |
 | **`STOCK`** | **100 Mbps** (Zin) | **50 Mbps** (Zin) | **100 Mbps** (Zin) |
-| **`150M/100M`** | **150 Mbps** ✅ | **100 Mbps** *(chưa test)* | **150 Mbps** *(chưa test)* |
-| **`200M/120M`** | **200 Mbps** ✅ | **120 Mbps** *(chưa test)* | **180 Mbps** *(chưa test)* |
+| **`150/100/150`** | **150 Mbps** ✅ | **100 Mbps** *(chưa test)* | **150 Mbps** *(chưa test)* |
+| **`200/120/180`** | **200 Mbps** ✅ | **120 Mbps** *(chưa test)* | **180 Mbps** *(chưa test)* |
 
-> *Cách đọc nhanh (`4K / 1080p60`): Số **trước dấu `/`** là bitrate khi quay **4K** (`150M` hoặc `200M`), số **sau dấu `/`** là bitrate khi quay **1080p 50p/60p** (`100M` hoặc `120M`). **Lưu ý:** Riêng **1080p 100p/120p** KHÔNG phải `100M/120M` mà sẽ tăng lên **`150M` / `180M`** (bị lược trên màn hình máy ảnh do khung menu hẹp). Hãy luôn chọn sẵn mức bitrate cao nhất trong menu gốc Sony (**4K 100M**, **1080p 50p/60p 50M**, hoặc **100p/120p 100M**) để thông số trên menu `3 CINE` khớp 1:1. Khuyên dùng thẻ **UHS-II V60 / V90** khi quay **4K 200M** và **1080p 120p 180M**.*
+> *Cách đọc nhanh (`4K / 1080p60 / 1080p120`): Từ bản `v4.0`, menu trên máy hiển thị đủ cả 3 mức (`150/100/150` và `200/120/180`). Hãy luôn chọn sẵn mức bitrate cao nhất trong menu gốc Sony (**4K 100M**, **1080p 50p/60p 50M**, hoặc **100p/120p 100M**) để thông số trên menu `3 CINE` khớp 1:1. Khuyên dùng thẻ **UHS-II V60 / V90** khi quay **4K 200M** và **1080p 120p 180M**.*
 > *Trạng thái kiểm thử: Đã xác nhận quay thực tế (clip ngắn) ở **4K 150M / 200M** và **1080p 60p 4:2:2 ở mức STOCK (50M)**. Các mức **1080p 50p/60p (100M/120M)**, **1080p 100p/120p (150M/180M)** và **kết hợp 4:2:2 + 100M/120M** hiện mới có trong code, **chưa test thực tế trên máy** (1080p 24p/25p/30p hiện giữ nguyên bitrate gốc).*
 
 #### 2. Quay 1080p 4:2:2 (`High 4:2:2` Profile 122)
@@ -91,19 +94,22 @@ Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
 - Import file **`.CUBE` (1D/3D 17/33/65)** hoặc gói **`.BIN` (`ZVLOOK01`)**, xem trước **Live Split A/B Preview**, biểu đồ **Tone Curve 96 điểm** và **Ma trận màu 3×3 (+1024)**.
 - Tự nhận thẻ nhớ SD Sony và chép thẳng gói **`/ZVC/ABAYCINE.BIN`** đã kiểm định CRC32.
 
-#### 4. 16 Khung tỉ lệ trong suốt + 18 Film LUTs + Full Touch Menu
-- **16 khung Aspect Guides** nổi trong suốt trên Live View & HUD gốc Sony (`2.76:1`, `2.39:1`, `2.35:1`, `2.00:1`, `1.90:1`, `1.85:1`, `16:9`, `1.66:1`, `3:2`, `1.43:1`, `1.37:1`, `4:3`, `5:4`, `1:1`, `4:5`, `9:16`).
-- **18 màu phim điện ảnh** + **6 trục chỉnh ISP phần cứng** + nạp gói màu thẻ SD `/ZVC/*.BIN`.
-- **Cảm ứng toàn bộ Menu Sony** (`MenuTouchFull` + `MenuA7C2`).
+#### 4. Bộ mở rộng All-in-One FW 2.03 (`Tab 7 Mods` — 100% tiếng Anh) & Tạo Tiếng Màn Trập
+- **16 khung Aspect Guides** trong suốt + **18 màu phim điện ảnh** + **6 trục chỉnh ISP** (`CineA7C v3`).
+- **Screen Cal (`ScreenCal.mod`):** Cân màu phần cứng màn hình LCD 8 trục + preset sRGB D65 (khắc phục ám xanh/vàng màn hình α7C, không ảnh hưởng file ảnh/video).
+- **Soft Skin Menu (`SoftSkinMenu.mod`):** Mở khóa mục làm mịn da zin **`Soft Skin Effect`** trong `📷1 → Shooting Assist`. *(⚠️ Lưu ý: nhớ chỉnh `Soft Skin Effect → Off` trên máy trước khi Restore Stock hoặc tháo pin!)*
+- **Shutter Sound Studio (`ShutterSound.mod` + Tab Desktop):** Nạp file `.WAV / .MP3` bất kỳ, cắt & nghe thử định dạng **Sony SDS ADPCM (24 kHz)** rồi chép thẳng vào **`SD:/SOUNDS/*.bin`**.
+- **Aspect Crop (`AspectCrop.mod`):** Crop JPEG không giảm chất lượng ngay trên máy (`XPan 65:24`, `2.39:1`, `4:5`, `9:16` → `SD:/CROP/`).
+- **Cảm ứng toàn bộ Menu (`MenuTouchFull` v0.5.1 + `MenuA7C2`)** & **Fix triệt để nút Thùng rác trong Playback** (đọc cờ phần cứng `libObj + 0x13E90D0 == 0x100` — ngoài Live View mở Cine Menu, vào Playback tự trả về nút Xóa ảnh zin 100%!).
 
 ### 🚀 Hướng dẫn cài đặt an toàn
 1. **Quy trình cắm cáp USB (QUAN TRỌNG):** **Rút cáp USB ra trước** → bật máy chờ lên **Live View (2–3 giây)** → **sau đó mới cắm cáp USB** (chế độ Mass Storage).
-2. Mở **`ABayCine_v33.exe`** → chọn **`Thử trên RAM (Khuyên dùng)`** hoặc **`Auto-Boot`** → bấm **`Nạp vào Máy ảnh`** → rút cáp USB và dùng ngay.
+2. Mở **`ABayCine_v40.exe`** → chọn **`Thử trên RAM (Khuyên dùng)`** hoặc **`Auto-Boot`** → bấm **`Nạp vào Máy ảnh`** → rút cáp USB và dùng ngay.
 3. **Thao tác trên máy:**
-   - **Vuốt từ mép trên màn hình xuống** = Mở / đóng **ABayCine Menu** (`1 HUD · 2 LOOK · 3 CINE · 4 SYS`).
-   - **Vuốt từ mép trái màn hình sang** = Mở nhanh **LookPicker (18 Film LUTs)**.
+   - **Nút Thùng rác** (ngoài Live View) hoặc **Vuốt từ mép trên xuống** = Mở / đóng **ABayCine Menu** (`1 HUD · 2 LOOK · 3 CINE · 4 SYS`). Trong **Playback**, nút Thùng rác hoạt động 100% như nút **Xóa ảnh zin**!
+   - **Vuốt từ mép trái sang** = Mở nhanh **LookPicker (18 Film LUTs)**.
+   - **MENU → Tab 7 (`Mods`)** = Truy cập `Screen Cal`, `Soft Skin Menu`, `Shutter Sound`, `Aspect Crop`, `Menu Touch Full`, `Menu A7C2` và `CineA7C v3`.
    - **Nhấn nửa cò chụp** = Thoát menu nổi ngay lập tức.
-   > ⚠️ **Lưu ý quan trọng về nút Thùng rác (Trash) trong Playback:** Từ bản `v3.3`, mục **`4 SYS → Trash/C -> Menu`** được **TẮT sẵn (`OFF`)** để khi vào xem lại ảnh/video (**Playback**), nút Thùng rác hoạt động 100% như nút **Xóa zin** của Sony! Nếu bạn từng bật tùy chọn này lên và thấy bất tiện khi xóa ảnh, hãy vào **`4 SYS` (mục số 4) → tắt `Trash/C -> Menu: OFF`** rồi dùng thao tác **vuốt từ mép trên xuống** để mở Cine Menu.
 
 ---
 
@@ -111,12 +117,14 @@ Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
 
 *All future features will strictly remain **Pure-RAM / safety-first** with hardware signature verification:*
 
-- [ ] **LCD Hardware Color Calibration (`ScreenCal`)** — Fix the α7C LCD green/yellow tint directly via hardware registers (port from `waisiwei17/sony-a7c-open-plugin` to FW 2.03).
-- [ ] **Custom Electronic Shutter Sound (`ShutterSound`)** — 3 built-in tones + custom `SD:/SOUNDS/*.bin` support.
-- [ ] **In-Camera Lossless JPEG Aspect Crop (`AspectCrop`)** — 9 framing ratios including 65:24 XPan exported to `SD:/CROP/`.
-- [ ] **Hidden Soft Skin Menu Unlock (`SoftSkinMenu`)** — Optional JPEG portrait softening toggle (with safe reset guard).
-- [ ] **Focus Bracketing** — Pure user-space automated focus-stacking capture via `libObj.so`.
-- [ ] **Native Playback Trash Guard** — Auto-detect Sony α7C Playback key ID so Trash always works as Delete in Playback without disabling `Trash/C -> Menu`.
+- [x] **LCD Hardware Color Calibration (`ScreenCal`)** — Included in `v4.0` (100% English UI).
+- [x] **Custom Electronic Shutter Sound (`ShutterSound` + Desktop Studio)** — Included in `v4.0` (`.WAV/.MP3 → SD:/SOUNDS/*.bin`).
+- [x] **In-Camera Lossless JPEG Aspect Crop (`AspectCrop`)** — Included in `v4.0` (100% English UI).
+- [x] **Hidden Soft Skin Menu Unlock (`SoftSkinMenu`)** — Included in `v4.0`.
+- [x] **Native Playback Trash Guard** — Fixed in `v4.0` via live `libObj + 0x13E90D0` Playback flag.
+- [ ] **Big 6 Cinema Status HUD** — Reverse live FW 2.03 getters for WB, Audio L/R, STBY/REC, and Timecode.
+- [ ] **Focus Bracketing & Double Exposure** — Pure user-space automated focus stacking & in-camera blend.
+- [ ] **Open Gate 3:2 (R&D)** — Tracking BIONZ X / IMX410 community research (`ArcaneLantern`).
 
 ---
 
@@ -125,9 +133,10 @@ Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
 ABayCine builds upon the incredible open-source reverse-engineering work of the Sony camera modding community:
 
 - **[Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE)** (`ma1co` & contributors, MIT License) — USB Mass Storage / Senser protocol (`vendor/pmca`).
-- **[waisiwei17/sony-a7c-open-plugin](https://github.com/waisiwei17/sony-a7c-open-plugin)** (MIT License) — original Sony α7C open-plugin foundation, clean-room SD/ZVLOOK01 parser (`zvc_sd.h`), `zvc_fl4` ISP LUT interface, `MenuA7C2` & `MenuTouchFull` modules.
+- **[waisiwei17/sony-a7c-open-plugin](https://github.com/waisiwei17/sony-a7c-open-plugin)** (v0.5.1, PolyForm Noncommercial 1.0.0) & **[yyffqq261020-yu/sony-a7c-fw203-adapter](https://github.com/yyffqq261020-yu/sony-a7c-fw203-adapter)** — FW 2.03 runtime modules (`ScreenCal`, `ShutterSound`, `AspectCrop`, `MenuTouchFull`, `SoftSkinMenu` by `@reproducepark` PR #5), Sony SDS ADPCM encoder spec, and `zvc_fl4` interface.
+- **[chanhf/sony-a7c-menu-touch-2.03](https://github.com/chanhf/sony-a7c-menu-touch-2.03)** — FW 2.03 live Playback state flag (`libObj + 0x13E90D0`).
 - **Sony BIONZ X Modding Community** (`QAQLeonard`, `nolan2628`, and contributors) — BIONZ X firmware & camera plugin research.
-- See [LICENSE](LICENSE) (MIT) and [NOTICE](NOTICE) for full license details.
+- See [LICENSE](LICENSE) (MIT) and [NOTICE](NOTICE) for full license & non-commercial third-party module details.
 
 ---
 

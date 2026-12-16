@@ -45,7 +45,7 @@ void cine_menu_init(struct cine_app *app) {
     app->venc_opengate = 0;       /* OFF */
     app->lcd_color_idx = 7;       /* 7 = Stock Neutral (0..15) */
     app->matte_dim = 0;
-    app->opt_hold_trash = 0; /* Default OFF so Sony Playback Delete works natively; open menu via Swipe Top */
+    app->opt_hold_trash = 1; /* Safe ON: hardware Playback guard (libObj+0x13E90D0) keeps Delete native in Playback */
     app->opt_swipe_picker = 1;
     app->opt_swipe_menu = 1;
 }
@@ -205,8 +205,8 @@ void cine_menu_handle_touch(struct cine_app *app, int x, int y, int pressed) {
 }
 
 static const char *venc_br_str(int idx) {
-    if (idx == 1) return "150M/100M";
-    if (idx == 2) return "200M/120M";
+    if (idx == 1) return "150/100/150";
+    if (idx == 2) return "200/120/180";
     return "STOCK";
 }
 

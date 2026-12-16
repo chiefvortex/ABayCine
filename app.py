@@ -1,9 +1,11 @@
 """
-ABayCine v3.0 — Standalone Desktop App for Sony ILCE-7C FW 2.03
+ABayCine v4.0 — Standalone Desktop App for Sony ILCE-7C FW 2.03
 """
 from __future__ import annotations
 
+import base64
 import json
+import re
 from pathlib import Path
 import webview
 from fw203_deployer import FW203Deployer, check_camera_usb, resource_dir
@@ -119,12 +121,55 @@ class Api:
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
+    # --- Shutter Sound Studio API (Sony SDS ADPCM -> SD:/SOUNDS/*.bin) ---
+    def _clean_sound_name(self, filename: str) -> str:
+        name = re.sub(r"[^A-Za-z0-9_.-]+", "_", Path(filename or "01_shutter.bin").name).strip("_")
+        if not name:
+            name = "01_shutter.bin"
+        if not name.lower().endswith(".bin"):
+            name += ".bin"
+        return name
+
+    def push_sound_to_sd(self, b64_data: str, drive: str, filename: str = "01_shutter.bin") -> dict:
+        try:
+            if not drive:
+                return {"ok": False, "error": "No SD drive selected."}
+            raw = base64.b64decode(b64_data)
+            if not raw or len(raw) > 0x7300:
+                return {"ok": False, "error": f"Invalid SDS size ({len(raw)} B, max 29440 B)."}
+            snd_dir = Path(drive) / "SOUNDS"
+            snd_dir.mkdir(parents=True, exist_ok=True)
+            out_path = snd_dir / self._clean_sound_name(filename)
+            out_path.write_bytes(raw)
+            return {"ok": True, "path": str(out_path), "bytes": len(raw)}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
+    def export_sound_bin(self, b64_data: str, filename: str = "01_shutter.bin") -> dict:
+        if not self._window:
+            return {"ok": False, "error": "Window not ready"}
+        try:
+            raw = base64.b64decode(b64_data)
+            fname = self._clean_sound_name(filename)
+            out = self._window.create_file_dialog(
+                webview.SAVE_DIALOG,
+                save_filename=fname,
+                file_types=("Sony SDS Sound (*.bin)",),
+            )
+            if not out:
+                return {"ok": True, "cancelled": True}
+            out_path = Path(out[0] if isinstance(out, (list, tuple)) else out)
+            out_path.write_bytes(raw)
+            return {"ok": True, "path": str(out_path), "bytes": len(raw)}
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
 
 def main() -> None:
     api = Api()
     ui_path = resource_dir() / "ui" / "index.html"
     win = webview.create_window(
-        "ABayCine v3.0 — Sony α7C Cinema Suite",
+        "ABayCine v4.0 — Sony α7C Cinema Suite",
         url=ui_path.as_uri(),
         js_api=api,
         width=960,

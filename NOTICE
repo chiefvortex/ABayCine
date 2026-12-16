@@ -9,12 +9,19 @@ It builds upon and incorporates open-source components and research from:
    - License: MIT License
    - Repository: https://github.com/ma1co/Sony-PMCA-RE
 
-2. sony-a7c-open-plugin (waisiwei17) & Sony BIONZ X Research Community
-   - Repository: https://github.com/waisiwei17/sony-a7c-open-plugin
-   - Clean-room SD/ZVLOOK01 parser (zvc_sd.h), zvc_fl4 kernel interface,
-     and MenuA7C2 / MenuTouchFull modules.
-   - License: MIT License
+2. sony-a7c-open-plugin (waisiwei17) & sony-a7c-fw203-adapter (yyffqq261020-yu)
+   - Upstream: https://github.com/waisiwei17/sony-a7c-open-plugin (v0.5.1)
+   - FW 2.03 Port: https://github.com/yyffqq261020-yu/sony-a7c-fw203-adapter
+   - Bundled FW 2.03 runtime modules: ScreenCal.mod, ShutterSound.mod, AspectCrop.mod,
+     MenuTouchFull.mod, and SoftSkinMenu.mod (original FW 2.00 source by @reproducepark PR #5).
+   - License: PolyForm Noncommercial License 1.0.0 (strictly non-commercial use;
+     original attribution preserved).
 
-3. Linux Kernel Module Note (kernel/cine_venc.c)
+3. sony-a7c-menu-touch-2.03 (chanhf)
+   - Repository: https://github.com/chanhf/sony-a7c-menu-touch-2.03
+   - FW 2.03 live Playback state flag (libObj + 0x13E90D0) used for the native
+     Playback Trash/Delete guard in CineA7C_v3.mod.
+
+4. Linux Kernel Module Note (kernel/cine_venc.c)
    - The standalone kernel module cine_venc.c declares MODULE_LICENSE("GPL")
      for compatibility with the Sony ILCE-7C Linux 3.0.27 kernel symbol loader.

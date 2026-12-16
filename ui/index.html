@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ABayCine v3.0 — Sony α7C Cinema Suite</title>
+  <title>ABayCine v4.0 — Sony α7C Cinema Suite</title>
   <style>
     :root {
       --bg: #0c0f15;
@@ -563,6 +563,49 @@
       margin-top: auto;
     }
     .statusbar b { color: var(--teal); font-weight: 600; }
+
+    /* TAB 3: Shutter Sound Studio */
+    .snd-layout {
+      display: grid;
+      grid-template-columns: 260px 1fr;
+      gap: 12px;
+      flex: 1;
+      min-height: 0;
+    }
+    .snd-wave-wrap {
+      width: 100%;
+      height: 155px;
+      border-radius: 9px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: #080b11;
+    }
+    #sndCanvas { width: 100%; height: 100%; display: block; }
+    .snd-input {
+      width: 100%;
+      background: #0d1118;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 7px 9px;
+      font-size: 11.5px;
+      font-family: Consolas, monospace;
+    }
+    .snd-btn-row { display: flex; gap: 8px; }
+    .snd-badge {
+      font-size: 11px;
+      padding: 6px 10px;
+      border-radius: 7px;
+      background: rgba(45, 212, 191, 0.1);
+      border: 1px solid rgba(45, 212, 191, 0.25);
+      color: var(--teal);
+      font-family: Consolas, monospace;
+    }
+    .snd-badge.err {
+      background: rgba(244, 63, 94, 0.12);
+      border-color: rgba(244, 63, 94, 0.35);
+      color: #fda4af;
+    }
   </style>
 </head>
 <body>
@@ -574,11 +617,12 @@
           <div class="logo">α7C</div>
           <div>
             <h1>ABayCine</h1>
-            <span>v3.0 · Cinema Suite</span>
+            <span>v4.0 · Cinema Suite</span>
           </div>
         </div>
         <nav class="nav">
           <button id="navColor" class="nav-btn" onclick="switchTab('color')">🎨 Color &amp; LUTs</button>
+          <button id="navSound" class="nav-btn" onclick="switchTab('sound')">🔊 Shutter Sound</button>
           <button id="navMod" class="nav-btn active" onclick="switchTab('mod')">⚙️ Mod &amp; Firmware</button>
         </nav>
       </div>
@@ -598,36 +642,29 @@
     <main class="main">
       <!-- TAB: MOD & FIRMWARE -->
       <section id="tabMod" class="tab-pane active">
-        <div class="pills">
-          <span class="pill"><i>▶</i> 4K 150M / 200M</span>
-          <span class="pill"><i>▶</i> 1080p60 4:2:2</span>
-          <span class="pill"><i>▶</i> 16 Aspect Guides</span>
-          <span class="pill"><i>▶</i> 18 Film LUTs</span>
-          <span class="pill"><i>▶</i> Full Touch Menu</span>
-        </div>
-
         <div class="mod-grid">
           <div class="card">
             <div class="card-title">Deploy CineA7C Mod</div>
-            <div class="card-sub">Bật máy (chưa cắm cáp) → lên Live View → mới cắm cáp USB.</div>
+            <div class="card-sub">Power on camera unplugged → wait for Live View → then plug USB.</div>
             <div class="label-sm">Mode Selection</div>
             <div class="seg">
               <button id="mRam" class="seg-btn active" onclick="setMode('ram')">✓ Pure RAM (Recommended)</button>
               <button id="mAuto" class="seg-btn" onclick="setMode('autoboot')">Auto-Boot</button>
             </div>
-            <div class="hint" id="modeHint">An toàn 100% · Chạy thuần trên RAM · Tháo pin 5s về zin</div>
+            <div class="hint" id="modeHint">100% Safe · Runs purely in RAM · 5s battery pull restores stock</div>
             <button id="btnInstall" class="btn-cta" onclick="runInstall()">⬇ Install to Camera</button>
             <div class="ready-note">✓ FW 2.03 verified · Completely reversible</div>
           </div>
 
           <div class="card">
-            <div class="card-title">Mod Deployment Features</div>
+            <div class="card-title">Included Modules (v4.0)</div>
             <ul class="feat-list">
-              <li><span class="feat-ico">4:2</span><span>1080p 24p–60p <b>4:2:2</b> (High 4:2:2, 10-bit H.264 Enc / 8-bit ISP)</span></li>
-              <li><span class="feat-ico">↑</span><span>Bitrate: <b>4K 150M/200M</b> · <b>HD 100M/120M</b> · <b>120p 150M/180M</b></span></li>
-              <li><span class="feat-ico">🎨</span><span>18 Film LUTs + 6-axis ISP Tune + SD <b>/ZVC/*.BIN</b></span></li>
-              <li><span class="feat-ico">⛶</span><span>16 khung Aspect Guides trong suốt (2.39:1, 3:2, 9:16...)</span></li>
-              <li><span class="feat-ico">👆</span><span>Full Touch Navigation Menu (MenuTouchFull + MenuA7C2)</span></li>
+              <li><span class="feat-ico">4K</span><span><b>Bitrate &amp; 4:2:2:</b> 4K 150M/200M · 1080p60 4:2:2</span></li>
+              <li><span class="feat-ico">🎨</span><span><b>18 Film LUTs</b> + 16 Aspect Guides + SD <code>/ZVC/*.BIN</code></span></li>
+              <li><span class="feat-ico">🖥</span><span><b>Screen Cal:</b> 8-axis hardware LCD calibration (English UI)</span></li>
+              <li><span class="feat-ico">✨</span><span><b>Soft Skin &amp; Aspect Crop:</b> Native Soft Skin + JPEG Crop</span></li>
+              <li><span class="feat-ico">🔊</span><span><b>Shutter Sound:</b> Custom electronic shutter <code>/SOUNDS/*.bin</code></span></li>
+              <li><span class="feat-ico">👆</span><span><b>Full Touch &amp; Playback Fix:</b> MenuTouchFull + Native Delete</span></li>
             </ul>
           </div>
         </div>
@@ -635,7 +672,7 @@
         <div class="restore-bar">
           <div>
             <h3>Restore 100% Stock</h3>
-            <p>Xóa sạch <code>/etc/ld.so.preload</code> &amp; <code>/setting/a7c_boot</code>, đưa máy về nguyên bản Sony.</p>
+            <p>Removes <code>/etc/ld.so.preload</code> &amp; <code>/setting/a7c_boot</code>. Set <b>Soft Skin Effect → Off</b> on camera before restoring.</p>
           </div>
           <button id="btnRestore" class="btn-restore" onclick="runRestore()">Restore Stock</button>
         </div>
@@ -643,8 +680,73 @@
         <div class="console-card">
           <div class="console-hdr">ACTIVITY CONSOLE LOG</div>
           <div id="logBox" class="log-box">
-            <div id="logReadyLine">[READY] ABayCine v3.3 ready. Power on to Live View, then connect USB (Mass Storage).</div>
+            <div id="logReadyLine">[READY] ABayCine v4.0 ready. Power on to Live View, then connect USB (Mass Storage).</div>
           </div>
+        </div>
+      </section>
+
+      <!-- TAB: SHUTTER SOUND STUDIO -->
+      <section id="tabSound" class="tab-pane">
+        <div class="snd-layout">
+          <div class="lut-lib">
+            <h2 id="sndLibTitle">Shutter Sound Studio</h2>
+            <input id="sndFileInput" type="file" accept="audio/*,.wav,.mp3,.ogg,.m4a,.flac" style="display:none" onchange="onSoundFileSelected(event)" />
+            <button class="drop-btn" onclick="document.getElementById('sndFileInput').click()">
+              <strong id="sndDropStrong">⬆ Import .WAV / .MP3</strong>
+              <span id="sndDropSpan">Converts to Sony SDS ADPCM (24 kHz)</span>
+            </button>
+            <div id="sndFileInfo" style="font-size:11px; color:var(--dim); line-height:1.4;">No audio loaded yet.</div>
+            <div class="label-sm" id="sndOutLabel" style="margin-top:4px; margin-bottom:2px;">Output Filename</div>
+            <input id="sndOutName" class="snd-input" type="text" value="01_shutter.bin" />
+            <div style="flex:1"></div>
+            <div class="sd-row">
+              <select id="sdSelectSound" class="sd-sel"><option value="">Scanning SD...</option></select>
+              <button class="sd-ref" onclick="refreshSD()" title="Refresh SD">↻</button>
+            </div>
+            <button id="btnPushSnd" class="btn-push" disabled onclick="pushSoundToSD()">⬆ Push to /SOUNDS/</button>
+            <button id="btnSaveSnd" class="btn-pack" disabled onclick="exportSoundBin()">⟳ Convert &amp; Save As (.BIN)</button>
+          </div>
+
+          <div class="lut-right">
+            <div class="preview-card" style="flex:1">
+              <div class="prev-top">
+                <span id="sndPrevTitle">Waveform &amp; Trim (Max ~1180 ms)</span>
+                <div class="snd-btn-row">
+                  <button id="btnPlayOrig" class="btn-mini" disabled onclick="playSoundOrig()">▶ Play Original</button>
+                  <button id="btnPlayCam" class="btn-mini" disabled onclick="playSoundCam()">▶ Preview α7C (SDS)</button>
+                </div>
+              </div>
+              <div class="snd-wave-wrap">
+                <canvas id="sndCanvas" width="540" height="155"></canvas>
+              </div>
+              <div id="sndStatBadge" class="snd-badge">Ready · Import any .WAV / .MP3 shutter click (Leica, Nikon, SLR...)</div>
+              <div class="sliders">
+                <div class="sl-grp">
+                  <label><span id="lblSndStart">Start Offset</span><b id="valSndStart">0 ms</b></label>
+                  <input id="slSndStart" type="range" min="0" max="0" value="0" disabled oninput="onSoundParam()" />
+                </div>
+                <div class="sl-grp">
+                  <label><span id="lblSndDur">Duration</span><b id="valSndDur">300 ms</b></label>
+                  <input id="slSndDur" type="range" min="40" max="1180" step="10" value="300" oninput="onSoundParam()" />
+                </div>
+              </div>
+              <div class="sliders">
+                <div class="sl-grp">
+                  <label><span id="lblSndGain">Normalize Gain</span><b id="valSndGain">-1.0 dB</b></label>
+                  <input id="slSndGain" type="range" min="-12" max="0" step="0.5" value="-1" oninput="onSoundParam()" />
+                </div>
+                <div class="sl-grp">
+                  <label><span id="lblSndFade">Fade Out</span><b id="valSndFade">5 ms</b></label>
+                  <input id="slSndFade" type="range" min="0" max="50" step="1" value="5" oninput="onSoundParam()" />
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="statusbar">
+          <span id="sndStatus">Import a shutter audio clip, preview how it sounds on α7C, then push directly to SD:/SOUNDS/.</span>
+          <span>ABayCine v4.0 · <b>READY</b></span>
         </div>
       </section>
 
@@ -713,7 +815,7 @@
 
         <div class="statusbar">
           <span id="lutStatus">Chọn file .CUBE / .BIN rồi bấm Push to /ZVC/ để chép thẳng vào thẻ nhớ SD.</span>
-          <span>ABayCine v3.0 · <b>READY</b></span>
+          <span>ABayCine v4.0 · <b>READY</b></span>
         </div>
       </section>
     </main>
@@ -731,6 +833,7 @@
     const I18N = {
       en: {
         navColor: '🎨 Color & LUTs',
+        navSound: '🔊 Shutter Sound',
         navMod: '⚙️ Mod & Firmware',
         usbWait: 'Disconnected · Waiting for USB',
         usbConn: (m) => `Connected · FW 2.03 (${m})`,
@@ -743,18 +846,19 @@
         hintAuto: 'Auto-loads on every boot · Fully removable via Restore Stock',
         btnInstall: '⬇ Install to Camera',
         readyNote: '✓ FW 2.03 verified · Completely reversible',
-        featTitle: 'Mod Deployment Features',
+        featTitle: 'Included Modules (v4.0)',
         feats: [
-          '1080p 24p–60p <b>4:2:2</b> (High 4:2:2, 10-bit H.264 Enc / 8-bit ISP)',
-          'Bitrate: <b>4K 150M/200M</b> · <b>HD 100M/120M</b> · <b>120p 150M/180M</b>',
-          '18 Film LUTs + 6-axis ISP Tune + SD <b>/ZVC/*.BIN</b>',
-          '16 transparent Aspect Guides (2.39:1, 3:2, 9:16...)',
-          'Full Touch Navigation Menu (MenuTouchFull + MenuA7C2)',
+          '<b>Bitrate &amp; 4:2:2:</b> 4K 150M/200M · 1080p60 4:2:2',
+          '<b>18 Film LUTs</b> + 16 Aspect Guides + SD <code>/ZVC/*.BIN</code>',
+          '<b>Screen Cal:</b> 8-axis hardware LCD calibration (English UI)',
+          '<b>Soft Skin &amp; Aspect Crop:</b> Native Soft Skin + JPEG Crop',
+          '<b>Shutter Sound:</b> Custom electronic shutter <code>/SOUNDS/*.bin</code>',
+          '<b>Full Touch &amp; Playback Fix:</b> MenuTouchFull + Native Delete',
         ],
         restTitle: 'Restore 100% Stock',
-        restSub: 'Removes <code>/etc/ld.so.preload</code> &amp; <code>/setting/a7c_boot</code> to return camera to factory state.',
+        restSub: 'Removes <code>/etc/ld.so.preload</code> &amp; <code>/setting/a7c_boot</code>. Set <b>Soft Skin Effect → Off</b> on camera before restoring.',
         btnRestore: 'Restore Stock',
-        logReady: '[READY] ABayCine v3.0 ready. Power on to Live View, then connect USB (Mass Storage).',
+        logReady: '[READY] ABayCine v4.0 ready. Power on to Live View, then connect USB (Mass Storage).',
         lutTitle: 'LUT Library (ZVC LOOKS)',
         dropStrong: '⬆ Import .CUBE / .BIN',
         dropSpan: 'Supports 1D/3D .CUBE (17/33/65) &amp; .BIN packs',
@@ -766,8 +870,22 @@
         lblStr: 'Strength',
         lblSplit: 'A/B Split Ratio',
         lutStatus: 'Import .CUBE / .BIN files, then click Push to /ZVC/ to write directly to your SD card.',
+        sndLibTitle: 'Shutter Sound Studio',
+        sndDropStrong: '⬆ Import .WAV / .MP3',
+        sndDropSpan: 'Converts to Sony SDS ADPCM (24 kHz)',
+        sndOutLabel: 'Output Filename',
+        btnPushSnd: '⬆ Push to /SOUNDS/',
+        btnSaveSnd: '⟳ Convert &amp; Save As (.BIN)',
+        sndPrevTitle: 'Waveform & Trim (Max ~1180 ms)',
+        btnPlayOrig: '▶ Play Original',
+        btnPlayCam: '▶ Preview α7C (SDS)',
+        lblSndStart: 'Start Offset',
+        lblSndDur: 'Duration',
+        lblSndGain: 'Normalize Gain',
+        lblSndFade: 'Fade Out',
+        sndStatus: 'Import a shutter audio clip, preview how it sounds on α7C, then push directly to SD:/SOUNDS/.',
         noSd: 'No SD card found (Insert SD reader)',
-        confirmRestore: 'Are you sure you want to remove all mods and restore 100% factory stock?',
+        confirmRestore: 'Are you sure you want to remove all mods and restore 100% factory stock? (Set Soft Skin Effect -> Off first!)',
         logStartRam: 'Starting Pure-RAM deploy (FW 2.03)...',
         logStartAuto: 'Starting Auto-Boot install (FW 2.03)...',
         logDone: 'DONE! Unplug USB cable and enjoy on your Sony α7C.',
@@ -776,6 +894,7 @@
       },
       vi: {
         navColor: '🎨 Màu & LUTs',
+        navSound: '🔊 Tiếng Màn Trập',
         navMod: '⚙️ Mod & Firmware',
         usbWait: 'Chưa kết nối · Chờ cáp USB',
         usbConn: (m) => `Đã kết nối · FW 2.03 (${m})`,
@@ -788,18 +907,19 @@
         hintAuto: 'Tự khởi chạy mỗi khi bật máy · Gỡ sạch bằng Restore Stock',
         btnInstall: '⬇ Nạp vào Máy ảnh',
         readyNote: '✓ Đã xác thực FW 2.03 · Khôi phục zin 100%',
-        featTitle: 'Tính năng bản Mod',
+        featTitle: 'Các module tích hợp (v4.0)',
         feats: [
-          '1080p 24p–60p <b>4:2:2</b> (High 4:2:2, Encoder 10-bit / ISP 8-bit)',
-          'Bitrate: <b>4K 150M/200M</b> · <b>HD 100M/120M</b> · <b>120p 150M/180M</b>',
-          '18 Film LUTs + 6 trục chỉnh ISP + nạp thẻ SD <b>/ZVC/*.BIN</b>',
-          '16 khung Aspect Guides trong suốt (2.39:1, 3:2, 9:16...)',
-          'Cảm ứng toàn bộ Menu Sony (MenuTouchFull + MenuA7C2)',
+          '<b>Bitrate &amp; 4:2:2:</b> 4K 150M/200M · 1080p60 4:2:2',
+          '<b>18 Film LUTs</b> + 16 khung Aspect Guides + SD <code>/ZVC/*.BIN</code>',
+          '<b>Screen Cal:</b> Cân màu màn hình LCD 8 trục (giao diện EN)',
+          '<b>Soft Skin &amp; Aspect Crop:</b> Làm mịn da zin + Crop JPEG',
+          '<b>Shutter Sound:</b> Tiếng màn trập điện tử <code>/SOUNDS/*.bin</code>',
+          '<b>Cảm ứng &amp; Fix Playback:</b> MenuTouchFull + Xóa ảnh zin',
         ],
         restTitle: 'Khôi phục về zin 100%',
-        restSub: 'Xóa sạch <code>/etc/ld.so.preload</code> &amp; <code>/setting/a7c_boot</code>, đưa máy về nguyên bản Sony.',
+        restSub: 'Xóa sạch <code>/etc/ld.so.preload</code> &amp; <code>/setting/a7c_boot</code>. Nhớ tắt <b>Soft Skin Effect → Off</b> trên máy trước khi về zin.',
         btnRestore: 'Về zin 100%',
-        logReady: '[SẴN SÀNG] ABayCine v3.0 sẵn sàng. Bật máy lên Live View rồi cắm cáp USB (Mass Storage).',
+        logReady: '[SẴN SÀNG] ABayCine v4.0 sẵn sàng. Bật máy lên Live View rồi cắm cáp USB (Mass Storage).',
         lutTitle: 'Thư viện LUT (ZVC LOOKS)',
         dropStrong: '⬆ Nạp file .CUBE / .BIN',
         dropSpan: 'Hỗ trợ 1D/3D .CUBE (17/33/65) &amp; gói .BIN',
@@ -811,8 +931,22 @@
         lblStr: 'Độ đậm (Strength)',
         lblSplit: 'Tỉ lệ chia A/B',
         lutStatus: 'Chọn file .CUBE / .BIN rồi bấm Chép vào /ZVC/ để nạp thẳng vào thẻ nhớ SD.',
+        sndLibTitle: 'Tạo Tiếng Màn Trập',
+        sndDropStrong: '⬆ Nạp file .WAV / .MP3',
+        sndDropSpan: 'Chuyển sang Sony SDS ADPCM (24 kHz)',
+        sndOutLabel: 'Tên file xuất ra',
+        btnPushSnd: '⬆ Chép vào /SOUNDS/',
+        btnSaveSnd: '⟳ Chuyển đổi &amp; Lưu (.BIN)',
+        sndPrevTitle: 'Sóng âm & Cắt đoạn (Tối đa ~1180 ms)',
+        btnPlayOrig: '▶ Nghe bản gốc',
+        btnPlayCam: '▶ Nghe thử kiểu α7C',
+        lblSndStart: 'Điểm bắt đầu',
+        lblSndDur: 'Độ dài đoạn',
+        lblSndGain: 'Mức âm lượng',
+        lblSndFade: 'Giảm dần cuối',
+        sndStatus: 'Nạp file tiếng màn trập .WAV/.MP3, nghe thử rồi bấm Chép vào /SOUNDS/ trên thẻ nhớ SD.',
         noSd: 'Không thấy thẻ SD (Hãy cắm đầu đọc thẻ)',
-        confirmRestore: 'Bạn có chắc muốn gỡ sạch mod và khôi phục máy ảnh về 100% zin?',
+        confirmRestore: 'Bạn có chắc muốn gỡ sạch mod và khôi phục về 100% zin? (Nhớ tắt Soft Skin Effect -> Off trước nhé!)',
         logStartRam: 'Bắt đầu nạp thử lên RAM (FW 2.03)...',
         logStartAuto: 'Bắt đầu cài Auto-Boot (FW 2.03)...',
         logDone: 'HOÀN TẤT! Rút cáp USB và sử dụng ngay trên máy ảnh.',
@@ -827,6 +961,7 @@
       document.getElementById('langEn').classList.toggle('active', l === 'en');
       document.getElementById('langVi').classList.toggle('active', l === 'vi');
       document.getElementById('navColor').textContent = t.navColor;
+      document.getElementById('navSound').textContent = t.navSound;
       document.getElementById('navMod').textContent = t.navMod;
       document.querySelector('#tabMod .card-title').textContent = t.deployTitle;
       document.querySelector('#tabMod .card-sub').textContent = t.deploySub;
@@ -842,18 +977,33 @@
       document.querySelector('.restore-bar h3').textContent = t.restTitle;
       document.querySelector('.restore-bar p').innerHTML = t.restSub;
       document.getElementById('btnRestore').textContent = t.btnRestore;
-      document.querySelector('.lut-lib h2').textContent = t.lutTitle;
-      document.querySelector('.drop-btn strong').textContent = t.dropStrong;
-      document.querySelector('.drop-btn span').innerHTML = t.dropSpan;
-      document.querySelector('.btn-push').textContent = t.btnPush;
-      document.querySelector('.btn-pack').innerHTML = t.btnPack;
+      document.querySelector('#tabColor .lut-lib h2').textContent = t.lutTitle;
+      document.querySelector('#tabColor .drop-btn strong').textContent = t.dropStrong;
+      document.querySelector('#tabColor .drop-btn span').innerHTML = t.dropSpan;
+      document.querySelector('#tabColor .btn-push').textContent = t.btnPush;
+      document.querySelector('#tabColor .btn-pack').innerHTML = t.btnPack;
       document.getElementById('btnLoadPhoto').textContent = t.btnPhoto;
       document.getElementById('btnResetChart').textContent = t.btnChart;
       document.querySelector('.tag-l').textContent = t.tagOrig;
-      const sls = document.querySelectorAll('.sl-grp label span');
+      const sls = document.querySelectorAll('#tabColor .sl-grp label span');
       if (sls[0]) sls[0].textContent = t.lblStr;
       if (sls[1]) sls[1].textContent = t.lblSplit;
       document.getElementById('lutStatus').textContent = t.lutStatus;
+      // Shutter Sound tab i18n
+      document.getElementById('sndLibTitle').textContent = t.sndLibTitle;
+      document.getElementById('sndDropStrong').textContent = t.sndDropStrong;
+      document.getElementById('sndDropSpan').textContent = t.sndDropSpan;
+      document.getElementById('sndOutLabel').textContent = t.sndOutLabel;
+      document.getElementById('btnPushSnd').textContent = t.btnPushSnd;
+      document.getElementById('btnSaveSnd').innerHTML = t.btnSaveSnd;
+      document.getElementById('sndPrevTitle').textContent = t.sndPrevTitle;
+      document.getElementById('btnPlayOrig').textContent = t.btnPlayOrig;
+      document.getElementById('btnPlayCam').textContent = t.btnPlayCam;
+      document.getElementById('lblSndStart').textContent = t.lblSndStart;
+      document.getElementById('lblSndDur').textContent = t.lblSndDur;
+      document.getElementById('lblSndGain').textContent = t.lblSndGain;
+      document.getElementById('lblSndFade').textContent = t.lblSndFade;
+      document.getElementById('sndStatus').textContent = t.sndStatus;
       const rl = document.getElementById('logReadyLine');
       if (rl) rl.textContent = t.logReady;
       document.getElementById('usbSub').textContent = lastUsb.connected ? t.usbConn(lastUsb.mode) : t.usbWait;
@@ -862,11 +1012,16 @@
     function switchTab(t) {
       document.getElementById('tabMod').classList.toggle('active', t === 'mod');
       document.getElementById('tabColor').classList.toggle('active', t === 'color');
+      document.getElementById('tabSound').classList.toggle('active', t === 'sound');
       document.getElementById('navMod').classList.toggle('active', t === 'mod');
       document.getElementById('navColor').classList.toggle('active', t === 'color');
+      document.getElementById('navSound').classList.toggle('active', t === 'sound');
       if (t === 'color') {
         refreshSD();
         renderPreview();
+      } else if (t === 'sound') {
+        refreshSD();
+        drawSoundWave();
       }
     }
 
@@ -1020,17 +1175,20 @@
     async function refreshSD() {
       if (!window.pywebview || !window.pywebview.api) return;
       const drives = await window.pywebview.api.list_sd_drives();
-      const sel = document.getElementById('sdSelect');
-      sel.innerHTML = '';
-      if (!drives || !drives.length) {
-        sel.innerHTML = '<option value="">Không thấy thẻ SD (Cắm đầu đọc thẻ)</option>';
-        return;
-      }
-      for (const d of drives) {
-        const opt = document.createElement('option');
-        opt.value = d.drive;
-        opt.textContent = d.label;
-        sel.appendChild(opt);
+      for (const id of ['sdSelect', 'sdSelectSound']) {
+        const sel = document.getElementById(id);
+        if (!sel) continue;
+        sel.innerHTML = '';
+        if (!drives || !drives.length) {
+          sel.innerHTML = `<option value="">${I18N[lang].noSd}</option>`;
+          continue;
+        }
+        for (const d of drives) {
+          const opt = document.createElement('option');
+          opt.value = d.drive;
+          opt.textContent = d.label;
+          sel.appendChild(opt);
+        }
       }
     }
 
@@ -1208,6 +1366,238 @@
       // Render 3x3 Color Matrix
       const mg = document.getElementById('matGrid');
       mg.innerHTML = lk.matrix.map(v => `<div class="mat-cell">${(v / 1024).toFixed(3)}</div>`).join('');
+    }
+
+    /* ---------------- Shutter Sound Studio (Sony SDS ADPCM 24kHz) ---------------- */
+    const SDS_BLOCK = 32;
+    const SDS_SPF = 31;
+    const SDS_MAX = 0x7300; // 29440 B (~1188 ms @ 24 kHz)
+    const snd = { ctx: null, mono: null, rate: 48000, bin: null, startMs: 0, durMs: 300, gainDb: -1, fadeMs: 5 };
+
+    function getSndCtx() {
+      if (!snd.ctx) snd.ctx = new (window.AudioContext || window.webkitAudioContext)();
+      if (snd.ctx.state === 'suspended') snd.ctx.resume();
+      return snd.ctx;
+    }
+
+    function bytesToB64(u8) {
+      let s = '';
+      for (let i = 0; i < u8.length; i += 4096) {
+        s += String.fromCharCode(...u8.subarray(i, i + 4096));
+      }
+      return btoa(s);
+    }
+
+    function encodeSonySds(floatSamples) {
+      const nFrames = Math.ceil(floatSamples.length / SDS_SPF);
+      const pcm = new Int16Array(nFrames * SDS_SPF);
+      for (let i = 0; i < floatSamples.length; i++) {
+        pcm[i] = Math.max(-32767, Math.min(32767, Math.round(floatSamples[i] * 32767)));
+      }
+      const extraPad = ((nFrames * SDS_BLOCK) % 512 === 0) ? 1 : 0;
+      const out = new Uint8Array((nFrames + extraPad) * SDS_BLOCK);
+      let prev = 0;
+      const cand = new Uint8Array(SDS_BLOCK);
+      const best = new Uint8Array(SDS_BLOCK);
+      for (let f = 0; f < nFrames; f++) {
+        const base = f * SDS_SPF;
+        let zero = (prev === 0);
+        if (zero) { for (let j = 0; j < SDS_SPF; j++) if (pcm[base + j] !== 0) { zero = false; break; } }
+        if (zero) continue;
+        let bestErr = Infinity, bestPrev = prev;
+        for (let mode = 0; mode <= 1; mode++) {
+          for (let sh = 0; sh <= 8; sh++) {
+            let p = prev, err = 0;
+            cand[0] = (mode << 4) | sh;
+            const half = sh > 0 ? (1 << (sh - 1)) : 0;
+            for (let j = 0; j < SDS_SPF; j++) {
+              const target = pcm[base + j];
+              const pred = mode === 0 ? 0 : Math.trunc((p * 15) / 16);
+              const diff = target - pred;
+              let q = sh === 0 ? diff : (diff >= 0 ? ((diff + half) >> sh) : -((-diff + half) >> sh));
+              if (q < -128) q = -128; else if (q > 127) q = 127;
+              let rec = pred + (q << sh);
+              if (rec < -32768) rec = -32768; else if (rec > 32767) rec = 32767;
+              const d = target - rec;
+              err += d * d;
+              cand[1 + j] = q & 0xff;
+              p = rec;
+            }
+            if (err < bestErr) { bestErr = err; bestPrev = p; best.set(cand); }
+          }
+        }
+        out.set(best, f * SDS_BLOCK);
+        prev = bestPrev;
+      }
+      return out;
+    }
+
+    function decodeSonySds(u8) {
+      const frames = Math.floor(u8.length / SDS_BLOCK);
+      const out = new Float32Array(frames * SDS_SPF);
+      let prev = 0, idx = 0;
+      for (let f = 0; f < frames; f++) {
+        const off = f * SDS_BLOCK;
+        const mode = (u8[off] >> 4) & 0x0f, sh = u8[off] & 0x0f;
+        for (let j = 1; j < SDS_BLOCK; j++) {
+          const raw = u8[off + j], q = raw >= 128 ? raw - 256 : raw;
+          const pred = mode === 0 ? 0 : Math.trunc((prev * 15) / 16);
+          const rec = Math.max(-32768, Math.min(32767, pred + (q << sh)));
+          out[idx++] = rec / 32768.0;
+          prev = rec;
+        }
+      }
+      return out;
+    }
+
+    function drawSoundWave() {
+      const c = document.getElementById('sndCanvas');
+      if (!c) return;
+      const ctx = c.getContext('2d'), w = c.width, h = c.height;
+      ctx.fillStyle = '#080b11'; ctx.fillRect(0, 0, w, h);
+      ctx.strokeStyle = 'rgba(148,163,184,0.16)';
+      ctx.beginPath(); ctx.moveTo(0, h / 2); ctx.lineTo(w, h / 2); ctx.stroke();
+      if (!snd.mono || !snd.mono.length) return;
+      const totalMs = (snd.mono.length * 1000) / snd.rate;
+      const x0 = Math.max(0, Math.min(w, (snd.startMs / totalMs) * w));
+      const x1 = Math.max(x0 + 2, Math.min(w, ((snd.startMs + snd.durMs) / totalMs) * w));
+      ctx.fillStyle = 'rgba(232,132,76,0.18)'; ctx.fillRect(x0, 0, x1 - x0, h);
+      ctx.strokeStyle = '#e8844c'; ctx.lineWidth = 1.5; ctx.strokeRect(x0, 0.5, x1 - x0, h - 1);
+      const step = Math.max(1, Math.floor(snd.mono.length / w));
+      ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 1; ctx.beginPath();
+      for (let px = 0; px < w; px++) {
+        const i0 = Math.floor((px / w) * snd.mono.length), i1 = Math.min(snd.mono.length, i0 + step);
+        let mn = 0, mx = 0;
+        for (let k = i0; k < i1; k++) { const v = snd.mono[k]; if (v < mn) mn = v; if (v > mx) mx = v; }
+        const yt = (1 - mx) * (h / 2), yb = (1 - mn) * (h / 2);
+        ctx.moveTo(px + 0.5, yt); ctx.lineTo(px + 0.5, Math.max(yt + 1, yb));
+      }
+      ctx.stroke();
+    }
+
+    async function rebuildSoundBin() {
+      drawSoundWave();
+      if (!snd.mono || !snd.mono.length) return;
+      const s0 = Math.min(snd.mono.length - 1, Math.floor((snd.startMs * snd.rate) / 1000));
+      const cnt = Math.max(1, Math.min(snd.mono.length - s0, Math.floor((snd.durMs * snd.rate) / 1000)));
+      const slice = snd.mono.subarray(s0, s0 + cnt);
+      const outRate = 24000;
+      const outFrames = Math.max(1, Math.round((slice.length / snd.rate) * outRate));
+      const offCtx = new OfflineAudioContext(1, outFrames, outRate);
+      const buf = offCtx.createBuffer(1, slice.length, snd.rate);
+      buf.copyToChannel(slice, 0);
+      const src = offCtx.createBufferSource();
+      src.buffer = buf; src.connect(offCtx.destination); src.start(0);
+      const rendered = await offCtx.startRendering();
+      const y = new Float32Array(rendered.getChannelData(0));
+      let peak = 0;
+      for (let i = 0; i < y.length; i++) if (Math.abs(y[i]) > peak) peak = Math.abs(y[i]);
+      const g = Math.pow(10, snd.gainDb / 20) / (peak || 1);
+      for (let i = 0; i < y.length; i++) y[i] *= g;
+      const nf = Math.min(y.length, Math.max(0, Math.floor((outRate * snd.fadeMs) / 1000)));
+      for (let i = 0; i < nf; i++) y[y.length - nf + i] *= 1 - (i + 1) / nf;
+      snd.bin = encodeSonySds(y);
+      const frames = Math.floor(snd.bin.length / SDS_BLOCK);
+      const ms = ((frames * SDS_SPF * 1000) / outRate).toFixed(0);
+      const over = snd.bin.length > SDS_MAX;
+      const badge = document.getElementById('sndStatBadge');
+      badge.className = 'snd-badge' + (over ? ' err' : '');
+      badge.textContent = over
+        ? `Too large: ${snd.bin.length} B > ${SDS_MAX} B max — shorten Duration`
+        : `Ready · ${snd.bin.length.toLocaleString()} B (${frames} SDS frames · ${ms} ms @ 24 kHz)`;
+      document.getElementById('btnPlayOrig').disabled = false;
+      document.getElementById('btnPlayCam').disabled = false;
+      document.getElementById('btnPushSnd').disabled = over;
+      document.getElementById('btnSaveSnd').disabled = over;
+    }
+
+    async function onSoundFileSelected(ev) {
+      const file = ev.target.files && ev.target.files[0];
+      if (!file) return;
+      try {
+        const ac = getSndCtx();
+        const decoded = await ac.decodeAudioData(await file.arrayBuffer());
+        const mono = new Float32Array(decoded.length);
+        for (let c = 0; c < decoded.numberOfChannels; c++) {
+          const d = decoded.getChannelData(c);
+          for (let i = 0; i < decoded.length; i++) mono[i] += d[i] / decoded.numberOfChannels;
+        }
+        snd.mono = mono;
+        snd.rate = decoded.sampleRate;
+        const totalMs = Math.max(1, Math.floor((mono.length * 1000) / snd.rate));
+        let onset = 0;
+        const thr = Math.pow(10, -50 / 20);
+        for (let i = 0; i < mono.length; i++) {
+          if (Math.abs(mono[i]) > thr) { onset = Math.max(0, Math.floor((i * 1000) / snd.rate) - 4); break; }
+        }
+        if (totalMs - onset < 40) onset = 0;
+        snd.startMs = onset;
+        snd.durMs = Math.min(300, Math.max(40, Math.round((totalMs - onset) / 10) * 10));
+        const slStart = document.getElementById('slSndStart');
+        slStart.max = Math.max(0, totalMs - 40); slStart.value = snd.startMs; slStart.disabled = (totalMs <= 40);
+        document.getElementById('slSndDur').value = snd.durMs;
+        document.getElementById('valSndStart').textContent = `${snd.startMs} ms`;
+        document.getElementById('valSndDur').textContent = `${snd.durMs} ms`;
+        const stem = (file.name || 'shutter').replace(/\.[^.]+$/, '').replace(/[^A-Za-z0-9_-]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 18) || 'shutter';
+        document.getElementById('sndOutName').value = `01_${stem}.bin`;
+        document.getElementById('sndFileInfo').textContent = `${file.name} (${snd.rate} Hz · ${totalMs} ms)`;
+        await rebuildSoundBin();
+      } catch (e) {
+        document.getElementById('sndStatus').textContent = 'Audio decode error: ' + e;
+      }
+    }
+
+    function onSoundParam() {
+      snd.startMs = Number(document.getElementById('slSndStart').value);
+      snd.durMs = Number(document.getElementById('slSndDur').value);
+      snd.gainDb = Number(document.getElementById('slSndGain').value);
+      snd.fadeMs = Number(document.getElementById('slSndFade').value);
+      document.getElementById('valSndStart').textContent = `${snd.startMs} ms`;
+      document.getElementById('valSndDur').textContent = `${snd.durMs} ms`;
+      document.getElementById('valSndGain').textContent = `${snd.gainDb.toFixed(1)} dB`;
+      document.getElementById('valSndFade').textContent = `${snd.fadeMs} ms`;
+      rebuildSoundBin();
+    }
+
+    function playFloat(arr, rate) {
+      const ac = getSndCtx();
+      const buf = ac.createBuffer(1, arr.length, rate);
+      buf.copyToChannel(arr, 0);
+      const src = ac.createBufferSource();
+      src.buffer = buf; src.connect(ac.destination); src.start();
+    }
+
+    function playSoundOrig() {
+      if (!snd.mono) return;
+      const s0 = Math.floor((snd.startMs * snd.rate) / 1000);
+      const cnt = Math.max(1, Math.min(snd.mono.length - s0, Math.floor((snd.durMs * snd.rate) / 1000)));
+      playFloat(snd.mono.slice(s0, s0 + cnt), snd.rate);
+    }
+
+    function playSoundCam() {
+      if (!snd.bin) return;
+      playFloat(decodeSonySds(snd.bin), 24000);
+    }
+
+    async function pushSoundToSD() {
+      if (!snd.bin || !window.pywebview || !window.pywebview.api) return;
+      const drive = document.getElementById('sdSelectSound').value;
+      const fname = document.getElementById('sndOutName').value || '01_shutter.bin';
+      const res = await window.pywebview.api.push_sound_to_sd(bytesToB64(snd.bin), drive, fname);
+      document.getElementById('sndStatus').textContent = res.ok
+        ? `✓ Saved ${res.bytes} B -> ${res.path}`
+        : ('Error: ' + res.error);
+    }
+
+    async function exportSoundBin() {
+      if (!snd.bin || !window.pywebview || !window.pywebview.api) return;
+      const fname = document.getElementById('sndOutName').value || '01_shutter.bin';
+      const res = await window.pywebview.api.export_sound_bin(bytesToB64(snd.bin), fname);
+      if (res.ok && !res.cancelled) {
+        document.getElementById('sndStatus').textContent = `✓ Exported ${res.bytes} B -> ${res.path}`;
+      } else if (!res.ok) {
+        document.getElementById('sndStatus').textContent = 'Error: ' + res.error;
+      }
     }
 
     async function initApp() {

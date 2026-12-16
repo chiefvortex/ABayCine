@@ -12,6 +12,7 @@
  * 1. Verified libObj.so GPU Widget & WindowSystem Symbols (FW 2.03)
  * ========================================================================= */
 #define LIBOBJ_REF_BASE     0x05d00000u
+#define PLAYBACK_STATE_ADDR (LIBOBJ_REF_BASE + 0x013E90D0u) /* 0x0=LiveView, 0x100=Playback (FW 2.03) */
 #define FN_EVMGR_SLOT       (LIBOBJ_REF_BASE + 0x0148d210u) /* FW 2.03 (-0x8 vs 2.02) */
 #define FN_VIEW_MGR_SLOT    (LIBOBJ_REF_BASE + 0x0148d34cu) /* FW 2.03 (-0x8 vs 2.02) */
 
