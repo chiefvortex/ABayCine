@@ -167,4 +167,6 @@ Have feedback, suggestions, or bug reports after trying **ABayCine**? Drop a com
 ---
 
 ## ⚠️ Disclaimer / Miễn trừ trách nhiệm
-For technical research and personal use on Sony α7C FW 2.03. Use at your own risk.
+
+- **English:** This project is an independent, non-commercial open-source research tool and is **not affiliated with, endorsed by, or connected to Sony Corporation** or any camera manufacturer. All trademarks belong to their respective owners. Software is provided **"AS-IS"** without any warranty of any kind. Modifying camera runtime memory or flash (Auto-Boot) carries inherent risks including crashes, data/SD corruption, overheating, or voiding your warranty. **You use this software entirely at your own risk**; the author and contributors accept no liability for any damage or loss.
+- **Tiếng Việt:** Dự án này là công cụ nghiên cứu mã nguồn mở cá nhân, **phi lợi nhuận**, và **không liên kết hay được ủy quyền bởi Sony Corporation** hay bất kỳ hãng máy ảnh nào. Phần mềm được cung cấp nguyên trạng (**"AS-IS"**), không đi kèm bảo hành. Việc can thiệp RAM hoặc bộ nhớ máy (Auto-Boot) luôn tiềm ẩn rủi ro (treo máy, lỗi thẻ nhớ, quá nhiệt, mất bảo hành hãng...). **Người dùng tự chịu hoàn toàn trách nhiệm khi sử dụng**; tác giả và cộng đồng không chịu trách nhiệm cho bất kỳ hư hại hay mất mát dữ liệu nào phát sinh.
