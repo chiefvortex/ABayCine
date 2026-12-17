@@ -61,14 +61,40 @@ Adjustable live inside **`3 CINE → Bitrate`** on the camera:
 - **Standalone 5-Tab Menu:** `1 HUD · 2 LOOK · 3 CINE · 4 PHOTO · 5 SYS`.
 - **Real-World Speed & Testing Note (tested in Pure-RAM mode on a UHS-II V60 SD card; Auto-Boot not yet tested on v4.1):** Processing is ~5–27s depending on mode & card speed — Ghost Overlay after Shot 1 takes **~5–10s** to appear, full 24MP blend + save + auto-preview after Shot 2 takes **~15–25s**, and opening **Preview Double** from the menu takes **~5–10s** to load.
 
-#### 5. Bundled Community FW 2.03 Suite (`Tab 7 Mods` — 100% English UI) & Shutter Sound Studio
+#### 5. ABayCine 5-Tab On-Camera Menu & LookPicker (18 LUTs + 6-Axis ISP Tune)
+- **5-Tab Floating Menu** (Open via **Trash/C** in Live View or **Swipe Down** from top edge; never replaces Sony's stock menu):
+  - **`1 HUD`:** 16 transparent **Aspect Guides** (`2.76:1`, `2.39:1`, `16:9`, `4:5`, `9:16`, etc.), **Guide Matte** (`LINE` / `DIM 50%`), **Markers** (`CROSS`, `CORNERS`, `BOTH`), and **REC Tally Frame**.
+  - **`2 LOOK`:** Open **LookPicker (18 Film LUTs)**, quick **LUT Strength** (`10%–100%`), **A/B Bypass LUT** (`ORIG` vs `LUT ON`), and **Disable LUT**.
+  - **`3 CINE`:** **Bitrate** (`STOCK`, `150/100/150`, `200/120/180`), **1080p 10b 4:2:2** toggle, **Open Gate 3:2** (`R&D` placeholder), and **Reset All Mods**.
+  - **`4 PHOTO`:** **Double Exposure (24MP)**, **Auto 2-Shot**, **Preview Double**, and **Focus Bracketing** (`SOON`).
+  - **`5 SYS`:** Toggle **Trash/C → Menu**, **Swipe Left → Look**, **Swipe Top → Menu**, and **Close**.
+- **LookPicker (`2 LOOK` or Swipe Right from left edge):** Switch between **18 built-in Film LUTs**, fine-tune **6 hardware ISP axes** (`Contrast`, `Saturation`, `Highlight`, `Shadow`, `Fade`, `Strength`), or **Import** custom `.BIN` packs from `SD:/ZVC/`.
+
+| `1 HUD` (2.76:1 + Dim 50%) | `2 LOOK` (18 LUTs) | `3 CINE` (Bitrate & 4:2:2) | `4 PHOTO` (Double Exposure) |
+| :---: | :---: | :---: | :---: |
+| ![HUD](docs/images/cam_aspect_276.jpg) | ![Look List](docs/images/cam_look_list.jpg) | ![Cine Menu](docs/images/cam_menu_cine.jpg) | ![Photo Menu](docs/images/cam_menu_photo.jpg) |
+
+| LookPicker 6-Axis ISP Tune | LookPicker Import (`/ZVC/`) | Double Exposure Studio | `5 SYS` Settings |
+| :---: | :---: | :---: | :---: |
+| ![Look Tune](docs/images/cam_look_tune.jpg) | ![Look Import](docs/images/cam_look_import.jpg) | ![Double Studio](docs/images/cam_double_studio.jpg) | ![Sys Menu](docs/images/cam_menu_sys.jpg) |
+
+#### 6. Bundled Community FW 2.03 Suite (`Tab 7 Mods` — 100% English UI) & Shutter Sound Studio
 > *Attribution & Testing Note: The modules below (`ScreenCal`, `SoftSkinMenu`, `ShutterSound`, `AspectCrop`, `MenuTouchFull`, `MenuA7C2`) are **ported/bundled and translated to English from community open-source projects** (see Credits below) — not written from scratch by ABayCine. Testing status: **`SoftSkinMenu`** verified working; **`ScreenCal`** opens cleanly (not thoroughly tested yet); **`ShutterSound`** and **`AspectCrop`** are **not yet hardware-tested**.*
-- **16 transparent Aspect Guides** + **18 Film LUTs** + **6-axis hardware ISP Tune** (`CineA7C v3`).
-- **Screen Cal (`ScreenCal.mod`):** 8-axis hardware LCD color calibration + sRGB D65 presets (fixes α7C green/yellow LCD tint; monitor-only, 0 effect on JPEG/RAW/Video) — *menu opens, not thoroughly tested yet*.
-- **Soft Skin Menu (`SoftSkinMenu.mod`):** Unlocks Sony's native `Soft Skin Effect` inside `📷1 → Shooting Assist` — *verified working ✅*. *(⚠️ Important: set `Soft Skin Effect → Off` on camera before restoring stock or pulling the battery!)*
-- **Shutter Sound Studio (`ShutterSound.mod` + Desktop Tab):** Convert any `.WAV / .MP3` shutter sound to **Sony SDS ADPCM (24 kHz)**, preview how it sounds on α7C, and push directly to **`SD:/SOUNDS/*.bin`** — *not yet hardware-tested*.
-- **Aspect Crop (`AspectCrop.mod`):** In-camera lossless JPEG aspect crop (`XPan 65:24`, `2.39:1`, `4:5`, `9:16` → `SD:/CROP/`) — *not yet hardware-tested*.
-- **Full Touch Menu (`MenuTouchFull` v0.5.1 + `MenuA7C2`)** & **Native Playback Trash/Delete Fix** (`libObj + 0x13E90D0 == 0x100` hardware guard — Trash opens Cine Menu in Live View and always acts as native Delete in Playback!).
+- **How to Access:** Press **MENU → Tab 7 (`Mods` ★)** on the camera.
+- **Screen Cal (`ScreenCal.mod`):** 8-axis hardware LCD color calibration (`R/G/B` gain, `Temp`, `Gamma`, `Sat`, `Hue`, `Bright`) + sRGB D65 presets to fix the α7C's green/yellow LCD tint (monitor-only, 0 effect on JPEG/RAW/Video) — *menu opens, not thoroughly tested yet*.
+- **Soft Skin Menu (`SoftSkinMenu.mod`):** Unlocks Sony's hidden native `Soft Skin Effect` (`Off / Low / Mid / High`) inside `📷1 → Tab 14 (Shooting Assist)` — *verified working ✅*. *(⚠️ Important: set `Soft Skin Effect → Off` on camera before restoring stock or pulling the battery!)*
+- **Shutter Sound Studio (`ShutterSound.mod` + Desktop Tab):** Convert any `.WAV / .MP3` shutter sound to **Sony SDS ADPCM (24 kHz)**, preview how it sounds on α7C, and push directly to **`SD:/SOUNDS/*.bin`**, then select it on camera — *not yet hardware-tested*.
+- **Aspect Crop (`AspectCrop.mod`):** In-camera lossless JPEG aspect crop (`XPan 65:24`, `2.39:1`, `4:5`, `9:16`, etc. → `SD:/CROP/`) — *not yet hardware-tested*.
+- **Menu A7C2 (`MenuA7C2.mod`):** Adds an α7C II-style modern vertical tab layout overlay inside the camera menu.
+- **Full Touch Menu (`MenuTouchFull` v0.5.1) & Native Playback Trash/Delete Fix:** Enables touch navigation across Sony's stock menus, paired with ABayCine's hardware Playback guard (`libObj + 0x13E90D0 == 0x100`) so **Trash/C** opens Cine Menu in Live View and always acts as native **Delete** in Playback!
+
+| `Tab 7 (Mods)` | `Screen Cal` (8-Axis) | `Shutter Sound` | `Aspect Crop` |
+| :---: | :---: | :---: | :---: |
+| ![Tab Mods](docs/images/cam_tab_mods.jpg) | ![Screen Cal](docs/images/cam_screencal.jpg) | ![Shutter Sound](docs/images/cam_shuttersound.jpg) | ![Aspect Crop](docs/images/cam_aspectcrop.jpg) |
+
+| `Soft Skin` (`📷1 → Shooting Assist`) | `Soft Skin` (ON) | `Menu A7C2` |
+| :---: | :---: | :---: |
+| ![Soft Skin Menu](docs/images/cam_softskin_menu.jpg) | ![Soft Skin On](docs/images/cam_softskin_on.jpg) | ![Menu A7C2](docs/images/cam_menu_a7c2.jpg) |
 
 ### 🚀 Installation & Safety
 1. **Requirements:** Sony α7C (`ILCE-7C`) on **FW 2.03**, Windows 10/11, USB-C data cable, Zadig (`libusb-win32` / `WinUSB`) driver, camera set to `USB Connection → Mass Storage`.
@@ -122,14 +148,24 @@ Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
 - **Menu 5 tab gọn gàng:** `1 HUD · 2 LOOK · 3 CINE · 4 PHOTO · 5 SYS`.
 - **Lưu ý tốc độ & kiểm thử (mới test ở chế độ Pure-RAM trên thẻ SD V60; chưa test chế độ Auto-Boot trên v4.1):** Tổng thời gian xử lý khoảng **5–27 giây** tùy chế độ & tốc độ thẻ — ảnh bóng mờ **Ghost Overlay** sau tấm 1 mất **~5–10 giây** để hiện lên Live View; sau tấm 2 mất **~15–25 giây** để ghép xong 24MP, lưu vào thẻ và tự hiện Preview; bấm nút **Preview** trong menu mất khoảng **5–10 giây** để tải ảnh lên.
 
-#### 5. Bộ mở rộng cộng đồng FW 2.03 (`Tab 7 Mods` — 100% tiếng Anh) & Tạo Tiếng Màn Trập
+#### 5. Menu nổi 5 Tab trên máy & LookPicker (18 LUTs + Chỉnh ISP 6 trục)
+- **Menu nổi 5 Tab** (Mở bằng nút **Thùng rác/C** ngoài Live View hoặc **Vuốt từ mép trên xuống**; không làm mất Menu zin của Sony):
+  - **`1 HUD`:** 16 khung **Aspect Guides** trong suốt (`2.76:1`, `2.39:1`, `16:9`, `4:5`, `9:16`...), **Guide Matte** (`LINE` / `DIM 50%`), **Markers** (`CROSS`, `CORNERS`, `BOTH`) và viền đỏ **REC Tally Frame**.
+  - **`2 LOOK`:** Mở **LookPicker (18 Film LUTs)**, chỉnh nhanh **LUT Strength** (`10%–100%`), **A/B Bypass LUT** (so sánh gốc vs LUT) và **Disable LUT**.
+  - **`3 CINE`:** **Bitrate** (`STOCK`, `150/100/150`, `200/120/180`), bật/tắt **1080p 10b 4:2:2**, **Open Gate 3:2** (mục chờ `R&D`) và **Reset All Mods**.
+  - **`4 PHOTO`:** **Double Exposure (24MP)**, **Auto 2-Shot**, **Preview Double** và **Focus Bracketing** (`SOON`).
+  - **`5 SYS`:** Bật/tắt phím tắt **Trash/C → Menu**, **Swipe Left → Look**, **Swipe Top → Menu** và **Close**.
+- **LookPicker (`2 LOOK` hoặc Vuốt từ mép trái sang):** Chọn nhanh **18 màu phim điện ảnh**, tinh chỉnh **6 trục ISP phần cứng** (`Contrast`, `Saturation`, `Highlight`, `Shadow`, `Fade`, `Strength`), hoặc **Import** gói `.BIN` từ thẻ `SD:/ZVC/`.
+
+#### 6. Bộ mở rộng cộng đồng FW 2.03 (`Tab 7 Mods` — 100% tiếng Anh) & Tạo Tiếng Màn Trập
 > *Lưu ý nguồn gốc & kiểm thử: Các module dưới đây (`ScreenCal`, `SoftSkinMenu`, `ShutterSound`, `AspectCrop`, `MenuTouchFull`, `MenuA7C2`) được **port/tích hợp lại và Việt/Anh hóa từ dự án nguồn mở của cộng đồng** (xem mục Ghi nhận nguồn mở bên dưới), **không phải do ABayCine tự viết mới**. Trạng thái test thực tế: **`SoftSkinMenu`** đã test bật/tắt chạy bình thường ✅; **`ScreenCal`** mới mở thử menu (chưa test kỹ); **`ShutterSound`** và **`AspectCrop`** **chưa test thực tế**.*
-- **16 khung Aspect Guides** trong suốt + **18 màu phim điện ảnh** + **6 trục chỉnh ISP** (`CineA7C v3`).
-- **Screen Cal (`ScreenCal.mod`):** Cân màu phần cứng màn hình LCD 8 trục + preset sRGB D65 (khắc phục ám xanh/vàng màn hình α7C, không ảnh hưởng file ảnh/video) — *mới mở thử, chưa test kỹ*.
-- **Soft Skin Menu (`SoftSkinMenu.mod`):** Mở khóa mục làm mịn da zin **`Soft Skin Effect`** trong `📷1 → Shooting Assist` — *đã test chạy bình thường ✅*. *(⚠️ Lưu ý: nhớ chỉnh `Soft Skin Effect → Off` trên máy trước khi Restore Stock hoặc tháo pin!)*
-- **Shutter Sound Studio (`ShutterSound.mod` + Tab Desktop):** Nạp file `.WAV / .MP3` bất kỳ, cắt & nghe thử định dạng **Sony SDS ADPCM (24 kHz)** rồi chép thẳng vào **`SD:/SOUNDS/*.bin`** — *chưa test thực tế*.
+- **Cách mở:** Bấm **MENU → Tab 7 (`Mods` ★)** trên máy ảnh.
+- **Screen Cal (`ScreenCal.mod`):** Cân màu phần cứng màn hình LCD 8 trục (`R/G/B`, `Temp`, `Gamma`, `Sat`, `Hue`, `Bright`) + preset sRGB D65 (khắc phục ám xanh/vàng màn hình α7C, không ảnh hưởng file ảnh/video) — *mới mở thử, chưa test kỹ*.
+- **Soft Skin Menu (`SoftSkinMenu.mod`):** Mở khóa mục làm mịn da zin **`Soft Skin Effect`** (`Off / Low / Mid / High`) trong `📷1 → Tab 14 (Shooting Assist)` — *đã test chạy bình thường ✅*. *(⚠️ Lưu ý: nhớ chỉnh `Soft Skin Effect → Off` trên máy trước khi Restore Stock hoặc tháo pin!)*
+- **Shutter Sound Studio (`ShutterSound.mod` + Tab Desktop):** Nạp file `.WAV / .MP3` bất kỳ, cắt & nghe thử định dạng **Sony SDS ADPCM (24 kHz)** rồi chép thẳng vào **`SD:/SOUNDS/*.bin`** để chọn tiếng màn trập trên máy — *chưa test thực tế*.
 - **Aspect Crop (`AspectCrop.mod`):** Crop JPEG không giảm chất lượng ngay trên máy (`XPan 65:24`, `2.39:1`, `4:5`, `9:16` → `SD:/CROP/`) — *chưa test thực tế*.
-- **Cảm ứng toàn bộ Menu (`MenuTouchFull` v0.5.1 + `MenuA7C2`)** & **Fix triệt để nút Thùng rác trong Playback** (đọc cờ phần cứng `libObj + 0x13E90D0 == 0x100` — ngoài Live View mở Cine Menu, vào Playback tự trả về nút Xóa ảnh zin 100%!).
+- **Menu A7C2 (`MenuA7C2.mod`):** Giao diện menu dọc phong cách α7C II.
+- **Cảm ứng toàn bộ Menu (`MenuTouchFull` v0.5.1) & Fix triệt để nút Thùng rác trong Playback:** Cho phép chạm cảm ứng toàn bộ menu zin của Sony, kết hợp cờ phần cứng `libObj + 0x13E90D0 == 0x100` — ngoài Live View mở Cine Menu, vào Playback tự trả về nút Xóa ảnh zin 100%!
 
 ### 🚀 Hướng dẫn cài đặt an toàn
 1. **Quy trình cắm cáp USB (QUAN TRỌNG):** **Rút cáp USB ra trước** → bật máy chờ lên **Live View (2–3 giây)** → **sau đó mới cắm cáp USB** (chế độ Mass Storage).
