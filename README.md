@@ -40,6 +40,9 @@ Adjustable live inside **`3 CINE → Bitrate`** on the camera:
 
 #### 2. 1080p 4:2:2 Recording (`High 4:2:2` Profile 122)
 - Toggle inside **`3 CINE → 1080p 10b 4:2:2`** (supports **1080p 24p / 25p / 30p / 50p / 60p**; intentionally excluded from 100p/120p for 100% stability).
+- **Important Usage Notes (`Bitrate` & `4:2:2`):**
+  - **Pure RAM only:** Currently, `cine_venc.ko` (upgraded Bitrates & 1080p 4:2:2) is **only loaded in Pure RAM mode** (`Auto-Boot` does not load `cine_venc.ko` yet, so Auto-Boot stays at stock 8-bit 4:2:0).
+  - **Do not switch modes while 4:2:2 is ON:** Select your target mode (e.g. `1080p 60p 50M`) in Sony's menu **first**, then set `1080p 10b 4:2:2 → ON` and record. Switching frame rates/bitrates or turning the mode dial while `4:2:2` is already ON can freeze recording/card access.
 - **100% Honest Technical Details:**
   - **Chroma Subsampling:** **True 4:2:2** (doubles vertical chroma resolution vs stock 4:2:0 — cleaner edges, text, skin transitions, and chroma keying).
   - **Encoder Bitstream:** `High 4:2:2` Profile (122), `yuv422p10le` (10-bit H.264 encoder pipeline helps reduce compression rounding/banding; combining with `100M/120M` bitrate is experimental/untested).
@@ -134,6 +137,9 @@ Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
 
 #### 2. Quay 1080p 4:2:2 (`High 4:2:2` Profile 122)
 - Bật trong **`3 CINE → 1080p 10b 4:2:2`** (hỗ trợ **1080p 24p / 25p / 30p / 50p / 60p**, không áp dụng cho 100p/120p để đảm bảo ổn định 100%).
+- **Lưu ý quan trọng (`Bitrate` & `4:2:2`):**
+  - **Hiện chỉ chạy ở chế độ Pure RAM:** Driver `cine_venc.ko` (nâng Bitrate & 1080p 4:2:2) hiện **chỉ được nạp khi cài Pure RAM** (chế độ `Auto-Boot` chưa tự nạp `cine_venc.ko`, nên sẽ quay ở 8-bit 4:2:0 gốc).
+  - **Không đổi chế độ khi đang bật 4:2:2:** Hãy chọn sẵn chế độ quay (ví dụ `1080p 60p 50M`) trong menu Sony **trước**, rồi mới bật `1080p 10b 4:2:2 → ON` để quay. Việc chuyển đổi qua lại giữa các mức FPS/bitrate hoặc xoay vòng chế độ lúc đang bật sẵn `4:2:2` có thể gây treo không bấm quay/đọc thẻ được.
 - **Thông số kỹ thuật minh bạch 100%:**
   - **4:2:2 thật:** Gấp đôi độ phân giải màu dọc so với 4:2:0 gốc — viền màu, chữ và chroma key sắc nét hơn hẳn.
   - **Encoder 10-bit H.264 (`yuv422p10le`):** Giảm sai số làm tròn/banding khi nén ở vùng chuyển sắc (việc kết hợp thêm `100M/120M` hiện chưa test thực tế).
