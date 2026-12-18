@@ -3,9 +3,9 @@
 **[English](#english) | [Tiếng Việt](#tiếng-việt)**
 
 > [!WARNING]
-> **BETA SOFTWARE / PHIÊN BẢN BETA:** This is an early experimental personal open-source project provided **"as-is"** (so far only tested on short clips; long-duration recording stability & thermals have **not** been thoroughly tested yet). Expect occasional bugs — use at your own risk (Pure RAM mode writes 0 bytes to Flash; pull battery 5s to return to stock).
+> **BETA SOFTWARE / PHIÊN BẢN BETA:** This is an early experimental personal open-source project provided **"as-is"** (so far only tested on short clips; long-duration recording stability & thermals have **not** been thoroughly tested yet). Expect occasional bugs — use at your own risk (Pure RAM mode writes 0 bytes to Flash; pull battery 5s to return to stock). Note: `cine_venc.ko` (Bitrate & 1080p 4:2:2) is currently **Pure-RAM only** (not yet loaded in Auto-Boot); select your recording mode before turning `4:2:2 → ON` and avoid switching modes while `4:2:2` is active.
 >
-> *Đây là dự án cá nhân đang ở giai đoạn **Beta** chia sẻ phi lợi nhuận ("as-is"), hiện mới chỉ test thử trên các clip ngắn (chưa kiểm chứng quay dài/nhiệt độ thực chiến). Khuyên dùng chế độ **Pure RAM** (tháo pin 5 giây về zin 100%).*
+> *Đây là dự án cá nhân đang ở giai đoạn **Beta** chia sẻ phi lợi nhuận ("as-is"), hiện mới chỉ test thử trên các clip ngắn (chưa kiểm chứng quay dài/nhiệt độ thực chiến). Khuyên dùng chế độ **Pure RAM** (tháo pin 5 giây về zin 100%). Lưu ý: `cine_venc.ko` (Bitrate & 1080p 4:2:2) hiện mới chạy ở **Pure RAM** (chưa nạp ở Auto-Boot); hãy chọn sẵn chế độ quay trước khi bật `4:2:2 → ON` và không xoay chuyển chế độ khi đang bật `4:2:2`.*
 
 > **Pure-RAM Cinema Mod, Custom LUT Studio (`.CUBE → .BIN`), and Standalone Windows App exclusively for Sony α7C (`ILCE-7C`) Firmware `2.03` (`39119_08.2026013101`).**
 
