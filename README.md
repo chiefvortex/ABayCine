@@ -70,7 +70,7 @@ Adjustable live inside **`3 CINE → Bitrate`** on the camera:
   - **`5 SYS`:** Toggle **Trash/C → Menu**, **Swipe Left → Look**, **Swipe Top → Menu**, and **Close**.
 - **LookPicker (`2 LOOK` or Swipe Right from left edge):** Switch between **18 built-in Film LUTs**, fine-tune **6 hardware ISP axes** (`Contrast`, `Saturation`, `Highlight`, `Shadow`, `Fade`, `Strength`), or **Import** custom `.BIN` packs from `SD:/ZVC/`. *(LUTs are baked directly into the hardware BIONZ X ISP pipeline — they are saved straight into **out-of-camera JPEGs** and MP4 video on your SD card, while RAW `.ARW` remains 100% untouched.)*
 
-| In-Camera JPEG Sample (LookPicker BW LUT) |
+| In-Camera JPEG Sample (`Leica High-Contrast BW` LUT) |
 | :---: |
 | ![JPEG Sample 1](docs/images/sample_lut_jpeg_1.jpg) |
 
