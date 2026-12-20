@@ -1,4 +1,4 @@
-# ABayCine v4.3.1 (Beta) — Sony α7C Cinema & Photo Suite (FW 2.03)
+# ABayCine v4.3.1 (Beta) — Sony α7C (ILCE-7C FW 2.03) Open Plugin & Cinema Suite
 
 **[English](#english) | [Tiếng Việt](#tiếng-việt)**
 
