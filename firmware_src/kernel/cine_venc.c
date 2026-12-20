@@ -144,7 +144,10 @@ static void apply_bitrate(int mode) {
     }
 }
 
-/* Switch 1080p 50M (24p/25p/30p/50p/60p) between Stock 4:2:0 and Native 10-bit 4:2:2 (proven C2119.MP4!) */
+/* Switch 1080p 50M (24p/25p/30p/50p/60p) between Stock 4:2:0 and Native 10-bit 4:2:2.
+ * NOTE: Only patch kVencFhd50 (VENC encoder table), NEVER kTableAFhd50!
+ * Patching kTableAFhd50 causes av-cam.bin mode-entry/dial-switch deadlock (SD/Audio/REC freeze).
+ */
 static void apply_fhd_422(int enable) {
     if (!verify_avcam_live()) return;
     for (int i = 0; i < 5; i++) {
@@ -152,14 +155,13 @@ static void apply_fhd_422(int enable) {
         if (enable) {
             write_u32_clean(kVencFhd50[i] + VENC_OFF_PLC, (0x02u << 24) | (lvl << 16) | (0x7au << 8) | 0x01u);
             write_u32_clean(kVencFhd50[i] + VENC_OFF_FLG, 0x00040401u);
-            write_u32_clean(kTableAFhd50[i] + 0x04u, 0x03010201u);
-            write_u32_clean(kTableAFhd50[i] + 0x08u, 0x01000404u);
         } else {
             write_u32_clean(kVencFhd50[i] + VENC_OFF_PLC, (0x01u << 24) | (lvl << 16) | (0x64u << 8) | 0x01u);
             write_u32_clean(kVencFhd50[i] + VENC_OFF_FLG, 0x00070500u);
-            write_u32_clean(kTableAFhd50[i] + 0x04u, 0x03010100u);
-            write_u32_clean(kTableAFhd50[i] + 0x08u, 0x01000705u);
         }
+        /* Always ensure kTableAFhd50 stays at stock XAVC S values so mode switching never deadlocks */
+        write_u32_clean(kTableAFhd50[i] + 0x04u, 0x03010100u);
+        write_u32_clean(kTableAFhd50[i] + 0x08u, 0x01000705u);
     }
 }
 

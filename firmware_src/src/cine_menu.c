@@ -125,14 +125,9 @@ static void cine_menu_activate_item(struct cine_app *app, int tab, int item) {
             cine_dbl_open(app);
             return;
         } else if (item == 1) {
-            /* Quick toggle Auto 2-Shot right from PHOTO tab */
-            if (app->dbl_auto_stage > 0) {
-                app->dbl_auto_stage = 0;
-                cine_dbl_bmp_set_visible(app, 0);
-            } else {
-                cine_dbl_open(app);
-                return;
-            }
+            /* Quick toggle Auto 2-Shot right from PHOTO tab (starts immediately to Live View!) */
+            cine_dbl_toggle_auto(app);
+            return;
         } else if (item == 2) {
             cine_dbl_open_preview(app);
             return;
@@ -332,7 +327,7 @@ static void get_item_label_val(const struct cine_app *app, int tab, int item,
             (void)cine_str_append(val_buf, 0, val_cap, "24MP >");
         } else if (item == 1) {
             *out_name = "Auto 2-Shot";
-            (void)cine_str_append(val_buf, 0, val_cap, app->dbl_auto_stage ? "ON (STOP)" : "OPEN >");
+            (void)cine_str_append(val_buf, 0, val_cap, app->dbl_auto_stage ? "ON (STOP)" : "START");
         } else if (item == 2) {
             *out_name = "Preview Double";
             (void)cine_str_append(val_buf, 0, val_cap, "VIEW >");

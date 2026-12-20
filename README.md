@@ -1,11 +1,11 @@
-# ABayCine v4.1 (Beta) — Sony α7C Cinema & Photo Suite (FW 2.03)
+# ABayCine v4.2 (Beta) — Sony α7C Cinema & Photo Suite (FW 2.03)
 
 **[English](#english) | [Tiếng Việt](#tiếng-việt)**
 
 > [!WARNING]
-> **BETA SOFTWARE / PHIÊN BẢN BETA:** This is an early experimental personal open-source project provided **"as-is"** (so far only tested on short clips; long-duration recording stability & thermals have **not** been thoroughly tested yet). Expect occasional bugs — use at your own risk (Pure RAM mode writes 0 bytes to Flash; pull battery 5s to return to stock). Note: `cine_venc.ko` (Bitrate & 1080p 4:2:2) is currently **Pure-RAM only** (not yet loaded in Auto-Boot); select your recording mode before turning `4:2:2 → ON` — switching modes while `4:2:2` is active **can freeze the camera** (pull battery 5s to recover).
+> **BETA SOFTWARE / PHIÊN BẢN BETA:** This is an early experimental personal open-source project provided **"as-is"** (so far only tested on short clips; long-duration recording stability & thermals have **not** been thoroughly tested yet). Expect occasional bugs — use at your own risk (Pure RAM mode writes 0 bytes to Flash; pull battery 5s to return to stock).
 >
-> *Đây là dự án cá nhân đang ở giai đoạn **Beta** chia sẻ phi lợi nhuận ("as-is"), hiện mới chỉ test thử trên các clip ngắn (chưa kiểm chứng quay dài/nhiệt độ thực chiến). Khuyên dùng chế độ **Pure RAM** (tháo pin 5 giây về zin 100%). Lưu ý: `cine_venc.ko` (Bitrate & 1080p 4:2:2) hiện mới chạy ở **Pure RAM** (chưa nạp ở Auto-Boot); hãy chọn sẵn chế độ quay trước khi bật `4:2:2 → ON` — nếu xoay chuyển chế độ lúc đang bật `4:2:2` **có thể gây treo máy** (tháo pin 5 giây để khởi động lại).*
+> *Đây là dự án cá nhân đang ở giai đoạn **Beta** chia sẻ phi lợi nhuận ("as-is"), hiện mới chỉ test thử trên các clip ngắn (chưa kiểm chứng quay dài/nhiệt độ thực chiến). Khuyên dùng chế độ **Pure RAM** (tháo pin 5 giây về zin 100%).*
 
 > **Pure-RAM Cinema Mod, Custom LUT Studio (`.CUBE → .BIN`), and Standalone Windows App exclusively for Sony α7C (`ILCE-7C`) Firmware `2.03` (`39119_08.2026013101`).**
 
@@ -39,10 +39,10 @@ Adjustable live inside **`3 CINE → Bitrate`** on the camera:
 > *Testing status: **4K 150M / 200M** and **1080p 60p 4:2:2 @ STOCK (50M)** have been verified on short test clips. **1080p 50p/60p (100M/120M)**, **1080p 100p/120p (150M/180M)**, and combining **4:2:2 + 100M/120M** are implemented in code but **not yet hardware-verified** (1080p 24p/25p/30p currently stay at stock bitrate).*
 
 #### 2. 1080p 4:2:2 Recording (`High 4:2:2` Profile 122)
-- Toggle inside **`3 CINE → 1080p 10b 4:2:2`** (supports **1080p 24p / 25p / 30p / 50p / 60p**; intentionally excluded from 100p/120p for 100% stability).
-- **Important Usage Notes (`Bitrate` & `4:2:2`):**
-  - **Pure RAM only:** Currently, `cine_venc.ko` (upgraded Bitrates & 1080p 4:2:2) is **only loaded in Pure RAM mode** (`Auto-Boot` does not load `cine_venc.ko` yet, so Auto-Boot stays at stock 8-bit 4:2:0).
-  - **Do not switch modes while 4:2:2 is ON:** Select your target mode (e.g. `1080p 60p 50M`) in Sony's menu **first**, then set `1080p 10b 4:2:2 → ON` and record. Switching frame rates/bitrates or turning the mode dial while `4:2:2` is already ON can freeze recording/card access.
+- Toggle inside **`3 CINE → 1080p 10b 4:2:2`** — applies to Sony's **1080p `50M` presets** (`24p / 25p / 30p / 50p / 60p 50M`; intentionally excluded from `25M` and `100p/120p` for stability).
+- **Fixed in `v4.2`:**
+  - **Works in both Pure RAM & Auto-Boot:** `a7c_bootd.elf` now loads `cine_venc.ko` automatically on boot.
+  - **Mode-switch freeze fixed:** Switching between `25M ↔ 50M` or turning the mode dial while `4:2:2` is ON no longer freezes the camera (`kTableAFhd50` is kept stock).
 - **100% Honest Technical Details:**
   - **Chroma Subsampling:** **True 4:2:2** (doubles vertical chroma resolution vs stock 4:2:0 — cleaner edges, text, skin transitions, and chroma keying).
   - **Encoder Bitstream:** `High 4:2:2` Profile (122), `yuv422p10le` (10-bit H.264 encoder pipeline helps reduce compression rounding/banding; combining with `100M/120M` bitrate is experimental/untested).
@@ -136,10 +136,10 @@ Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
 > *Trạng thái kiểm thử: Đã xác nhận quay thực tế (clip ngắn) ở **4K 150M / 200M** và **1080p 60p 4:2:2 ở mức STOCK (50M)**. Các mức **1080p 50p/60p (100M/120M)**, **1080p 100p/120p (150M/180M)** và **kết hợp 4:2:2 + 100M/120M** hiện mới có trong code, **chưa test thực tế trên máy** (1080p 24p/25p/30p hiện giữ nguyên bitrate gốc).*
 
 #### 2. Quay 1080p 4:2:2 (`High 4:2:2` Profile 122)
-- Bật trong **`3 CINE → 1080p 10b 4:2:2`** (hỗ trợ **1080p 24p / 25p / 30p / 50p / 60p**, không áp dụng cho 100p/120p để đảm bảo ổn định 100%).
-- **Lưu ý quan trọng (`Bitrate` & `4:2:2`):**
-  - **Hiện chỉ chạy ở chế độ Pure RAM:** Driver `cine_venc.ko` (nâng Bitrate & 1080p 4:2:2) hiện **chỉ được nạp khi cài Pure RAM** (chế độ `Auto-Boot` chưa tự nạp `cine_venc.ko`, nên sẽ quay ở 8-bit 4:2:0 gốc).
-  - **Không đổi chế độ khi đang bật 4:2:2:** Hãy chọn sẵn chế độ quay (ví dụ `1080p 60p 50M`) trong menu Sony **trước**, rồi mới bật `1080p 10b 4:2:2 → ON` để quay. Việc chuyển đổi qua lại giữa các mức FPS/bitrate hoặc xoay vòng chế độ lúc đang bật sẵn `4:2:2` có thể gây treo không bấm quay/đọc thẻ được.
+- Bật trong **`3 CINE → 1080p 10b 4:2:2`** — áp dụng cho các preset **1080p `50M`** (`24p / 25p / 30p / 50p / 60p 50M`; không áp dụng cho `25M` và `100p/120p` để đảm bảo chất lượng & ổn định).
+- **Đã khắc phục triệt để từ `v4.2`:**
+  - **Chạy được cả Pure RAM lẫn Auto-Boot:** `a7c_bootd.elf` đã tự động nạp `cine_venc.ko` lúc khởi động.
+  - **Hết hoàn toàn lỗi treo khi đổi chế độ:** Chuyển đổi qua lại `25M ↔ 50M` hoặc xoay vòng chế độ lúc đang bật `4:2:2 ON` không còn bị treo máy nữa.
 - **Thông số kỹ thuật minh bạch 100%:**
   - **4:2:2 thật:** Gấp đôi độ phân giải màu dọc so với 4:2:0 gốc — viền màu, chữ và chroma key sắc nét hơn hẳn.
   - **Encoder 10-bit H.264 (`yuv422p10le`):** Giảm sai số làm tròn/banding khi nén ở vùng chuyển sắc (việc kết hợp thêm `100M/120M` hiện chưa test thực tế).

@@ -249,6 +249,7 @@ void cine_lp_reset_active_adj(struct cine_app *app);
 void cine_dbl_init(struct cine_app *app);
 void cine_dbl_open(struct cine_app *app);
 void cine_dbl_open_preview(struct cine_app *app);
+void cine_dbl_toggle_auto(struct cine_app *app);
 void cine_dbl_teardown(struct cine_app *app);
 void cine_dbl_tick(struct cine_app *app);
 void cine_dbl_handle_key(struct cine_app *app, uint32_t key);

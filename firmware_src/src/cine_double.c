@@ -249,6 +249,17 @@ static int dbl_bmp_show_jpg(struct cine_app *app, const char *path, uint8_t alph
     return 0;
 }
 
+static void dbl_show_loading_banner(struct cine_app *app, const char *msg) {
+    struct ui_ctx *ui = &app->ui;
+    ui_begin_frame(ui);
+    ui_rounded_box(ui, 150, 198, 340, 84, CINE_COL_BG_GLASS, CINE_COL_AMBER);
+    ui_text(ui, 162, 210, 316, 30, msg, CINE_COL_AMBER, HALIGN_CENTER, 0.80f);
+    ui_text(ui, 162, 244, 316, 26, "Decoding 24MP JPEG (~5-10s)...",
+            CINE_COL_TEXT_DIM, HALIGN_CENTER, 0.66f);
+    ui_end_frame(ui);
+    ui_set_visible(ui, 1);
+}
+
 static void dbl_open_preview(struct cine_app *app, const char *path_opt) {
     char pbuf[64], nbuf[20];
     if (path_opt && path_opt[0]) {
@@ -258,17 +269,21 @@ static void dbl_open_preview(struct cine_app *app, const char *path_opt) {
         cine_memset(&fs, 0, sizeof(fs));
         if (dbl_find_latest_double(&fs, pbuf, nbuf) != 0) {
             dbl_set_status(app, "No saved /DOUBLE/ photo yet!");
+            app->active_view = CINE_VIEW_DOUBLE;
             app->dirty = 1u;
             return;
         }
         dbl_str_copy(app->dbl_out_name, sizeof(app->dbl_out_name), nbuf);
         dbl_str_copy(app->dbl_out_path, sizeof(app->dbl_out_path), pbuf);
     }
+    /* Show immediate feedback before the ~5-10s 24MP JPEG decode starts */
+    dbl_show_loading_banner(app, "LOADING PREVIEW...");
     int brc = dbl_bmp_show_jpg(app, pbuf, 255u, 0);
     if (brc != 0) {
         int p = cine_str_append(app->dbl_status, 0, sizeof(app->dbl_status), "Preview failed (rc=");
         p = cine_signed_append(app->dbl_status, p, sizeof(app->dbl_status), brc);
         (void)cine_str_append(app->dbl_status, p, sizeof(app->dbl_status), ")");
+        app->active_view = CINE_VIEW_DOUBLE;
         app->dirty = 1u;
         return;
     }
@@ -571,6 +586,10 @@ static void dbl_toggle_auto(struct cine_app *app) {
     app->active_view = CINE_VIEW_NONE; /* Exit immediately to Live View to shoot! */
     app->hud_suppressed = 0u;
     app->dirty = 1u;
+}
+
+void cine_dbl_toggle_auto(struct cine_app *app) {
+    dbl_toggle_auto(app);
 }
 
 static void dbl_activate_row(struct cine_app *app, int row, int dir) {
