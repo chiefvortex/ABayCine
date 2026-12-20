@@ -190,6 +190,9 @@ struct cine_app {
     int32_t   tel_audio_r;     /* CH2 audio level (0..15 segments, PPM smoothed) */
     int32_t   tel_audio_pk_l;  /* CH1 Sony hardware peak hold (0..15) */
     int32_t   tel_audio_pk_r;  /* CH2 Sony hardware peak hold (0..15) */
+    int32_t   tel_mov_fmt;     /* 11=XAVC S 4K, 10=XAVC S HD, 3=AVCHD, 4=MP4 */
+    int32_t   tel_mov_fps;     /* 10=30p, 11=24p, 12=60p, 13=120p, 14=25p, 15=50p, 16=100p */
+    int32_t   tel_mov_br;      /* 9=100M, 7=60M, 4=50M, 3=25M, 2=16M */
     int32_t   tel_ael_active;  /* 1 if AE locked */
     int32_t   tel_awbl_active; /* 1 if AWB locked */
     int32_t   rec_ae_locked;   /* 1 if WE locked AE on REC start */

@@ -705,13 +705,35 @@ void cine_big6_render(struct cine_app *app) {
         ? CINE_COL_RED : CINE_COL_TEXT_WHITE;
     ui_text(ui, 440, 158, 180, 34, bat_buf, bat_col, HALIGN_RIGHT, 0.88f);
 
-    /* Middle Rows: Stby (neon green) / REC (red) + FF ILCE-7C + XAVC S */
+    /* Middle Rows: Stby (neon green) / REC (red) + Live XAVC S 4K/HD + Active Bitrate + 4:2:2 */
     ui_text(ui, 32, 212, 110, 38, app->tel_is_rec ? "REC" : "Stby",
             app->tel_is_rec ? CINE_COL_RED : COL_NEON_GRN, HALIGN_LEFT, 0.96f);
-    ui_text(ui, 174, 210, 240, 28, "FF  ILCE-7C", CINE_COL_TEXT_WHITE, HALIGN_LEFT, 0.78f);
-    ui_text(ui, 174, 248, 280, 28,
-            app->venc_422 ? "XAVC S  10-bit 4:2:2" : "XAVC S  8-bit 4:2:0",
-            app->venc_422 ? CINE_COL_AMBER : CINE_COL_TEXT_WHITE, HALIGN_LEFT, 0.78f);
+
+    const char *row1 = "FF  XAVC S";
+    int br_mbps = 0;
+    if (app->tel_mov_fmt == 11) {
+        row1 = "FF  XAVC S 4K";
+        br_mbps = (app->venc_bitrate == 2) ? 200 : ((app->venc_bitrate == 1) ? 150 : 100);
+    } else if (app->tel_mov_fmt == 10) {
+        row1 = "FF  XAVC S HD";
+        br_mbps = (app->venc_bitrate == 2) ? 120 : ((app->venc_bitrate == 1) ? 100 : 50);
+    } else if (app->tel_mov_fmt == 3) {
+        row1 = "FF  AVCHD";
+    }
+
+    char row2[36];
+    int r2 = 0;
+    if (br_mbps > 0) {
+        r2 = cine_uint_append(row2, r2, sizeof(row2), (uint32_t)br_mbps);
+        r2 = cine_str_append(row2, r2, sizeof(row2), "M  ");
+    }
+    int is_422_active = (app->venc_422 && app->tel_mov_fmt == 10);
+    (void)cine_str_append(row2, r2, sizeof(row2),
+                          is_422_active ? "4:2:2 10bit" : "4:2:0 8bit");
+
+    ui_text(ui, 170, 208, 370, 28, row1, CINE_COL_TEXT_WHITE, HALIGN_LEFT, 0.78f);
+    ui_text(ui, 170, 246, 370, 28, row2,
+            is_422_active ? CINE_COL_AMBER : CINE_COL_TEXT_WHITE, HALIGN_LEFT, 0.78f);
 
     /* Vertical 2-Channel VENICE / FX6 Audio VU Meter (15 native Sony dB segments + Peak Hold) */
     static const unsigned char COL_VU_OFF[4]  = {  24,  24,  26, 255 };

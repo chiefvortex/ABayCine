@@ -40,6 +40,7 @@ typedef void *(*fn_plist_get_t)(const void *self, uint32_t key, uint32_t type);
 typedef int   (*fn_vm_get_info_t)(int model_id, int info_id, void *out_list, const void *in_list);
 typedef int   (*fn_vm_get_info_str_t)(const char *model_name, int info_id, void *out_list, const void *in_list);
 typedef void *(*fn_param_clone_t)(const void *self);
+typedef int   (*fn_bkup_read_t)(int id, void *out);
 
 static int tel_hex_val(char c) {
     if (c >= '0' && c <= '9') return c - '0';
@@ -405,6 +406,17 @@ void cine_tel_tick(struct cine_app *app) {
         if (batt >= 0 && batt <= 100 && batt != app->tel_batt) {
             app->tel_batt = batt;
             changed = 1;
+        }
+
+        /* Live Movie File Format (11=XAVC S 4K, 10=XAVC S HD, 3=AVCHD) via BackupManager::Bkup_Read
+         * Hardware-verified on Sony ILCE-7C FW 2.03 (0x01071452) */
+        uint32_t mfmt = 0u;
+        if (((fn_bkup_read_t)FN_BKUP_READ)(0x01071452, &mfmt) == 0) {
+            int fmt = (int)(mfmt & 0xFFu);
+            if (fmt != app->tel_mov_fmt) {
+                app->tel_mov_fmt = fmt;
+                changed = 1;
+            }
         }
 
         /* Live AEL / AWBL active badges */

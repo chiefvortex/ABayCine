@@ -80,6 +80,7 @@
 #define FN_CIMG_BLIT        (LIBOBJ_REF_BASE + 0x001527d1u) /* GEN_CacheInsImg::blit(wgt,src_bmp,dst_bmp,async) */
 #define FN_SPRITE_SET_RES   (LIBOBJ_REF_BASE + 0x00624e15u) /* Sprite::setResID(sprite,res,0x80) */
 #define FN_SPRITE_REFRESH   (LIBOBJ_REF_BASE + 0x00624ef5u) /* Sprite::refresh(sprite) */
+#define FN_BKUP_READ        (LIBOBJ_REF_BASE + 0x00168141u) /* BackupManager::Bkup_Read(int, void*) */
 
 /* Label Alignment & Font IDs */
 #define HALIGN_LEFT         0x02066025u
