@@ -421,11 +421,14 @@ void cine_tel_tick(struct cine_app *app) {
             int fmt = (int)(mfmt & 0xFFu);
             (void)bkup_fn(0x010704fd, &mpal);
             if (fmt == 11) {
-                (void)bkup_fn(0x01071459, &mfps);
-                (void)bkup_fn(0x01070cd9, &mbr);
+                /* Verified FW 2.03: 0x01071459 = Bitrate (14=100M, 11=60M), 0x01070cd9 = FPS (2=30p/25p, 3=24p) */
+                (void)bkup_fn(0x01071459, &mbr);
+                (void)bkup_fn(0x01070cd9, &mfps);
             } else if (fmt == 10) {
-                (void)bkup_fn(0x01071469, &mfps);
-                (void)bkup_fn(0x01071468, &mbr);
+                /* Verified FW 2.03: 0x01071469 = Bitrate (14=100M, 11=60M, 10=50M, 6=25M, 4=16M),
+                 *                   0x01071468 = FPS (1=60p/50p, 2=30p/25p, 3=24p, 4=120p/100p) */
+                (void)bkup_fn(0x01071469, &mbr);
+                (void)bkup_fn(0x01071468, &mfps);
             }
             if (fmt != app->tel_mov_fmt || (int)mfps != app->tel_mov_fps ||
                 (int)mbr != app->tel_mov_br || (int)(mpal != 0u) != app->tel_mov_pal) {

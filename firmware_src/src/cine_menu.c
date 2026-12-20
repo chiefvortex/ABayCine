@@ -710,37 +710,34 @@ void cine_big6_render(struct cine_app *app) {
             app->tel_is_rec ? CINE_COL_RED : COL_NEON_GRN, HALIGN_LEFT, 0.96f);
 
     const char *fps_s = "";
-    /* Hardware-verified FW 2.03: 0x010704fd == 1 is NTSC, 0 is PAL;
-     * 10 = 60p/50p, 11 = 30p/25p, 14 = 24p, 4/6 = 120p/100p */
+    /* 100% Hardware-verified FW 2.03:
+     *   0x010704fd == 1 is NTSC, 0 is PAL
+     *   FPS (0x01070cd9 / 0x01071468): 1=60p/50p, 2=30p/25p, 3=24p, 4=120p/100p
+     *   BR  (0x01071459 / 0x01071469): 14=100M, 11=60M, 10=50M, 6=25M, 4=16M */
     int is_ntsc = (app->tel_mov_pal != 0);
-    if (app->tel_mov_fps == 10)      fps_s = is_ntsc ? "60p"  : "50p";
-    else if (app->tel_mov_fps == 11) fps_s = is_ntsc ? "30p"  : "25p";
-    else if (app->tel_mov_fps == 14) fps_s = "24p";
-    else if (app->tel_mov_fps == 4 || app->tel_mov_fps == 6) fps_s = is_ntsc ? "120p" : "100p";
+    if (app->tel_mov_fps == 1)      fps_s = is_ntsc ? "60p"  : "50p";
+    else if (app->tel_mov_fps == 2) fps_s = is_ntsc ? "30p"  : "25p";
+    else if (app->tel_mov_fps == 3) fps_s = "24p";
+    else if (app->tel_mov_fps == 4) fps_s = is_ntsc ? "120p" : "100p";
 
     int br_mbps = 0;
-    if (app->tel_mov_fmt == 11) { /* XAVC S 4K */
-        if (app->tel_mov_br == 2)      br_mbps = 100;
-        else if (app->tel_mov_br == 3 || app->tel_mov_br == 1) br_mbps = 60;
-        else                           br_mbps = 100;
-        if (br_mbps == 100) {
-            if (app->venc_bitrate == 2)      br_mbps = 200;
-            else if (app->venc_bitrate == 1) br_mbps = 150;
-        }
-    } else if (app->tel_mov_fmt == 10) { /* XAVC S HD */
-        if (app->tel_mov_br == 1)      br_mbps = 50;
-        else if (app->tel_mov_br == 2) br_mbps = 100;
-        else if (app->tel_mov_br == 3) br_mbps = 60;
-        else if (app->tel_mov_br == 4) br_mbps = 25;
-        else if (app->tel_mov_br == 5 || app->tel_mov_br == 6) br_mbps = 16;
-        else                           br_mbps = 50;
-        if (br_mbps == 50 && app->tel_mov_fps == 10) {
-            if (app->venc_bitrate == 2)      br_mbps = 120;
-            else if (app->venc_bitrate == 1) br_mbps = 100;
-        } else if (br_mbps == 100 && (app->tel_mov_fps == 4 || app->tel_mov_fps == 6)) {
-            if (app->venc_bitrate == 2)      br_mbps = 180;
-            else if (app->venc_bitrate == 1) br_mbps = 150;
-        }
+    if (app->tel_mov_br == 14)      br_mbps = 100;
+    else if (app->tel_mov_br == 11) br_mbps = 60;
+    else if (app->tel_mov_br == 10) br_mbps = 50;
+    else if (app->tel_mov_br == 6)  br_mbps = 25;
+    else if (app->tel_mov_br == 4)  br_mbps = 16;
+
+    int is_stock_50m = (br_mbps == 50);
+    /* Reflect active ABayCine upgraded VENC bitrate */
+    if (app->tel_mov_fmt == 11 && br_mbps == 100) {
+        if (app->venc_bitrate == 2)      br_mbps = 200;
+        else if (app->venc_bitrate == 1) br_mbps = 150;
+    } else if (app->tel_mov_fmt == 10 && br_mbps == 50 && app->tel_mov_fps == 1) {
+        if (app->venc_bitrate == 2)      br_mbps = 120;
+        else if (app->venc_bitrate == 1) br_mbps = 100;
+    } else if (app->tel_mov_fmt == 10 && br_mbps == 100 && app->tel_mov_fps == 4) {
+        if (app->venc_bitrate == 2)      br_mbps = 180;
+        else if (app->venc_bitrate == 1) br_mbps = 150;
     }
 
     char row1[32], row2[36];
@@ -759,7 +756,7 @@ void cine_big6_render(struct cine_app *app) {
         r2 = cine_uint_append(row2, r2, sizeof(row2), (uint32_t)br_mbps);
         r2 = cine_str_append(row2, r2, sizeof(row2), "M  ");
     }
-    int is_422_active = (app->venc_422 && app->tel_mov_fmt == 10 && (app->tel_mov_br == 1 || app->tel_mov_br == 0));
+    int is_422_active = (app->venc_422 && app->tel_mov_fmt == 10 && is_stock_50m);
     (void)cine_str_append(row2, r2, sizeof(row2),
                           is_422_active ? "4:2:2 10bit" : "4:2:0 8bit");
 
