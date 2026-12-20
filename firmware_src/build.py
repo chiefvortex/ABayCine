@@ -87,7 +87,7 @@ def main() -> None:
         f"-I{MLV2_DIR}",
     ]
 
-    c_files = ["ui_cine.c", "cine_menu.c", "cine_lookpicker.c", "cine_double.c", "main.c"]
+    c_files = ["ui_cine.c", "cine_telemetry.c", "cine_menu.c", "cine_lookpicker.c", "cine_double.c", "main.c"]
     objs: list[str] = []
     for cf in c_files:
         obj_rel = f"build/_work/{Path(cf).stem}.o"

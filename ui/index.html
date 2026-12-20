@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ABayCine v4.2 — Sony α7C Cinema Suite</title>
+  <title>ABayCine v4.3 — Sony α7C Cinema Suite</title>
   <style>
     :root {
       --bg: #0c0f15;
@@ -617,7 +617,7 @@
           <div class="logo">α7C</div>
           <div>
             <h1>ABayCine</h1>
-            <span>v4.2 · Cinema Suite</span>
+            <span>v4.3 · Cinema Suite</span>
           </div>
         </div>
         <nav class="nav">
@@ -657,14 +657,12 @@
           </div>
 
           <div class="card">
-            <div class="card-title">Included Modules (v4.2)</div>
+            <div class="card-title">Quick Camera Controls</div>
             <ul class="feat-list">
-              <li><span class="feat-ico">4K</span><span><b>Bitrate &amp; 4:2:2:</b> 4K 150M/200M · 1080p60 4:2:2</span></li>
-              <li><span class="feat-ico">🎨</span><span><b>18 Film LUTs</b> + 16 Aspect Guides + SD <code>/ZVC/*.BIN</code></span></li>
-              <li><span class="feat-ico">🖥</span><span><b>Screen Cal:</b> 8-axis hardware LCD calibration (English UI)</span></li>
-              <li><span class="feat-ico">✨</span><span><b>Soft Skin &amp; Aspect Crop:</b> Native Soft Skin + JPEG Crop</span></li>
-              <li><span class="feat-ico">🔊</span><span><b>Shutter Sound:</b> Custom electronic shutter <code>/SOUNDS/*.bin</code></span></li>
-              <li><span class="feat-ico">👆</span><span><b>Full Touch &amp; Playback Fix:</b> MenuTouchFull + Native Delete</span></li>
+              <li><span class="feat-ico">⚙</span><span><b>Press Trash / C Button:</b> Open ABayCine 5-Tab Menu</span></li>
+              <li><span class="feat-ico">👉</span><span><b>Swipe Left Edge → Right:</b> Open Live LookPicker (18 LUTs)</span></li>
+              <li><span class="feat-ico">👇</span><span><b>Swipe Top Edge → Down:</b> Open ABayCine Menu anywhere</span></li>
+              <li><span class="feat-ico">🔋</span><span><b>Pull Battery 5s:</b> Instant 100% Stock (Pure-RAM mode)</span></li>
             </ul>
           </div>
         </div>
@@ -680,7 +678,7 @@
         <div class="console-card">
           <div class="console-hdr">ACTIVITY CONSOLE LOG</div>
           <div id="logBox" class="log-box">
-            <div id="logReadyLine">[READY] ABayCine v4.2 ready. Power on to Live View, then connect USB (Mass Storage).</div>
+            <div id="logReadyLine">[READY] ABayCine v4.3 ready. Power on to Live View, then connect USB (Mass Storage).</div>
           </div>
         </div>
       </section>
@@ -746,7 +744,7 @@
 
         <div class="statusbar">
           <span id="sndStatus">Import a shutter audio clip, preview how it sounds on α7C, then push directly to SD:/SOUNDS/.</span>
-          <span>ABayCine v4.2 · <b>READY</b></span>
+          <span>ABayCine v4.3 · <b>READY</b></span>
         </div>
       </section>
 
@@ -815,7 +813,7 @@
 
         <div class="statusbar">
           <span id="lutStatus">Chọn file .CUBE / .BIN rồi bấm Push to /ZVC/ để chép thẳng vào thẻ nhớ SD.</span>
-          <span>ABayCine v4.2 · <b>READY</b></span>
+          <span>ABayCine v4.3 · <b>READY</b></span>
         </div>
       </section>
     </main>
@@ -846,19 +844,17 @@
         hintAuto: 'Auto-loads on every boot · Fully removable via Restore Stock',
         btnInstall: '⬇ Install to Camera',
         readyNote: '✓ FW 2.03 verified · Completely reversible',
-        featTitle: 'Included Modules (v4.2)',
+        featTitle: 'Quick Camera Controls',
         feats: [
-          '<b>Bitrate &amp; 4:2:2:</b> 4K 150M/200M · 1080p60 4:2:2',
-          '<b>18 Film LUTs</b> + 16 Aspect Guides + SD <code>/ZVC/*.BIN</code>',
-          '<b>Screen Cal:</b> 8-axis hardware LCD calibration (English UI)',
-          '<b>Soft Skin &amp; Aspect Crop:</b> Native Soft Skin + JPEG Crop',
-          '<b>Shutter Sound:</b> Custom electronic shutter <code>/SOUNDS/*.bin</code>',
-          '<b>Full Touch &amp; Playback Fix:</b> MenuTouchFull + Native Delete',
+          '<b>Press Trash / C Button:</b> Open ABayCine 5-Tab Menu',
+          '<b>Swipe Left Edge → Right:</b> Open Live LookPicker (18 LUTs)',
+          '<b>Swipe Top Edge → Down:</b> Open ABayCine Menu anywhere',
+          '<b>Pull Battery 5s:</b> Instant 100% Stock (Pure-RAM mode)',
         ],
         restTitle: 'Restore 100% Stock',
         restSub: 'Removes <code>/etc/ld.so.preload</code> &amp; <code>/setting/a7c_boot</code>. Set <b>Soft Skin Effect → Off</b> on camera before restoring.',
         btnRestore: 'Restore Stock',
-        logReady: '[READY] ABayCine v4.2 ready. Power on to Live View, then connect USB (Mass Storage).',
+        logReady: '[READY] ABayCine v4.3 ready. Power on to Live View, then connect USB (Mass Storage).',
         lutTitle: 'LUT Library (ZVC LOOKS)',
         dropStrong: '⬆ Import .CUBE / .BIN',
         dropSpan: 'Supports 1D/3D .CUBE (17/33/65) &amp; .BIN packs',
@@ -907,19 +903,17 @@
         hintAuto: 'Tự khởi chạy mỗi khi bật máy · Gỡ sạch bằng Restore Stock',
         btnInstall: '⬇ Nạp vào Máy ảnh',
         readyNote: '✓ Đã xác thực FW 2.03 · Khôi phục zin 100%',
-        featTitle: 'Các module tích hợp (v4.2)',
+        featTitle: 'Phím tắt nhanh trên máy ảnh',
         feats: [
-          '<b>Bitrate &amp; 4:2:2:</b> 4K 150M/200M · 1080p60 4:2:2',
-          '<b>18 Film LUTs</b> + 16 khung Aspect Guides + SD <code>/ZVC/*.BIN</code>',
-          '<b>Screen Cal:</b> Cân màu màn hình LCD 8 trục (giao diện EN)',
-          '<b>Soft Skin &amp; Aspect Crop:</b> Làm mịn da zin + Crop JPEG',
-          '<b>Shutter Sound:</b> Tiếng màn trập điện tử <code>/SOUNDS/*.bin</code>',
-          '<b>Cảm ứng &amp; Fix Playback:</b> MenuTouchFull + Xóa ảnh zin',
+          '<b>Bấm nút Trash / C:</b> Mở nhanh Menu 5-Tab ABayCine',
+          '<b>Vuốt mép trái → phải:</b> Mở bảng chọn 18 LUTs trực tiếp',
+          '<b>Vuốt mép trên → xuống:</b> Mở Menu ABayCine ở Live View',
+          '<b>Tháo pin 5 giây:</b> Về zin 100% tức thì (chế độ Pure-RAM)',
         ],
         restTitle: 'Khôi phục về zin 100%',
         restSub: 'Xóa sạch <code>/etc/ld.so.preload</code> &amp; <code>/setting/a7c_boot</code>. Nhớ tắt <b>Soft Skin Effect → Off</b> trên máy trước khi về zin.',
         btnRestore: 'Về zin 100%',
-        logReady: '[SẴN SÀNG] ABayCine v4.2 sẵn sàng. Bật máy lên Live View rồi cắm cáp USB (Mass Storage).',
+        logReady: '[SẴN SÀNG] ABayCine v4.3 sẵn sàng. Bật máy lên Live View rồi cắm cáp USB (Mass Storage).',
         lutTitle: 'Thư viện LUT (ZVC LOOKS)',
         dropStrong: '⬆ Nạp file .CUBE / .BIN',
         dropSpan: 'Hỗ trợ 1D/3D .CUBE (17/33/65) &amp; gói .BIN',

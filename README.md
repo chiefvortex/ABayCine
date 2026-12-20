@@ -1,4 +1,4 @@
-# ABayCine v4.2 (Beta) — Sony α7C Cinema & Photo Suite (FW 2.03)
+# ABayCine v4.3 (Beta) — Sony α7C Cinema & Photo Suite (FW 2.03)
 
 **[English](#english) | [Tiếng Việt](#tiếng-việt)**
 
@@ -64,11 +64,19 @@ Adjustable live inside **`3 CINE → Bitrate`** on the camera:
 - **Standalone 5-Tab Menu:** `1 HUD · 2 LOOK · 3 CINE · 4 PHOTO · 5 SYS`.
 - **Real-World Speed & Testing Note (tested in Pure-RAM mode on a UHS-II V60 SD card; Auto-Boot not yet tested on v4.1):** Processing is ~5–27s depending on mode & card speed — Ghost Overlay after Shot 1 takes **~5–10s** to appear, full 24MP blend + save + auto-preview after Shot 2 takes **~15–25s**, and opening **Preview Double** from the menu takes **~5–10s** to load.
 
-#### 5. ABayCine 5-Tab On-Camera Menu & LookPicker (18 LUTs + 6-Axis ISP Tune)
+#### 5. Sony VENICE / FX6 `BIG 6 (Home)` Screen & `REC Auto AWB/AE Lock` (NEW in v4.3!)
+- **Authentic Sony VENICE / FX6 `BIG 6 (Home)` Full-Screen UI (`1 HUD → Cinema HUD → BIG 6 HOME`):**
+  - Displays live **Bitrate**, **ISO** (incl. `AUTO`), **Shutter Speed**, **Iris (F-stop)**, **Active Look/LUT**, **White Balance (Preset / Kelvin)**, **Timecode (`TCG`)**, **Live `Stby` / `REC`**, **Exact Battery `%`**, and **30fps 2-Channel Audio VU Meter (15 dB segments + Sony hardware Peak Hold)**.
+  - **One-Tap Native Menu Jump + Auto-Return:** Tap **ISO**, **Shutter**, or **WB** to jump straight into Sony's native adjustment screen — press **OK** or **MENU** to automatically return to **BIG 6** with updated values!
+  - **Direct Controls:** Tap **Bitrate** to cycle `STOCK / 150M / 200M`, tap **Look** to open **LookPicker**, select **Iris** and turn the **Control Wheel** to adjust F-stop live right on Big 6, or tap **Lock** to cycle `OFF / AWB / AE / BOTH`.
+- **Live View `MINI HUD` + Real `REC Tally` (`1 HUD → Cinema HUD → MINI HUD / REC TALLY`):** Clean cinema status bar on Live View + bright red border tally while recording.
+- **REC Auto AWB/AE Lock (`3 CINE → REC Auto Lock`):** Automatically locks White Balance (`AWB`), Exposure (`AE`), or both (`AWB+AE`) the instant recording starts, and automatically unlocks when recording stops!
+
+#### 6. ABayCine 5-Tab On-Camera Menu & LookPicker (18 LUTs + 6-Axis ISP Tune)
 - **5-Tab Floating Menu** (Open via **Trash/C** in Live View or **Swipe Down** from top edge; never replaces Sony's stock menu):
-  - **`1 HUD`:** 16 transparent **Aspect Guides** (`2.76:1`, `2.39:1`, `16:9`, `4:5`, `9:16`, etc.), **Guide Matte** (`LINE` / `DIM 50%`), **Markers** (`CROSS`, `CORNERS`, `BOTH`), and **REC Tally Frame**.
+  - **`1 HUD`:** 16 transparent **Aspect Guides** (`2.76:1`, `2.39:1`, `16:9`, `4:5`, `9:16`, etc.), **Guide Matte** (`LINE` / `DIM 50%`), **Markers** (`CROSS`, `CORNERS`, `BOTH`), and **Cinema HUD** (`OFF`, `BIG 6 HOME`, `MINI HUD`, `REC TALLY`).
   - **`2 LOOK`:** Open **LookPicker (18 Film LUTs)**, quick **LUT Strength** (`10%–100%`), **A/B Bypass LUT** (`ORIG` vs `LUT ON`), and **Disable LUT**.
-  - **`3 CINE`:** **Bitrate** (`STOCK`, `150/100/150`, `200/120/180`), **1080p 10b 4:2:2** toggle, **Open Gate 3:2** (`R&D` placeholder), and **Reset All Mods**.
+  - **`3 CINE`:** **Bitrate** (`STOCK`, `150/100/150`, `200/120/180`), **1080p 10b 4:2:2** toggle, **REC Auto Lock** (`OFF / AWB / AE / AWB+AE`), and **Reset All Mods**.
   - **`4 PHOTO`:** **Double Exposure (24MP)**, **Auto 2-Shot**, **Preview Double**, and **Focus Bracketing** (`SOON`).
   - **`5 SYS`:** Toggle **Trash/C → Menu**, **Swipe Left → Look**, **Swipe Top → Menu**, and **Close**.
 - **LookPicker (`2 LOOK` or Swipe Right from left edge):** Switch between **18 built-in Film LUTs**, fine-tune **6 hardware ISP axes** (`Contrast`, `Saturation`, `Highlight`, `Shadow`, `Fade`, `Strength`), or **Import** custom `.BIN` packs from `SD:/ZVC/`. *(LUTs are baked directly into the hardware BIONZ X ISP pipeline — they are saved straight into **out-of-camera JPEGs** and MP4 video on your SD card, while RAW `.ARW` remains 100% untouched.)*
@@ -85,7 +93,7 @@ Adjustable live inside **`3 CINE → Bitrate`** on the camera:
 | :---: | :---: | :---: | :---: |
 | ![Look Tune](docs/images/cam_look_tune.jpg) | ![Look Import](docs/images/cam_look_import.jpg) | ![Double Studio](docs/images/cam_double_studio.jpg) | ![Sys Menu](docs/images/cam_menu_sys.jpg) |
 
-#### 6. Bundled Community FW 2.03 Suite (`Tab 7 Mods` — 100% English UI) & Shutter Sound Studio
+#### 7. Bundled Community FW 2.03 Suite (`Tab 7 Mods` — 100% English UI) & Shutter Sound Studio
 > *Attribution & Testing Note: The modules below (`ScreenCal`, `SoftSkinMenu`, `ShutterSound`, `AspectCrop`, `MenuTouchFull`, `MenuA7C2`) are **ported/bundled and translated to English from community open-source projects** (see Credits below) — not written from scratch by ABayCine. Testing status: **`SoftSkinMenu`** verified working; **`ScreenCal`** opens cleanly (not thoroughly tested yet); **`ShutterSound`** and **`AspectCrop`** are **not yet hardware-tested**.*
 - **How to Access:** Press **MENU → Tab 7 (`Mods` ★)** on the camera.
 - **Screen Cal (`ScreenCal.mod`):** 8-axis hardware LCD color calibration (`R/G/B` gain, `Temp`, `Gamma`, `Sat`, `Hue`, `Bright`) + sRGB D65 presets to fix the α7C's green/yellow LCD tint (monitor-only, 0 effect on JPEG/RAW/Video) — *menu opens, not thoroughly tested yet*.
@@ -108,7 +116,7 @@ Adjustable live inside **`3 CINE → Bitrate`** on the camera:
 2. **CRITICAL USB Boot Order:**
    - **Unplug USB first**, power on the camera, and **wait until Live View appears (2–3 seconds)**.
    - **Then plug in the USB cable.** *(Booting with USB already plugged in prevents Sony from clocking the ISP, causing `zvc_fl4.ko` to reboot the camera during loading).*
-3. Run **`ABayCine_v41.exe`** → choose **`Pure RAM (Recommended)`** or **`Auto-Boot`** → click **`Install to Camera`** → unplug USB when complete.
+3. Run **`ABayCine_v43.exe`** → choose **`Pure RAM (Recommended)`** or **`Auto-Boot`** → click **`Install to Camera`** → unplug USB when complete.
    - **Auto-Boot Note:** After installing **Auto-Boot**, mods do **not** activate immediately and a normal power switch OFF/ON is not enough — you must **pull the battery out for ~5s, reinsert it, power ON, and wait ~5–10 seconds** for `Tab 7 (Mods)` and the mods to load.
 4. **Controls on Camera:**
    - **Trash/C button** (in Live View) or **Swipe down from top edge** = Open/close **ABayCine Menu** (`1 HUD · 2 LOOK · 3 CINE · 4 PHOTO · 5 SYS`). In **Playback**, Trash works 100% natively as **Delete**!
@@ -158,16 +166,24 @@ Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
 - **Menu 5 tab gọn gàng:** `1 HUD · 2 LOOK · 3 CINE · 4 PHOTO · 5 SYS`.
 - **Lưu ý tốc độ & kiểm thử (mới test ở chế độ Pure-RAM trên thẻ SD V60; chưa test chế độ Auto-Boot trên v4.1):** Tổng thời gian xử lý khoảng **5–27 giây** tùy chế độ & tốc độ thẻ — ảnh bóng mờ **Ghost Overlay** sau tấm 1 mất **~5–10 giây** để hiện lên Live View; sau tấm 2 mất **~15–25 giây** để ghép xong 24MP, lưu vào thẻ và tự hiện Preview; bấm nút **Preview** trong menu mất khoảng **5–10 giây** để tải ảnh lên.
 
-#### 5. Menu nổi 5 Tab trên máy & LookPicker (18 LUTs + Chỉnh ISP 6 trục)
+#### 5. Màn hình `BIG 6 (Home)` chuẩn Sony VENICE / FX6 & `REC Auto AWB/AE Lock` (MỚI ở v4.3!)
+- **Màn hình toàn phần `BIG 6 (Home)` phong cách Sony VENICE / FX6 (`1 HUD → Cinema HUD → BIG 6 HOME`):**
+  - Hiển thị trực tiếp **Bitrate**, **ISO** (kèm `AUTO`), **Tốc độ màn trập (Shutter)**, **Khẩu độ (Iris)**, **Màu LUT đang bật**, **Cân bằng trắng (WB / Kelvin)**, **Timecode (`TCG`)**, trạng thái **`Stby` / `REC`**, **% Pin chuẩn xác**, và **2 cột Audio VU 30fps (15 vạch dB + Peak Hold phần cứng Sony)**.
+  - **Chạm mở thẳng menu gốc Sony + Tự động quay lại BIG 6:** Chạm vào **ISO**, **Shutter** hoặc **WB** để mở đúng màn hình chỉnh gốc của Sony — bấm **OK** hoặc **MENU** sẽ tự quay lại **BIG 6** với thông số mới!
+  - **Thao tác nhanh:** Chạm **Bitrate** để đổi `STOCK / 150M / 200M`, chạm **Look** để mở **LookPicker**, chọn ô **Iris** rồi xoay **bánh xe Control Wheel** để đổi khẩu trực tiếp trên Big 6, hoặc chạm **Lock** để chọn `OFF / AWB / AE / BOTH`.
+- **`MINI HUD` Live View + `REC Tally` thật (`1 HUD → Cinema HUD → MINI HUD / REC TALLY`):** Thanh thông số nhỏ gọn ngoài Live View + viền đỏ báo quay thật.
+- **Khóa tự động AWB/AE khi bấm quay (`3 CINE → REC Auto Lock`):** Tự động khóa Cân bằng trắng (`AWB`), Phơi sáng (`AE`) hoặc cả hai (`AWB+AE`) ngay khi bấm REC và tự mở khóa khi dừng quay!
+
+#### 6. Menu nổi 5 Tab trên máy & LookPicker (18 LUTs + Chỉnh ISP 6 trục)
 - **Menu nổi 5 Tab** (Mở bằng nút **Thùng rác/C** ngoài Live View hoặc **Vuốt từ mép trên xuống**; không làm mất Menu zin của Sony):
-  - **`1 HUD`:** 16 khung **Aspect Guides** trong suốt (`2.76:1`, `2.39:1`, `16:9`, `4:5`, `9:16`...), **Guide Matte** (`LINE` / `DIM 50%`), **Markers** (`CROSS`, `CORNERS`, `BOTH`) và viền đỏ **REC Tally Frame**.
+  - **`1 HUD`:** 16 khung **Aspect Guides** trong suốt (`2.76:1`, `2.39:1`, `16:9`, `4:5`, `9:16`...), **Guide Matte** (`LINE` / `DIM 50%`), **Markers** (`CROSS`, `CORNERS`, `BOTH`) và **Cinema HUD** (`OFF`, `BIG 6 HOME`, `MINI HUD`, `REC TALLY`).
   - **`2 LOOK`:** Mở **LookPicker (18 Film LUTs)**, chỉnh nhanh **LUT Strength** (`10%–100%`), **A/B Bypass LUT** (so sánh gốc vs LUT) và **Disable LUT**.
-  - **`3 CINE`:** **Bitrate** (`STOCK`, `150/100/150`, `200/120/180`), bật/tắt **1080p 10b 4:2:2**, **Open Gate 3:2** (mục chờ `R&D`) và **Reset All Mods**.
+  - **`3 CINE`:** **Bitrate** (`STOCK`, `150/100/150`, `200/120/180`), bật/tắt **1080p 10b 4:2:2**, **REC Auto Lock** (`OFF / AWB / AE / AWB+AE`) và **Reset All Mods**.
   - **`4 PHOTO`:** **Double Exposure (24MP)**, **Auto 2-Shot**, **Preview Double** và **Focus Bracketing** (`SOON`).
   - **`5 SYS`:** Bật/tắt phím tắt **Trash/C → Menu**, **Swipe Left → Look**, **Swipe Top → Menu** và **Close**.
 - **LookPicker (`2 LOOK` hoặc Vuốt từ mép trái sang):** Chọn nhanh **18 màu phim điện ảnh**, tinh chỉnh **6 trục ISP phần cứng** (`Contrast`, `Saturation`, `Highlight`, `Shadow`, `Fade`, `Strength`), hoặc **Import** gói `.BIN` từ thẻ `SD:/ZVC/`.
 
-#### 6. Bộ mở rộng cộng đồng FW 2.03 (`Tab 7 Mods` — 100% tiếng Anh) & Tạo Tiếng Màn Trập
+#### 7. Bộ mở rộng cộng đồng FW 2.03 (`Tab 7 Mods` — 100% tiếng Anh) & Tạo Tiếng Màn Trập
 > *Lưu ý nguồn gốc & kiểm thử: Các module dưới đây (`ScreenCal`, `SoftSkinMenu`, `ShutterSound`, `AspectCrop`, `MenuTouchFull`, `MenuA7C2`) được **port/tích hợp lại và Việt/Anh hóa từ dự án nguồn mở của cộng đồng** (xem mục Ghi nhận nguồn mở bên dưới), **không phải do ABayCine tự viết mới**. Trạng thái test thực tế: **`SoftSkinMenu`** đã test bật/tắt chạy bình thường ✅; **`ScreenCal`** mới mở thử menu (chưa test kỹ); **`ShutterSound`** và **`AspectCrop`** **chưa test thực tế**.*
 - **Cách mở:** Bấm **MENU → Tab 7 (`Mods` ★)** trên máy ảnh.
 - **Screen Cal (`ScreenCal.mod`):** Cân màu phần cứng màn hình LCD 8 trục (`R/G/B`, `Temp`, `Gamma`, `Sat`, `Hue`, `Bright`) + preset sRGB D65 (khắc phục ám xanh/vàng màn hình α7C, không ảnh hưởng file ảnh/video) — *mới mở thử, chưa test kỹ*.
@@ -179,7 +195,7 @@ Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
 
 ### 🚀 Hướng dẫn cài đặt an toàn
 1. **Quy trình cắm cáp USB (QUAN TRỌNG):** **Rút cáp USB ra trước** → bật máy chờ lên **Live View (2–3 giây)** → **sau đó mới cắm cáp USB** (chế độ Mass Storage).
-2. Mở **`ABayCine_v41.exe`** → chọn **`Thử trên RAM (Khuyên dùng)`** hoặc **`Auto-Boot`** → bấm **`Nạp vào Máy ảnh`** → rút cáp USB và dùng ngay.
+2. Mở **`ABayCine_v43.exe`** → chọn **`Thử trên RAM (Khuyên dùng)`** hoặc **`Auto-Boot`** → bấm **`Nạp vào Máy ảnh`** → rút cáp USB và dùng ngay.
    - **Lưu ý khi cài Auto-Boot:** Sau khi cài **Auto-Boot**, mod sẽ **không hiện liền** (tắt/bật công tắc nguồn bình thường cũng chưa nạp). Bạn phải **rút pin ra ~5 giây rồi lắp lại, bật máy lên và đợi khoảng 5–10 giây** thì `Tab 7 (Mods)` cùng các mod mới tự nạp lên!
 3. **Thao tác trên máy:**
    - **Nút Thùng rác** (ngoài Live View) hoặc **Vuốt từ mép trên xuống** = Mở / đóng **ABayCine Menu** (`1 HUD · 2 LOOK · 3 CINE · 4 PHOTO · 5 SYS`). Trong **Playback**, nút Thùng rác hoạt động 100% như nút **Xóa ảnh zin**!
@@ -199,9 +215,9 @@ Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
 - [x] **Hidden Soft Skin Menu Unlock (`SoftSkinMenu`)** — Included in `v4.0`.
 - [x] **Native Playback Trash Guard** — Fixed in `v4.0` via live `libObj + 0x13E90D0` Playback flag.
 - [x] **In-Camera 24MP Double Exposure Studio** — Included in `v4.1` (Auto 2-Shot + Live View Ghost Overlay + In-Camera Preview + 5 Blend Modes + Opacity).
-- [ ] **Big 6 Cinema Status HUD** — Reverse live FW 2.03 getters for WB, Audio L/R, STBY/REC, and Timecode.
-- [ ] **Focus Bracketing** — Pure user-space automated focus stepping & stacking (`4 PHOTO` tab).
-- [ ] **Open Gate 3:2 (R&D)** — Tracking BIONZ X / IMX410 community research (`ArcaneLantern`).
+- [x] **Sony VENICE / FX6 `BIG 6 (Home)` Screen + `REC Auto AWB/AE Lock`** — Included in `v4.3` (Live Shutter/Iris/ISO/WB/Batt%/TCG, 30fps 15-seg Audio VU + Peak Hold, native ISO/WB/Shutter jump with Auto-Return, live Iris wheel, and REC Auto Lock).
+- [ ] **Monitor-Only S-Log/HLG LUT Preview & False Color** — LCD-only display monitoring without affecting recorded video + customizable Big 6 tile layout.
+- [ ] **Playback AF Focus Box & Focus Bracketing** — Pure user-space automated focus stepping & stacking (`4 PHOTO` tab).
 
 ---
 

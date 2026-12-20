@@ -23,7 +23,8 @@ enum {
     CINE_VIEW_MENU     = 1,  /* Independent floating Cine Menu (does NOT replace Sony Menu) */
     CINE_VIEW_PICKER   = 2,  /* Independent Cine LookPicker (18 LUTs + 6-axis Tune + SD Import) */
     CINE_VIEW_DOUBLE   = 3,  /* In-Camera 24MP Double Exposure Studio */
-    CINE_VIEW_DBL_PREV = 4   /* In-Camera Full-Color Preview of /DOUBLE/DBL_XXXX.JPG */
+    CINE_VIEW_DBL_PREV = 4,  /* In-Camera Full-Color Preview of /DOUBLE/DBL_XXXX.JPG */
+    CINE_VIEW_BIG6     = 5   /* Full-Screen Sony FX6 / VENICE BIG 6 (Home) Screen */
 };
 
 /* Cine HUD overlay style on Live View */
@@ -162,12 +163,40 @@ struct cine_app {
     /* Cine HUD & Video Recording Settings */
     int32_t  frame_guide;      /* GUIDE_OFF .. GUIDE_916 */
     int32_t  center_mark;      /* 0=OFF, 1=CROSS, 2=CORNERS, 3=BOTH */
-    int32_t  rec_tally;        /* 0/1: 4-edge red cinema tally frame */
+    int32_t  rec_tally;        /* 0=OFF, 1=BIG 6 HUD, 2=REC TALLY, 3=BIG6+TALLY */
+    int32_t  rec_lock_mode;    /* 0=OFF, 1=AWB, 2=AE, 3=AWB+AE (Auto lock on REC!) */
     int32_t  venc_bitrate;     /* 0=STOCK(100M), 1=150M, 2=200M (real /proc/cine_venc B0..B2) */
     int32_t  venc_422;         /* 0=4:2:0, 1=1080p 10-bit 4:2:2 (real /proc/cine_venc C0..C1) */
     int32_t  venc_opengate;    /* 0=OFF, 1=Open Gate 3:2 6K 24p/25p (real /proc/cine_venc O0..O1) */
     int32_t  lcd_color_idx;    /* 0..15 (7 = Stock Neutral) Monitor-Only LCD/EVF PanelColor */
     int32_t  matte_dim;        /* 0=LINE, 1=DIM 50% */
+
+    /* ---------------- Live Telemetry & REC Auto-Lock (Wave 2 Big 6) ---------------- */
+    uintptr_t vu2_base;        /* runtime r-xp base of /usr/lib/viewUnified2.so */
+    uint32_t  tel_last_ms;     /* fast tick (~33ms in BIG 6 for 30fps Audio VU) */
+    uint32_t  tel_slow_last_ms;/* slow tick (~200ms for ISO/WB/Shutter/Batt) */
+    uint32_t  tel_rec_start_ms;
+    int32_t   tel_is_rec;      /* 0=STBY, 1=REC */
+    int32_t   tel_rec_sec;     /* elapsed seconds while recording */
+    int32_t   tel_shutter_num;
+    int32_t   tel_shutter_den;
+    int32_t   tel_fnum100;     /* e.g. 180 -> F1.8, 280 -> F2.8, 0 -> -- */
+    int32_t   tel_iso;         /* e.g. 800, 0 -> -- */
+    int32_t   tel_iso_auto;    /* 1 if ISO AUTO */
+    int32_t   tel_wb_mode;     /* 1=AWB, 2=DAY, ..., 14=CTEMP */
+    int32_t   tel_wb_kelvin;   /* e.g. 5500 */
+    int32_t   tel_batt;        /* 0..100, -1=unknown */
+    int32_t   tel_audio_l;     /* CH1 audio level (0..15 segments, PPM smoothed) */
+    int32_t   tel_audio_r;     /* CH2 audio level (0..15 segments, PPM smoothed) */
+    int32_t   tel_audio_pk_l;  /* CH1 Sony hardware peak hold (0..15) */
+    int32_t   tel_audio_pk_r;  /* CH2 Sony hardware peak hold (0..15) */
+    int32_t   tel_ael_active;  /* 1 if AE locked */
+    int32_t   tel_awbl_active; /* 1 if AWB locked */
+    int32_t   rec_ae_locked;   /* 1 if WE locked AE on REC start */
+    int32_t   rec_awb_locked;  /* 1 if WE locked AWB on REC start */
+    volatile uint32_t big6_return_pending; /* 1 while inside Sony native ISO/WB/Shutter view */
+    volatile uint32_t big6_open_ms;        /* timestamp when Sony native view was opened */
+    volatile uint32_t big6_reopen_at_ms;   /* non-zero: reopen BIG 6 at this timestamp */
     volatile uint32_t last_key_id; /* Live hex key detector */
     int32_t  opt_hold_trash;   /* 1 = Short-press Trash opens Cine Menu */
     int32_t  opt_swipe_picker; /* 1 = Swipe Left opens LookPicker */
@@ -236,6 +265,9 @@ void cine_menu_handle_key(struct cine_app *app, uint32_t key);
 void cine_menu_handle_touch(struct cine_app *app, int x, int y, int pressed);
 void cine_menu_render(struct cine_app *app);
 void cine_hud_render(struct cine_app *app);
+void cine_big6_render(struct cine_app *app);
+void cine_big6_handle_key(struct cine_app *app, uint32_t key);
+void cine_big6_handle_touch(struct cine_app *app, int x, int y, int pressed);
 
 void cine_lp_init(struct cine_app *app);
 void cine_lp_open(struct cine_app *app);
@@ -256,5 +288,9 @@ void cine_dbl_handle_key(struct cine_app *app, uint32_t key);
 void cine_dbl_handle_touch(struct cine_app *app, int x, int y, int pressed);
 void cine_dbl_render(struct cine_app *app);
 void cine_dbl_bmp_set_visible(struct cine_app *app, int vis);
+
+void cine_tel_init(struct cine_app *app);
+void cine_tel_tick(struct cine_app *app);
+void cine_tel_release_locks(struct cine_app *app);
 
 #endif /* CINE_STATE_H */

@@ -52,7 +52,10 @@
 #define FN_DATA_SERVICE_READ (LIBOBJ_REF_BASE + 0x0012e611u)
 #define FN_VM_GET_INFO      (LIBOBJ_REF_BASE + 0x00140d15u)
 #define FN_VM_GET_INFO_STR  (LIBOBJ_REF_BASE + 0x00140cb9u)
+#define FN_VM_OPEN_VIEW     (LIBOBJ_REF_BASE + 0x00140dddu) /* viewManagerIf::openView(int viewId, int treeId) */
+#define FN_VM_OPEN_VIEW_STR (LIBOBJ_REF_BASE + 0x00140fa1u) /* viewManagerIf::openView(const char*, int) */
 #define FN_PLIST_CTOR       (LIBOBJ_REF_BASE + 0x008a13b7u)
+#define FN_PLIST_ADD        (LIBOBJ_REF_BASE + 0x008a150fu) /* ParamList::add(unsigned long, ParamBase*) */
 #define FN_PLIST_GET        (LIBOBJ_REF_BASE + 0x008a11a1u)
 #define FN_PLIST_DTOR       (LIBOBJ_REF_BASE + 0x008a0759u)
 #define FN_VDFCH_CTOR       (LIBOBJ_REF_BASE + 0x00109ef0u) /* ARM PLT */

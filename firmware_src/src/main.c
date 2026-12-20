@@ -45,6 +45,8 @@ static void cine_tick(void *self) {
             cine_lp_handle_key(app, key);
         } else if (app->active_view == CINE_VIEW_DOUBLE || app->active_view == CINE_VIEW_DBL_PREV) {
             cine_dbl_handle_key(app, key);
+        } else if (app->active_view == CINE_VIEW_BIG6) {
+            cine_big6_handle_key(app, key);
         }
     }
 
@@ -135,15 +137,34 @@ static void cine_tick(void *self) {
                     cine_lp_handle_touch(app, app->touch_x, app->touch_y, 1);
                 } else if (app->active_view == CINE_VIEW_DOUBLE || app->active_view == CINE_VIEW_DBL_PREV) {
                     cine_dbl_handle_touch(app, app->touch_x, app->touch_y, 1);
+                } else if (app->active_view == CINE_VIEW_BIG6) {
+                    cine_big6_handle_touch(app, app->touch_x, app->touch_y, 1);
                 }
             }
             app->last_touch_state = (uint32_t)st;
         }
     }
 
-    /* 3b. Non-blocking incremental Double Exposure worker & Auto 2-Shot watcher */
+    /* 3b. Auto-return to BIG 6 HOME after user confirms/cancels Sony ISO/WB/Shutter view */
+    if (app->big6_reopen_at_ms && now >= app->big6_reopen_at_ms) {
+        app->big6_reopen_at_ms = 0u;
+        if (!app->playback_active && app->active_view == CINE_VIEW_NONE) {
+            app->hud_suppressed = 0u;
+            app->active_view = CINE_VIEW_BIG6;
+            app->tel_last_ms = 0u;
+            app->tel_slow_last_ms = 0u;
+            app->dirty = 1u;
+        }
+    }
+
+    /* 3c. Non-blocking incremental Double Exposure worker & Auto 2-Shot watcher */
     if (app->dbl_busy || app->dbl_auto_stage > 0 || app->dbl_saved_until_ms) {
         cine_dbl_tick(app);
+    }
+
+    /* 3c. Live Big 6 Telemetry & REC Auto AWB/AE Lock (~250ms throttle) */
+    if (app->rec_tally != 0 || app->rec_lock_mode != 0 || app->active_view == CINE_VIEW_BIG6) {
+        cine_tel_tick(app);
     }
 
     /* 4. Redraw only when dirty */
@@ -157,6 +178,9 @@ static void cine_tick(void *self) {
             cine_lp_render(app);
         } else if (app->active_view == CINE_VIEW_DOUBLE || app->active_view == CINE_VIEW_DBL_PREV) {
             cine_dbl_render(app);
+        } else if (app->active_view == CINE_VIEW_BIG6) {
+            cine_dbl_bmp_set_visible(app, 0);
+            cine_big6_render(app);
         } else {
             if (app->hud_suppressed || app->playback_active || app->dbl_auto_stage != 2) {
                 cine_dbl_bmp_set_visible(app, 0);
@@ -184,6 +208,12 @@ uint32_t cine_event_push_hook(void *mgr, void *ev, int notify) {
             app->active_view = CINE_VIEW_NONE;
             app->dirty = 1u;
             return 0u;
+        }
+        /* In BIG 6 when Iris tile (cm_item == 3) is selected, pass Control Wheel straight to Sony for live F-stop! */
+        if (app->active_view == CINE_VIEW_BIG6 && app->cm_item == 3 &&
+            (id == KEY_WHEEL_CW || id == KEY_WHEEL_CCW)) {
+            app->tel_slow_last_ms = 0u;
+            return cine_orig_event_push(mgr, ev, notify);
         }
         if (id == KEY_UP_PRESS || id == KEY_DOWN_PRESS ||
             id == KEY_LEFT_PRESS || id == KEY_RIGHT_PRESS ||
@@ -218,6 +248,21 @@ uint32_t cine_event_push_hook(void *mgr, void *ev, int notify) {
     }
 
     int pb_live = ((*(const volatile uint32_t *)PLAYBACK_STATE_ADDR) == 0x100u);
+
+    /* Overlay closed: if user was in Sony ISO/WB/Shutter launched from BIG 6, return to BIG 6 on OK/MENU */
+    if (app->big6_return_pending) {
+        if (id == KEY_ENTER_PRESS || id == KEY_MENU_PRESS) {
+            uint32_t now_k = cine_now_ms();
+            if ((now_k - app->big6_open_ms) >= 220u) {
+                app->big6_return_pending = 0u;
+                app->big6_reopen_at_ms = now_k + 180u;
+            }
+            return cine_orig_event_push(mgr, ev, notify);
+        } else if (id == KEY_SHUTTER_HALF || id == KEY_PLAY_PRESS) {
+            app->big6_return_pending = 0u;
+            app->big6_reopen_at_ms = 0u;
+        }
+    }
 
     /* Overlay closed: immediately hide HUD when entering Sony Menu / Playback / Settings */
     if (id == KEY_PLAY_PRESS) {
@@ -306,6 +351,7 @@ int cine_life(int on) {
     if (!on) {
         if (app->magic == CINE_MAGIC) {
             app->active_view = CINE_VIEW_NONE;
+            cine_tel_release_locks(app);
             cine_dbl_teardown(app);
             teardown_runtime(app);
             (void)cine_lp_apply_slot(app, 0);
@@ -329,6 +375,7 @@ int cine_life(int on) {
     cine_menu_init(app);
     cine_lp_init(app);
     cine_dbl_init(app);
+    cine_tel_init(app);
 
     int rc = setup_runtime(app);
     if (rc != 0) return rc;
