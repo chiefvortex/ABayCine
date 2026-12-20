@@ -84,9 +84,9 @@ static void cine_tick(void *self) {
                     app->swipe_y0 = (int32_t)ty;
                     app->swipe_t0 = now;
                     if (app->opt_swipe_picker && tx >= 0 && tx <= 110 && ty >= 20 && ty <= 460) {
-                        app->swipe_mode = 1u; /* Left edge -> LookPicker */
-                    } else if (app->opt_swipe_menu && ty >= 0 && ty <= 72 && tx >= 50 && tx <= 590) {
-                        app->swipe_mode = 2u; /* Top edge -> Cine Menu */
+                        app->swipe_mode = 1u; /* Left edge -> Right: LookPicker */
+                    } else if (app->opt_swipe_menu && tx >= 530 && tx < 640 && ty >= 20 && ty <= 460) {
+                        app->swipe_mode = 2u; /* Right edge -> Left: Cine Menu */
                     } else {
                         app->swipe_mode = 0u;
                     }
@@ -101,7 +101,7 @@ static void cine_tick(void *self) {
                         app->touch_down = 0;
                         app->hud_suppressed = 0u;
                         cine_lp_open(app);
-                    } else if (app->swipe_mode == 2u && dy >= 24 && dx > -95 && dx < 95) {
+                    } else if (app->swipe_mode == 2u && dx <= -24 && dy > -85 && dy < 85) {
                         app->swipe_mode = 0u;
                         app->wait_touch_release = 1u;
                         app->touch_down = 0;
@@ -278,7 +278,7 @@ uint32_t cine_event_push_hook(void *mgr, void *ev, int notify) {
         app->playback_active = 0u;
         app->hud_suppressed = 0u;
         app->dirty = 1u;
-    } else if (!pb_live && !app->playback_active && !app->hud_suppressed && app->opt_hold_trash) {
+    } else if (!pb_live && !app->playback_active && app->opt_hold_trash) {
         if (id == KEY_TRASH_PRESS) {
             /* Instant short-press Trash/C -> open Cine Menu (works in Photo & Movie modes!) */
             app->hud_suppressed = 0u;
