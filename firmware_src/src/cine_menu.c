@@ -361,7 +361,7 @@ static void get_item_label_val(const struct cine_app *app, int tab, int item,
             *out_name = "Swipe Left -> Look";
             (void)cine_str_append(val_buf, 0, val_cap, app->opt_swipe_picker ? "ON" : "OFF");
         } else if (item == 2) {
-            *out_name = "Swipe Right -> Menu";
+            *out_name = "Swipe Top -> Menu";
             (void)cine_str_append(val_buf, 0, val_cap, app->opt_swipe_menu ? "ON" : "OFF");
         } else {
             *out_name = "Close Cine Menu";
