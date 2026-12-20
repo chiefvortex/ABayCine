@@ -1,4 +1,4 @@
-# ABayCine v4.3 (Beta) — Sony α7C Cinema & Photo Suite (FW 2.03)
+# ABayCine v4.3.1 (Beta) — Sony α7C Cinema & Photo Suite (FW 2.03)
 
 **[English](#english) | [Tiếng Việt](#tiếng-việt)**
 
@@ -116,7 +116,7 @@ Adjustable live inside **`3 CINE → Bitrate`** on the camera:
 2. **CRITICAL USB Boot Order:**
    - **Unplug USB first**, power on the camera, and **wait until Live View appears (2–3 seconds)**.
    - **Then plug in the USB cable.** *(Booting with USB already plugged in prevents Sony from clocking the ISP, causing `zvc_fl4.ko` to reboot the camera during loading).*
-3. Run **`ABayCine_v43.exe`** → choose **`Pure RAM (Recommended)`** or **`Auto-Boot`** → click **`Install to Camera`** → unplug USB when complete.
+3. Run **`ABayCine_v431.exe`** → choose **`Pure RAM (Recommended)`** or **`Auto-Boot`** → click **`Install to Camera`** → unplug USB when complete.
    - **Auto-Boot Note:** After installing **Auto-Boot**, mods do **not** activate immediately and a normal power switch OFF/ON is not enough — you must **pull the battery out for ~5s, reinsert it, power ON, and wait ~5–10 seconds** for `Tab 7 (Mods)` and the mods to load.
 4. **Controls on Camera:**
    - **Trash/C button** (in Live View) or **Swipe down from top edge** = Open/close **ABayCine Menu** (`1 HUD · 2 LOOK · 3 CINE · 4 PHOTO · 5 SYS`). In **Playback**, Trash works 100% natively as **Delete**!
@@ -195,7 +195,7 @@ Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
 
 ### 🚀 Hướng dẫn cài đặt an toàn
 1. **Quy trình cắm cáp USB (QUAN TRỌNG):** **Rút cáp USB ra trước** → bật máy chờ lên **Live View (2–3 giây)** → **sau đó mới cắm cáp USB** (chế độ Mass Storage).
-2. Mở **`ABayCine_v43.exe`** → chọn **`Thử trên RAM (Khuyên dùng)`** hoặc **`Auto-Boot`** → bấm **`Nạp vào Máy ảnh`** → rút cáp USB và dùng ngay.
+2. Mở **`ABayCine_v431.exe`** → chọn **`Thử trên RAM (Khuyên dùng)`** hoặc **`Auto-Boot`** → bấm **`Nạp vào Máy ảnh`** → rút cáp USB và dùng ngay.
    - **Lưu ý khi cài Auto-Boot:** Sau khi cài **Auto-Boot**, mod sẽ **không hiện liền** (tắt/bật công tắc nguồn bình thường cũng chưa nạp). Bạn phải **rút pin ra ~5 giây rồi lắp lại, bật máy lên và đợi khoảng 5–10 giây** thì `Tab 7 (Mods)` cùng các mod mới tự nạp lên!
 3. **Thao tác trên máy:**
    - **Nút Thùng rác** (ngoài Live View) hoặc **Vuốt từ mép trên xuống** = Mở / đóng **ABayCine Menu** (`1 HUD · 2 LOOK · 3 CINE · 4 PHOTO · 5 SYS`). Trong **Playback**, nút Thùng rác hoạt động 100% như nút **Xóa ảnh zin**!
