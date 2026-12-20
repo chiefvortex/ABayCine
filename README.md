@@ -72,13 +72,17 @@ Adjustable live inside **`3 CINE → Bitrate`** on the camera:
 - **Live View `MINI HUD` + Real `REC Tally` (`1 HUD → Cinema HUD → MINI HUD / REC TALLY`):** Clean cinema status bar on Live View + bright red border tally while recording.
 - **REC Auto AWB/AE Lock (`3 CINE → REC Auto Lock`):** Automatically locks White Balance (`AWB`), Exposure (`AE`), or both (`AWB+AE`) the instant recording starts, and automatically unlocks when recording stops!
 
+| Sony VENICE / FX6 `BIG 6 (Home)` Screen on α7C (Live Audio VU + Telemetry) |
+| :---: |
+| ![BIG 6 Home Screen](docs/images/cam_big6_home.jpg) |
+
 #### 6. ABayCine 5-Tab On-Camera Menu & LookPicker (18 LUTs + 6-Axis ISP Tune)
-- **5-Tab Floating Menu** (Open via **Trash/C** in Live View or **Swipe Down** from top edge; never replaces Sony's stock menu):
+- **5-Tab Floating Menu** (Open via **Trash/C** in Live View or **Swipe Left** from right edge; never replaces Sony's stock menu):
   - **`1 HUD`:** 16 transparent **Aspect Guides** (`2.76:1`, `2.39:1`, `16:9`, `4:5`, `9:16`, etc.), **Guide Matte** (`LINE` / `DIM 50%`), **Markers** (`CROSS`, `CORNERS`, `BOTH`), and **Cinema HUD** (`OFF`, `BIG 6 HOME`, `MINI HUD`, `REC TALLY`).
   - **`2 LOOK`:** Open **LookPicker (18 Film LUTs)**, quick **LUT Strength** (`10%–100%`), **A/B Bypass LUT** (`ORIG` vs `LUT ON`), and **Disable LUT**.
   - **`3 CINE`:** **Bitrate** (`STOCK`, `150/100/150`, `200/120/180`), **1080p 10b 4:2:2** toggle, **REC Auto Lock** (`OFF / AWB / AE / AWB+AE`), and **Reset All Mods**.
   - **`4 PHOTO`:** **Double Exposure (24MP)**, **Auto 2-Shot**, **Preview Double**, and **Focus Bracketing** (`SOON`).
-  - **`5 SYS`:** Toggle **Trash/C → Menu**, **Swipe Left → Look**, **Swipe Top → Menu**, and **Close**.
+  - **`5 SYS`:** Toggle **Trash/C → Menu**, **Swipe Left → Look**, **Swipe Right → Menu**, and **Close**.
 - **LookPicker (`2 LOOK` or Swipe Right from left edge):** Switch between **18 built-in Film LUTs**, fine-tune **6 hardware ISP axes** (`Contrast`, `Saturation`, `Highlight`, `Shadow`, `Fade`, `Strength`), or **Import** custom `.BIN` packs from `SD:/ZVC/`. *(LUTs are baked directly into the hardware BIONZ X ISP pipeline — they are saved straight into **out-of-camera JPEGs** and MP4 video on your SD card, while RAW `.ARW` remains 100% untouched.)*
 
 | In-Camera JPEG Sample (`Leica High-Contrast BW` LUT) |
@@ -119,7 +123,7 @@ Adjustable live inside **`3 CINE → Bitrate`** on the camera:
 3. Run **`ABayCine_v431.exe`** → choose **`Pure RAM (Recommended)`** or **`Auto-Boot`** → click **`Install to Camera`** → unplug USB when complete.
    - **Auto-Boot Note:** After installing **Auto-Boot**, mods do **not** activate immediately and a normal power switch OFF/ON is not enough — you must **pull the battery out for ~5s, reinsert it, power ON, and wait ~5–10 seconds** for `Tab 7 (Mods)` and the mods to load.
 4. **Controls on Camera:**
-   - **Trash/C button** (in Live View) or **Swipe down from top edge** = Open/close **ABayCine Menu** (`1 HUD · 2 LOOK · 3 CINE · 4 PHOTO · 5 SYS`). In **Playback**, Trash works 100% natively as **Delete**!
+   - **Trash/C button** (in Live View) or **Swipe left from right edge** = Open/close **ABayCine Menu** (`1 HUD · 2 LOOK · 3 CINE · 4 PHOTO · 5 SYS`). In **Playback**, Trash works 100% natively as **Delete**!
    - **Swipe right from left edge** = Open **LookPicker (18 Film LUTs)**.
    - **MENU → Tab 7 (`Mods`)** = Access `Screen Cal`, `Soft Skin Menu`, `Shutter Sound`, `Aspect Crop`, `Menu Touch Full`, `Menu A7C2`, and `CineA7C v3`.
    - **Half-press shutter** = Exit overlay immediately.
@@ -175,12 +179,12 @@ Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
 - **Khóa tự động AWB/AE khi bấm quay (`3 CINE → REC Auto Lock`):** Tự động khóa Cân bằng trắng (`AWB`), Phơi sáng (`AE`) hoặc cả hai (`AWB+AE`) ngay khi bấm REC và tự mở khóa khi dừng quay!
 
 #### 6. Menu nổi 5 Tab trên máy & LookPicker (18 LUTs + Chỉnh ISP 6 trục)
-- **Menu nổi 5 Tab** (Mở bằng nút **Thùng rác/C** ngoài Live View hoặc **Vuốt từ mép trên xuống**; không làm mất Menu zin của Sony):
+- **Menu nổi 5 Tab** (Mở bằng nút **Thùng rác/C** ngoài Live View hoặc **Vuốt từ mép phải sang trái**; không làm mất Menu zin của Sony):
   - **`1 HUD`:** 16 khung **Aspect Guides** trong suốt (`2.76:1`, `2.39:1`, `16:9`, `4:5`, `9:16`...), **Guide Matte** (`LINE` / `DIM 50%`), **Markers** (`CROSS`, `CORNERS`, `BOTH`) và **Cinema HUD** (`OFF`, `BIG 6 HOME`, `MINI HUD`, `REC TALLY`).
   - **`2 LOOK`:** Mở **LookPicker (18 Film LUTs)**, chỉnh nhanh **LUT Strength** (`10%–100%`), **A/B Bypass LUT** (so sánh gốc vs LUT) và **Disable LUT**.
   - **`3 CINE`:** **Bitrate** (`STOCK`, `150/100/150`, `200/120/180`), bật/tắt **1080p 10b 4:2:2**, **REC Auto Lock** (`OFF / AWB / AE / AWB+AE`) và **Reset All Mods**.
   - **`4 PHOTO`:** **Double Exposure (24MP)**, **Auto 2-Shot**, **Preview Double** và **Focus Bracketing** (`SOON`).
-  - **`5 SYS`:** Bật/tắt phím tắt **Trash/C → Menu**, **Swipe Left → Look**, **Swipe Top → Menu** và **Close**.
+  - **`5 SYS`:** Bật/tắt phím tắt **Trash/C → Menu**, **Swipe Left → Look**, **Swipe Right → Menu** và **Close**.
 - **LookPicker (`2 LOOK` hoặc Vuốt từ mép trái sang):** Chọn nhanh **18 màu phim điện ảnh**, tinh chỉnh **6 trục ISP phần cứng** (`Contrast`, `Saturation`, `Highlight`, `Shadow`, `Fade`, `Strength`), hoặc **Import** gói `.BIN` từ thẻ `SD:/ZVC/`.
 
 #### 7. Bộ mở rộng cộng đồng FW 2.03 (`Tab 7 Mods` — 100% tiếng Anh) & Tạo Tiếng Màn Trập
@@ -198,7 +202,7 @@ Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
 2. Mở **`ABayCine_v431.exe`** → chọn **`Thử trên RAM (Khuyên dùng)`** hoặc **`Auto-Boot`** → bấm **`Nạp vào Máy ảnh`** → rút cáp USB và dùng ngay.
    - **Lưu ý khi cài Auto-Boot:** Sau khi cài **Auto-Boot**, mod sẽ **không hiện liền** (tắt/bật công tắc nguồn bình thường cũng chưa nạp). Bạn phải **rút pin ra ~5 giây rồi lắp lại, bật máy lên và đợi khoảng 5–10 giây** thì `Tab 7 (Mods)` cùng các mod mới tự nạp lên!
 3. **Thao tác trên máy:**
-   - **Nút Thùng rác** (ngoài Live View) hoặc **Vuốt từ mép trên xuống** = Mở / đóng **ABayCine Menu** (`1 HUD · 2 LOOK · 3 CINE · 4 PHOTO · 5 SYS`). Trong **Playback**, nút Thùng rác hoạt động 100% như nút **Xóa ảnh zin**!
+   - **Nút Thùng rác** (ngoài Live View) hoặc **Vuốt từ mép phải sang trái** = Mở / đóng **ABayCine Menu** (`1 HUD · 2 LOOK · 3 CINE · 4 PHOTO · 5 SYS`). Trong **Playback**, nút Thùng rác hoạt động 100% như nút **Xóa ảnh zin**!
    - **Vuốt từ mép trái sang** = Mở nhanh **LookPicker (18 Film LUTs)**.
    - **MENU → Tab 7 (`Mods`)** = Truy cập `Screen Cal`, `Soft Skin Menu`, `Shutter Sound`, `Aspect Crop`, `Menu Touch Full`, `Menu A7C2` và `CineA7C v3`.
    - **Nhấn nửa cò chụp** = Thoát menu nổi ngay lập tức.
