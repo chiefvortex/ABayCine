@@ -70,7 +70,7 @@ Adjustable live inside **`3 CINE → Bitrate`** on the camera:
   - **One-Tap Native Menu Jump + Auto-Return:** Tap **ISO**, **Shutter**, or **WB** to jump straight into Sony's native adjustment screen — press **OK** or **MENU** to automatically return to **BIG 6** with updated values!
   - **Direct Controls:** Tap **Bitrate** to cycle `STOCK / 150M / 200M`, tap **Look** to open **LookPicker**, select **Iris** and turn the **Control Wheel** to adjust F-stop live right on Big 6, or tap **Lock** to cycle `OFF / AWB / AE / BOTH`.
 - **Live View `MINI HUD` + Real `REC Tally` (`1 HUD → Cinema HUD → MINI HUD / REC TALLY`):** Clean cinema status bar on Live View + bright red border tally while recording.
-- **REC Auto AWB/AE Lock (`3 CINE → REC Auto Lock`):** Automatically locks White Balance (`AWB`), Exposure (`AE`), or both (`AWB+AE`) the instant recording starts, and automatically unlocks when recording stops!
+- **REC Auto AWB/AE Lock (`3 CINE → REC Auto Lock`):** Automatically locks White Balance (`AWB`), Exposure (`AE`), or both (`AWB+AE`) the instant recording starts, and automatically unlocks when recording stops *(implemented, not yet hardware-tested)*.
 
 | Sony VENICE / FX6 `BIG 6 (Home)` Screen on α7C (Live Audio VU + Telemetry) |
 | :---: |
@@ -176,7 +176,7 @@ Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
   - **Chạm mở thẳng menu gốc Sony + Tự động quay lại BIG 6:** Chạm vào **ISO**, **Shutter** hoặc **WB** để mở đúng màn hình chỉnh gốc của Sony — bấm **OK** hoặc **MENU** sẽ tự quay lại **BIG 6** với thông số mới!
   - **Thao tác nhanh:** Chạm **Bitrate** để đổi `STOCK / 150M / 200M`, chạm **Look** để mở **LookPicker**, chọn ô **Iris** rồi xoay **bánh xe Control Wheel** để đổi khẩu trực tiếp trên Big 6, hoặc chạm **Lock** để chọn `OFF / AWB / AE / BOTH`.
 - **`MINI HUD` Live View + `REC Tally` thật (`1 HUD → Cinema HUD → MINI HUD / REC TALLY`):** Thanh thông số nhỏ gọn ngoài Live View + viền đỏ báo quay thật.
-- **Khóa tự động AWB/AE khi bấm quay (`3 CINE → REC Auto Lock`):** Tự động khóa Cân bằng trắng (`AWB`), Phơi sáng (`AE`) hoặc cả hai (`AWB+AE`) ngay khi bấm REC và tự mở khóa khi dừng quay!
+- **Khóa tự động AWB/AE khi bấm quay (`3 CINE → REC Auto Lock`):** Tự động khóa Cân bằng trắng (`AWB`), Phơi sáng (`AE`) hoặc cả hai (`AWB+AE`) ngay khi bấm REC và tự mở khóa khi dừng quay *(đã tích hợp, chưa test thực tế)*.
 
 #### 6. Menu nổi 5 Tab trên máy & LookPicker (18 LUTs + Chỉnh ISP 6 trục)
 - **Menu nổi 5 Tab** (Mở bằng nút **Thùng rác/C** ngoài Live View hoặc **Vuốt từ mép phải sang trái**; không làm mất Menu zin của Sony):
