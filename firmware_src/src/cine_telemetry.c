@@ -28,6 +28,7 @@
 #define VU2_OFF_SET_AEL       0x0049f639u
 #define VU2_OFF_GET_AWBL      0x0042d405u
 #define VU2_OFF_SET_AWBL      0x0042d3bdu
+#define VU2_OFF_BKUP_READ     0x0055771bu /* CmnViewModelIfWrapper::backupRead(int, void*) */
 
 typedef int   (*fn_vu2_get_i_t)(void);
 typedef int   (*fn_vu2_set_i_t)(int);
@@ -408,13 +409,30 @@ void cine_tel_tick(struct cine_app *app) {
             changed = 1;
         }
 
-        /* Live Movie File Format (11=XAVC S 4K, 10=XAVC S HD, 3=AVCHD) via BackupManager::Bkup_Read
-         * Hardware-verified on Sony ILCE-7C FW 2.03 (0x01071452) */
+        /* Live Movie File Format (4K/HD/AVCHD), FPS, Bitrate & NTSC/PAL
+         * Uses CmnViewModelIfWrapper::backupRead (vu2 + 0x0055771b -> CmnMRUtil::Bkup_Read)
+         * so it reads live RAM/MR values in all modes (M, Movie, MR1/2/3). */
+        fn_bkup_read_t bkup_fn = app->vu2_base
+            ? (fn_bkup_read_t)(app->vu2_base + VU2_OFF_BKUP_READ)
+            : (fn_bkup_read_t)FN_BKUP_READ;
         uint32_t mfmt = 0u;
-        if (((fn_bkup_read_t)FN_BKUP_READ)(0x01071452, &mfmt) == 0) {
+        uint8_t  mfps = 0u, mbr = 0u, mpal = 0u;
+        if (bkup_fn(0x01071452, &mfmt) == 0) {
             int fmt = (int)(mfmt & 0xFFu);
-            if (fmt != app->tel_mov_fmt) {
+            (void)bkup_fn(0x010704fd, &mpal);
+            if (fmt == 11) {
+                (void)bkup_fn(0x01071459, &mfps);
+                (void)bkup_fn(0x01070cd9, &mbr);
+            } else if (fmt == 10) {
+                (void)bkup_fn(0x01071469, &mfps);
+                (void)bkup_fn(0x01071468, &mbr);
+            }
+            if (fmt != app->tel_mov_fmt || (int)mfps != app->tel_mov_fps ||
+                (int)mbr != app->tel_mov_br || (int)(mpal != 0u) != app->tel_mov_pal) {
                 app->tel_mov_fmt = fmt;
+                app->tel_mov_fps = (int)mfps;
+                app->tel_mov_br  = (int)mbr;
+                app->tel_mov_pal = (mpal != 0u) ? 1 : 0;
                 changed = 1;
             }
         }
