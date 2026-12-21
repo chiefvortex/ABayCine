@@ -42,10 +42,11 @@ Adjustable live inside **`3 CINE → Bitrate`** and **`3 CINE → Chroma 10b 4:2
 #### 2. Open Gate 3:2 (4K 24p Full-Sensor Readout) — NEW in v4.4! (Hardware Verified!)
 - Toggle inside **`3 CINE → Open Gate 3:2`** (`OFF` / `ON (4K24)`).
 - Reads the **full 3:2 height of the IMX410 sensor** at **XAVC S 4K 24p (NTSC)** and squeezes it into a standard `3840×2160` file (works simultaneously with **4K 200M High 4:2:2 10-bit** — hardware verified on real α7C FW 2.03!).
-- **How to Use Safely:**
+- **How to Use Safely (IMPORTANT — Why you must follow this exact order):**
   1. Set camera to **NTSC**, **XAVC S 4K · 24p 100M**.
   2. Switch the mode dial to a **Photo mode (`P/A/S/M`)** → open **`3 CINE`** → turn **`Open Gate 3:2 = ON (4K24)`**.
-  3. Turn the mode dial to **Movie** — the camera reloads the full 3:2 sensor readout! *(Do not switch to 30p/HD/120p/PAL while ON; switch back to `P/A/S/M` to turn OFF, or pull battery 5s).*
+  3. Turn the mode dial to **Movie** — the camera reloads the full 3:2 sensor readout!
+  - **Why not toggle in Movie mode or switch to 30p/HD/120p/PAL while ON?** The IMX410 sensor & DFE pipeline only load these timing/window tables when entering Movie mode, and R726 targets the 4K 24p NTSC timing path. Toggling while already in Movie Live View/REC — or switching to 30p/HD/120p/PAL while ON — causes mismatched sensor/FE timing, leading to **no effect, glitches, or a camera freeze**. *(100% Pure RAM: if it ever freezes, pull battery → flip power ON 5s to drain capacitor → OFF → wait 10s → reinsert battery to return to 100% stock.)*
 - **Desqueeze in Post (Premiere / DaVinci / CapCut):** Create a **`3840 × 2560` (3:2)** sequence, uncheck **Uniform Scale**, and set **Scale Height = `118.52%`** (`Width = 100%`).
 
 | Stock 16:9 (`C2168.MP4` — Top & Bottom Cropped) | Open Gate 3:2 + 4K 200M 4:2:2 (`C2169.MP4` — Full 3:2 Sensor) |
@@ -151,7 +152,7 @@ Chỉnh ngay trong **`3 CINE → Bitrate`** và **`3 CINE → Chroma 10b 4:2:2`*
 - **`Chroma 10b 4:2:2` (`OFF` / `1080p` / `4K + HD`):** Đã kiểm chứng thực tế trên α7C FW 2.03 quay **4K 24p/30p High 4:2:2 10-bit @ 198–207 Mb/s** mượt mà! *(4:2:2 thật + encoder 10-bit giảm banding; đầu vào ISP BIONZ X vẫn 8-bit).*
 
 #### 2. Quay Open Gate 3:2 (4K 24p Full cảm biến) & Hardware LCD False Color — MỚI ở v4.4!
-- **`3 CINE → Open Gate 3:2` (`OFF` / `ON (4K24)`):** Đọc **full chiều cao 3:2 cảm biến IMX410** ở `XAVC S 4K 24p 100M` (NTSC), chạy chung mượt mà với **4K 200M 4:2:2**! **Lưu ý:** chỉ bật/tắt khi xoay vòng chế độ ở **Chụp ảnh (`P/A/S/M`)**, sau đó xoay sang **Movie** để máy nạp cảm biến mới; hậu kỳ tạo timeline `3840×2560`, tắt Uniform Scale, kéo **Scale Height = `118.52%`**.
+- **`3 CINE → Open Gate 3:2` (`OFF` / `ON (4K24)`):** Đọc **full chiều cao 3:2 cảm biến IMX410** ở `XAVC S 4K 24p 100M` (NTSC), chạy chung mượt mà với **4K 200M 4:2:2**! **Lưu ý QUAN TRỌNG:** chỉ bật/tắt khi xoay vòng chế độ ở **Chụp ảnh (`P/A/S/M`)**, sau đó xoay sang **Movie** để máy nạp cảm biến mới; **không bật/tắt khi đang đứng sẵn trong chế độ Quay phim** và **không đổi sang 30p/HD/120p/PAL lúc đang ON** *(vì cảm biến IMX410 chỉ đọc bảng timing lúc vừa vào Movie và bảng R726 chỉ khớp 4K 24p NTSC — làm ngược dễ gây lệch timing, không ăn hiệu ứng hoặc treo máy; nếu lỡ treo chỉ cần rút pin → gạt ON 5s xả tụ → OFF → đợi 10s → lắp pin lại là về zin 100%)*. Hậu kỳ tạo timeline `3840×2560`, tắt Uniform Scale, kéo **Scale Height = `118.52%`**.
 - **`2 LOOK → False Color LCD` (`OFF` / `REC.709` / `S-LOG3` / `ATOMOS` / `SKIN`):** Chạy trực tiếp trên **phần cứng màn LCD (VPH `0xF3445000`)**, **0% ảnh hưởng file quay/chụp**, kèm thanh chú thích **15 mức xám IRE (`20–100`)** ngay ngoài Live View!
 
 #### 3. Custom LUT Studio (`.CUBE` / `.BIN` → Thẻ SD `/ZVC/`)
