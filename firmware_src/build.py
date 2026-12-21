@@ -87,7 +87,7 @@ def main() -> None:
         f"-I{MLV2_DIR}",
     ]
 
-    c_files = ["ui_cine.c", "cine_telemetry.c", "cine_menu.c", "cine_lookpicker.c", "cine_double.c", "main.c"]
+    c_files = ["ui_cine.c", "cine_telemetry.c", "cine_falsecolor.c", "cine_menu.c", "cine_lookpicker.c", "cine_double.c", "main.c"]
     objs: list[str] = []
     for cf in c_files:
         obj_rel = f"build/_work/{Path(cf).stem}.o"
@@ -115,6 +115,7 @@ def main() -> None:
         "--bss", "98304",
         "--data-symbol", "zvc_look_packets",
         "--data-symbol", "dbl_jpg_qt",
+        "--data-symbol", "fc_pal_data",
         "--hook", "0x065a1894:2de9f04184b0044602af0846:cine_event_push_trampoline",
         "--reloc-layout", "include/reference_layout_ilce7c.txt",
         "--out", "build/CineA7C_v3.mod",

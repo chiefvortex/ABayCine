@@ -16,7 +16,8 @@
 
 /* Unified Cine Color Palette (R, G, B, A) — static const for zero GOT relocs */
 static const unsigned char CINE_COL_BG_GLASS[4]    = { 16,  18,  22, 232 };
-static const unsigned char CINE_COL_BG_DARK[4]     = { 10,  12,  15, 240 };
+static const unsigned char CINE_COL_BG_DARK[4]     = { 10,  12,  15, 255 };
+static const unsigned char CINE_COL_SOLID_BLK[4]   = {  6,   8,  10, 255 };
 static const unsigned char CINE_COL_BG_CARD[4]     = { 28,  31,  38, 235 };
 static const unsigned char CINE_COL_BG_CARD_HI[4]  = { 44,  49,  60, 245 };
 static const unsigned char CINE_COL_BORDER[4]      = { 58,  64,  76, 220 };

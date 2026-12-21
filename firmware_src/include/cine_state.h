@@ -257,6 +257,14 @@ struct cine_app {
     int32_t  dbl_bmp_ready;
     int32_t  dbl_bmp_visible;
     uint8_t  dbl_bmp_wgt[640] __attribute__((aligned(8)));
+
+    /* ---------------- Hardware LCD False Color (VPH 0xF3445000) ---------------- */
+    int32_t   fc_mode;          /* 0=OFF, 1=Rec.709, 2=S-Log3, 3=Atomos, 4=Skin */
+    int32_t   fc_bak_valid;     /* 1 if stock LCD chroma + LUT backed up */
+    uintptr_t fc_panel_va;      /* mmap2 VA of 0xF3445000 */
+    uint32_t  fc_last_ms;       /* watcher tick throttle */
+    uint32_t  fc_bak_yc[4];     /* backup of 0xF344512C..0xF3445138 */
+    uint32_t  fc_bak_lut[3][17];/* backup of 0xF3445400/450/4A0 */
 };
 
 /* Global BSS state (linker places __smod_bss right after .text) */
@@ -296,5 +304,9 @@ void cine_dbl_bmp_set_visible(struct cine_app *app, int vis);
 void cine_tel_init(struct cine_app *app);
 void cine_tel_tick(struct cine_app *app);
 void cine_tel_release_locks(struct cine_app *app);
+
+void cine_fc_set_mode(struct cine_app *app, int mode);
+void cine_fc_tick(struct cine_app *app);
+void cine_fc_render_legend(const struct cine_app *app, struct ui_ctx *ui);
 
 #endif /* CINE_STATE_H */

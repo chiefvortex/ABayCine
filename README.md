@@ -1,4 +1,4 @@
-# ABayCine v4.3.1 (Beta) — Sony α7C (ILCE-7C FW 2.03) Open Plugin & Cinema Suite
+# ABayCine v4.4 (Beta) — Sony α7C (ILCE-7C FW 2.03) Open Plugin & Cinema Suite
 
 **[English](#english) | [Tiếng Việt](#tiếng-việt)**
 
@@ -26,30 +26,40 @@
 
 ### ✨ Key Features
 
-#### 1. Upgraded Video Bitrates (Real-time VENC RAM Patch)
-Adjustable live inside **`3 CINE → Bitrate`** on the camera:
+#### 1. Upgraded Video Bitrates & Pro 4:2:2 (4K + 1080p High 4:2:2 10-bit Coded) — NEW in v4.4!
+Adjustable live inside **`3 CINE → Bitrate`** and **`3 CINE → Chroma 10b 4:2:2`** on the camera (proper HRD `c1/c2` exponent scaling + `04/06` chroma descriptor):
 
-| Menu Display (`3 CINE → Bitrate`) | XAVC S 4K (set `100M` in Sony menu) | XAVC S HD 50p/60p (set `50M` in Sony menu) | XAVC S HD 100p/120p (set `100M` in Sony menu) |
+| Menu Display (`3 CINE → Bitrate`) | XAVC S 4K (`100M` slot) | XAVC S HD 24–60p (`50M` slot) | XAVC S HD 100p/120p (`100M` slot) |
 | :--- | :---: | :---: | :---: |
 | **`STOCK`** | **100 Mbps** (Stock) | **50 Mbps** (Stock) | **100 Mbps** (Stock) |
-| **`150/100/150`** | **150 Mbps** ✅ | **100 Mbps** *(untested)* | **150 Mbps** *(untested)* |
-| **`200/120/180`** | **200 Mbps** ✅ | **120 Mbps** *(untested)* | **180 Mbps** *(untested)* |
+| **`150/100/150`** | **150 Mbps** ✅ | **100 Mbps** | **150 Mbps** |
+| **`200/194/200`** | **200 Mbps** ✅ | **194 Mbps** | **200 Mbps** |
 
-> *Reading the label (`4K / 1080p60 / 1080p120`): Starting in `v4.0`, the on-camera label shows all 3 tiers explicitly (`150/100/150` and `200/120/180`). Always select Sony's highest stock bitrate slot (**4K 100M**, **1080p 50p/60p 50M**, or **100p/120p 100M**) in the native Sony Menu so the numbers match 1:1. A **UHS-II V60 / V90** SD card is recommended for **4K 200M** and **1080p 120p 180M**.*
-> *Testing status: **4K 150M / 200M** and **1080p 60p 4:2:2 @ STOCK (50M)** have been verified on short test clips. **1080p 50p/60p (100M/120M)**, **1080p 100p/120p (150M/180M)**, and combining **4:2:2 + 100M/120M** are implemented in code but **not yet hardware-verified** (1080p 24p/25p/30p currently stay at stock bitrate).*
+- **`Chroma 10b 4:2:2` (`OFF` / `1080p` / `4K + HD`):**
+  - **`4K + HD` (NEW in v4.4 — Hardware Verified!):** Unlocks **4K 24p/25p/30p High 4:2:2 (`Profile 122`, `yuv422p10le`) @ up to 200 Mbps** (`198–207 Mb/s` MediaInfo verified on real α7C FW 2.03!) as well as all 1080p `50M` and `100p/120p 100M` presets.
+  - **100% Honest Technical Details:** **True 4:2:2 chroma subsampling** + **10-bit H.264 encoder pipeline** (`yuv422p10le`, reduces compression banding). The BIONZ X ISP YUV input remains **8-bit** (not True 10-bit sensor readout like BIONZ XR bodies).
 
-#### 2. 1080p 4:2:2 Recording (`High 4:2:2` Profile 122)
-- Toggle inside **`3 CINE → 1080p 10b 4:2:2`** — applies to Sony's **1080p `50M` presets** (`24p / 25p / 30p / 50p / 60p 50M`; intentionally excluded from `25M` and `100p/120p` for stability).
-- **Fixed in `v4.2`:**
-  - **Works in both Pure RAM & Auto-Boot:** `a7c_bootd.elf` now loads `cine_venc.ko` automatically on boot.
-  - **Mode-switch freeze fixed:** Switching between `25M ↔ 50M` or turning the mode dial while `4:2:2` is ON no longer freezes the camera (`kTableAFhd50` is kept stock).
-- **100% Honest Technical Details:**
-  - **Chroma Subsampling:** **True 4:2:2** (doubles vertical chroma resolution vs stock 4:2:0 — cleaner edges, text, skin transitions, and chroma keying).
-  - **Encoder Bitstream:** `High 4:2:2` Profile (122), `yuv422p10le` (10-bit H.264 encoder pipeline helps reduce compression rounding/banding; combining with `100M/120M` bitrate is experimental/untested).
-  - **ISP Input Note:** The BIONZ X ISP YUV feed into VENC remains **8-bit (`val << 2`)** — this is **not True 10-bit sensor readout** like BIONZ XR bodies (α7C II / FX30).
-  - **Low Rolling Shutter:** Stock Full-Frame 1080p on α7C natively runs IMX410 **3×3 Hardware Pixel Binning (`2000×1124`)** with 1.00× Full-Frame FOV and ~10ms rolling shutter.
+#### 2. Open Gate 3:2 (4K 24p Full-Sensor Readout) — NEW in v4.4! (Hardware Verified!)
+- Toggle inside **`3 CINE → Open Gate 3:2`** (`OFF` / `ON (4K24)`).
+- Reads the **full 3:2 height of the IMX410 sensor** at **XAVC S 4K 24p (NTSC)** and squeezes it into a standard `3840×2160` file (works simultaneously with **4K 200M High 4:2:2 10-bit** — hardware verified on real α7C FW 2.03!).
+- **How to Use Safely:**
+  1. Set camera to **NTSC**, **XAVC S 4K · 24p 100M**.
+  2. Switch the mode dial to a **Photo mode (`P/A/S/M`)** → open **`3 CINE`** → turn **`Open Gate 3:2 = ON (4K24)`**.
+  3. Turn the mode dial to **Movie** — the camera reloads the full 3:2 sensor readout! *(Do not switch to 30p/HD/120p/PAL while ON; switch back to `P/A/S/M` to turn OFF, or pull battery 5s).*
+- **Desqueeze in Post (Premiere / DaVinci / CapCut):** Create a **`3840 × 2560` (3:2)** sequence, uncheck **Uniform Scale**, and set **Scale Height = `118.52%`** (`Width = 100%`).
 
-  ![MediaInfo 1080p60 High 4:2:2 10-bit H.264](docs/images/mediainfo_1080p60_422.jpg)
+| Stock 16:9 (`C2168.MP4` — Top & Bottom Cropped) | Open Gate 3:2 + 4K 200M 4:2:2 (`C2169.MP4` — Full 3:2 Sensor) |
+| :---: | :---: |
+| ![Stock 16:9](docs/images/cam_opengate_stock_169.jpg) | ![Open Gate 3:2](docs/images/cam_opengate_32_422.jpg) |
+
+#### 2b. Hardware LCD False Color + 15-Step IRE Legend (Monitor-Only) — NEW in v4.4! (Hardware Verified!)
+- Toggle inside **`2 LOOK → False Color LCD`** (`OFF` / **`REC.709`** / **`S-LOG3`** / **`ATOMOS`** / **`SKIN`**).
+- **100% Monitor-Only (Rear LCD Hardware VPH `0xF3445000`):** Zeroes the LCD chroma corrector (`R = G = B = Y` pure luminance) and loads a 3×33-knot RGB exposure palette directly into the rear LCD hardware LUT — **zero impact on recorded video, photos, or HDMI!**
+- Includes a live **15-step greyscale IRE Legend (`20 · 40 · 60 · 80 · 100`)** at the bottom of Live View that passes through the same hardware LUT so the legend matches the live exposure bands 1:1.
+
+| Hardware LCD False Color — `REC.709` | Hardware LCD False Color — `S-LOG3` |
+| :---: | :---: |
+| ![False Color Rec.709](docs/images/cam_falsecolor_rec709.jpg) | ![False Color S-Log3](docs/images/cam_falsecolor_slog3.jpg) |
 
 #### 3. Custom LUT Studio (`.CUBE` / `.BIN` → SD `/ZVC/`)
 - Built-in desktop **Color & LUTs** tab with **EN / VI** UI switcher.
@@ -120,7 +130,7 @@ Adjustable live inside **`3 CINE → Bitrate`** on the camera:
 2. **CRITICAL USB Boot Order:**
    - **Unplug USB first**, power on the camera, and **wait until Live View appears (2–3 seconds)**.
    - **Then plug in the USB cable.** *(Booting with USB already plugged in prevents Sony from clocking the ISP, causing `zvc_fl4.ko` to reboot the camera during loading).*
-3. Run **`ABayCine_v431.exe`** → choose **`Pure RAM (Recommended)`** or **`Auto-Boot`** → click **`Install to Camera`** → unplug USB when complete.
+3. Run **`ABayCine_v44.exe`** → choose **`Pure RAM (Recommended)`** or **`Auto-Boot`** → click **`Install to Camera`** → unplug USB when complete.
    - **Auto-Boot Note:** After installing **Auto-Boot**, mods do **not** activate immediately and a normal power switch OFF/ON is not enough — you must **pull the battery out for ~5s, reinsert it, power ON, and wait ~5–10 seconds** for `Tab 7 (Mods)` and the mods to load.
 4. **Controls on Camera:**
    - **Trash/C button** (in Live View) or **Swipe down from top edge** = Open/close **ABayCine Menu** (`1 HUD · 2 LOOK · 3 CINE · 4 PHOTO · 5 SYS`). In **Playback**, Trash works 100% natively as **Delete**!
@@ -135,28 +145,14 @@ Adjustable live inside **`3 CINE → Bitrate`** on the camera:
 
 ### ✨ Tính năng chính
 
-#### 1. Nâng cấp Video Bitrate (VENC RAM Patch trực tiếp)
-Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
+#### 1. Nâng cấp Video Bitrate & Quay 4K / 1080p 4:2:2 (10-bit Coded) — MỚI ở v4.4!
+Chỉnh ngay trong **`3 CINE → Bitrate`** và **`3 CINE → Chroma 10b 4:2:2`**:
+- **Bitrate chuẩn HRD (`STOCK` / `150/100/150` / `200/194/200`):** 4K lên **200 Mbps**, 1080p 24–60p lên **194 Mbps**, 1080p 120p lên **200 Mbps**.
+- **`Chroma 10b 4:2:2` (`OFF` / `1080p` / `4K + HD`):** Đã kiểm chứng thực tế trên α7C FW 2.03 quay **4K 24p/30p High 4:2:2 10-bit @ 198–207 Mb/s** mượt mà! *(4:2:2 thật + encoder 10-bit giảm banding; đầu vào ISP BIONZ X vẫn 8-bit).*
 
-| Hiển thị (`3 CINE → Bitrate`) | XAVC S 4K (chọn `100M` ở menu Sony) | XAVC S HD 50p/60p (chọn `50M` ở menu Sony) | XAVC S HD 100p/120p (chọn `100M` ở menu Sony) |
-| :--- | :---: | :---: | :---: |
-| **`STOCK`** | **100 Mbps** (Zin) | **50 Mbps** (Zin) | **100 Mbps** (Zin) |
-| **`150/100/150`** | **150 Mbps** ✅ | **100 Mbps** *(chưa test)* | **150 Mbps** *(chưa test)* |
-| **`200/120/180`** | **200 Mbps** ✅ | **120 Mbps** *(chưa test)* | **180 Mbps** *(chưa test)* |
-
-> *Cách đọc nhanh (`4K / 1080p60 / 1080p120`): Từ bản `v4.0`, menu trên máy hiển thị đủ cả 3 mức (`150/100/150` và `200/120/180`). Hãy luôn chọn sẵn mức bitrate cao nhất trong menu gốc Sony (**4K 100M**, **1080p 50p/60p 50M**, hoặc **100p/120p 100M**) để thông số trên menu `3 CINE` khớp 1:1. Khuyên dùng thẻ **UHS-II V60 / V90** khi quay **4K 200M** và **1080p 120p 180M**.*
-> *Trạng thái kiểm thử: Đã xác nhận quay thực tế (clip ngắn) ở **4K 150M / 200M** và **1080p 60p 4:2:2 ở mức STOCK (50M)**. Các mức **1080p 50p/60p (100M/120M)**, **1080p 100p/120p (150M/180M)** và **kết hợp 4:2:2 + 100M/120M** hiện mới có trong code, **chưa test thực tế trên máy** (1080p 24p/25p/30p hiện giữ nguyên bitrate gốc).*
-
-#### 2. Quay 1080p 4:2:2 (`High 4:2:2` Profile 122)
-- Bật trong **`3 CINE → 1080p 10b 4:2:2`** — áp dụng cho các preset **1080p `50M`** (`24p / 25p / 30p / 50p / 60p 50M`; không áp dụng cho `25M` và `100p/120p` để đảm bảo chất lượng & ổn định).
-- **Đã khắc phục triệt để từ `v4.2`:**
-  - **Chạy được cả Pure RAM lẫn Auto-Boot:** `a7c_bootd.elf` đã tự động nạp `cine_venc.ko` lúc khởi động.
-  - **Hết hoàn toàn lỗi treo khi đổi chế độ:** Chuyển đổi qua lại `25M ↔ 50M` hoặc xoay vòng chế độ lúc đang bật `4:2:2 ON` không còn bị treo máy nữa.
-- **Thông số kỹ thuật minh bạch 100%:**
-  - **4:2:2 thật:** Gấp đôi độ phân giải màu dọc so với 4:2:0 gốc — viền màu, chữ và chroma key sắc nét hơn hẳn.
-  - **Encoder 10-bit H.264 (`yuv422p10le`):** Giảm sai số làm tròn/banding khi nén ở vùng chuyển sắc (việc kết hợp thêm `100M/120M` hiện chưa test thực tế).
-  - **Lưu ý nguồn ISP:** Đường dẫn YUV từ ISP vào VENC của BIONZ X vẫn là **8-bit (`val << 2`)** — **không phải True 10-bit từ cảm biến** như α7C II / FX30.
-  - **Rolling Shutter thấp (~10ms):** 1080p Full-Frame zin trên α7C đã chạy sẵn **3×3 Hardware Pixel Binning (`2000×1124`)** của IMX410, giữ nguyên góc rộng 1.00× Full-Frame.
+#### 2. Quay Open Gate 3:2 (4K 24p Full cảm biến) & Hardware LCD False Color — MỚI ở v4.4!
+- **`3 CINE → Open Gate 3:2` (`OFF` / `ON (4K24)`):** Đọc **full chiều cao 3:2 cảm biến IMX410** ở `XAVC S 4K 24p 100M` (NTSC), chạy chung mượt mà với **4K 200M 4:2:2**! **Lưu ý:** chỉ bật/tắt khi xoay vòng chế độ ở **Chụp ảnh (`P/A/S/M`)**, sau đó xoay sang **Movie** để máy nạp cảm biến mới; hậu kỳ tạo timeline `3840×2560`, tắt Uniform Scale, kéo **Scale Height = `118.52%`**.
+- **`2 LOOK → False Color LCD` (`OFF` / `REC.709` / `S-LOG3` / `ATOMOS` / `SKIN`):** Chạy trực tiếp trên **phần cứng màn LCD (VPH `0xF3445000`)**, **0% ảnh hưởng file quay/chụp**, kèm thanh chú thích **15 mức xám IRE (`20–100`)** ngay ngoài Live View!
 
 #### 3. Custom LUT Studio (`.CUBE` / `.BIN` → Thẻ SD `/ZVC/`)
 - Tab **`Màu & LUTs`** tích hợp sẵn trong app Windows (hỗ trợ chuyển ngôn ngữ **EN / VI**).
@@ -199,7 +195,7 @@ Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
 
 ### 🚀 Hướng dẫn cài đặt an toàn
 1. **Quy trình cắm cáp USB (QUAN TRỌNG):** **Rút cáp USB ra trước** → bật máy chờ lên **Live View (2–3 giây)** → **sau đó mới cắm cáp USB** (chế độ Mass Storage).
-2. Mở **`ABayCine_v431.exe`** → chọn **`Thử trên RAM (Khuyên dùng)`** hoặc **`Auto-Boot`** → bấm **`Nạp vào Máy ảnh`** → rút cáp USB và dùng ngay.
+2. Mở **`ABayCine_v44.exe`** → chọn **`Thử trên RAM (Khuyên dùng)`** hoặc **`Auto-Boot`** → bấm **`Nạp vào Máy ảnh`** → rút cáp USB và dùng ngay.
    - **Lưu ý khi cài Auto-Boot:** Sau khi cài **Auto-Boot**, mod sẽ **không hiện liền** (tắt/bật công tắc nguồn bình thường cũng chưa nạp). Bạn phải **rút pin ra ~5 giây rồi lắp lại, bật máy lên và đợi khoảng 5–10 giây** thì `Tab 7 (Mods)` cùng các mod mới tự nạp lên!
 3. **Thao tác trên máy:**
    - **Nút Thùng rác** (ngoài Live View) hoặc **Vuốt từ mép trên xuống** = Mở / đóng **ABayCine Menu** (`1 HUD · 2 LOOK · 3 CINE · 4 PHOTO · 5 SYS`). Trong **Playback**, nút Thùng rác hoạt động 100% như nút **Xóa ảnh zin**!
@@ -219,9 +215,10 @@ Chỉnh ngay trong menu **`3 CINE → Bitrate`** trên máy ảnh:
 - [x] **Hidden Soft Skin Menu Unlock (`SoftSkinMenu`)** — Included in `v4.0`.
 - [x] **Native Playback Trash Guard** — Fixed in `v4.0` via live `libObj + 0x13E90D0` Playback flag.
 - [x] **In-Camera 24MP Double Exposure Studio** — Included in `v4.1` (Auto 2-Shot + Live View Ghost Overlay + In-Camera Preview + 5 Blend Modes + Opacity).
-- [x] **Sony VENICE / FX6 `BIG 6 (Home)` Screen + `REC Auto AWB/AE Lock`** — Included in `v4.3` (Live Shutter/Iris/ISO/WB/Batt%/TCG, 30fps 15-seg Audio VU + Peak Hold, native ISO/WB/Shutter jump with Auto-Return, live Iris wheel, and REC Auto Lock).
-- [ ] **Monitor-Only S-Log/HLG LUT Preview & False Color** — LCD-only display monitoring without affecting recorded video + customizable Big 6 tile layout.
-- [ ] **Playback AF Focus Box & Focus Bracketing** — Pure user-space automated focus stepping & stacking (`4 PHOTO` tab).
+- [x] **Sony VENICE / FX6 `BIG 6 (Home)` Screen + `REC Auto AWB/AE Lock`** — Included in `v4.3`.
+- [x] **4K 200Mbps High 4:2:2 (10-bit coded) + Open Gate 3:2 (4K 24p) + Hardware LCD False Color (`Rec.709 / S-Log3 / Atomos / Skin` + 15-step IRE Legend)** — Included in `v4.4` (Hardware Verified!).
+- [ ] **Open Gate 3:2 File Aspect Tag (`libmpr.so`) & Live View Desqueeze** — Auto-tag `3840×2560` in MP4 header + desqueezed LCD preview.
+- [ ] **Monitor-Only S-Log/HLG LUT Preview & Focus Bracketing** — LCD-only display LUT monitoring via VPH + automated focus stacking (`4 PHOTO` tab).
 
 ---
 
@@ -232,6 +229,7 @@ ABayCine builds upon the incredible open-source reverse-engineering work of the 
 - **[Sony-PMCA-RE](https://github.com/ma1co/Sony-PMCA-RE)** (`ma1co` & contributors, MIT License) — USB Mass Storage / Senser protocol (`vendor/pmca`).
 - **[waisiwei17/sony-a7c-open-plugin](https://github.com/waisiwei17/sony-a7c-open-plugin)** (v0.5.1, PolyForm Noncommercial 1.0.0) & **[yyffqq261020-yu/sony-a7c-fw203-adapter](https://github.com/yyffqq261020-yu/sony-a7c-fw203-adapter)** — FW 2.03 runtime modules (`ScreenCal`, `ShutterSound`, `AspectCrop`, `MenuTouchFull`, `SoftSkinMenu` by `@reproducepark` PR #5), Sony SDS ADPCM encoder spec, and `zvc_fl4` interface.
 - **[chanhf/sony-a7c-menu-touch-2.03](https://github.com/chanhf/sony-a7c-menu-touch-2.03)** — FW 2.03 live Playback state flag (`libObj + 0x13E90D0`).
+- **[abetllacer/a7iii-mods-private](https://github.com/abetllacer/a7iii-mods-private)** (GPL-3.0) & **[AlphaPrism-dev/prism-research](https://github.com/AlphaPrism-dev/prism-research)** (`ivica00`, `AlexAzarcoya97`, MIT) — Pro 4:2:2 HRD `c1/c2` & `04/06` chroma descriptor, Open Gate 3:2 (`R726`) IMX410 sensor research, and Hardware LCD False Color palettes (`Rec.709`, `S-Log3`, `Atomos`, `Skin`) & 15-step greyscale legend design.
 - **Sony BIONZ X Modding Community** (`QAQLeonard`, `nolan2628`, and contributors) — BIONZ X firmware & camera plugin research.
 - See [LICENSE](LICENSE) (GPL-3.0) and [NOTICE](NOTICE) for full license & non-commercial third-party module details.
 

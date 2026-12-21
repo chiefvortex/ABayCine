@@ -167,6 +167,11 @@ static void cine_tick(void *self) {
         cine_tel_tick(app);
     }
 
+    /* 3d. Hardware LCD False Color watcher (re-applies if Sony resets panel after EVF) */
+    if (app->fc_mode > 0) {
+        cine_fc_tick(app);
+    }
+
     /* 4. Redraw only when dirty */
     if (app->dirty) {
         app->dirty = 0u;
