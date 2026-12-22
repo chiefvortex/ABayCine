@@ -1,4 +1,4 @@
-# ABayCine v4.4 (Beta) — Sony α7C (ILCE-7C FW 2.03) Open Plugin & Cinema Suite
+# ABayCine v4.4.1 (Beta) — Sony α7C (ILCE-7C FW 2.03) Open Plugin & Cinema Suite
 
 **[English](#english) | [Tiếng Việt](#tiếng-việt)**
 
@@ -47,7 +47,7 @@ Adjustable live inside **`3 CINE → Bitrate`** and **`3 CINE → Chroma 10b 4:2
   2. Switch the mode dial to a **Photo mode (`P/A/S/M`)** → open **`3 CINE`** → turn **`Open Gate 3:2 = ON (4K24)`**.
   3. Turn the mode dial to **Movie** — the camera reloads the full 3:2 sensor readout!
   - **Why not toggle in Movie mode or switch to 30p/HD/120p/PAL while ON?** The IMX410 sensor & DFE pipeline only load these timing/window tables when entering Movie mode, and R726 targets the 4K 24p NTSC timing path. Toggling while already in Movie Live View/REC — or switching to 30p/HD/120p/PAL while ON — causes mismatched sensor/FE timing, leading to **no effect, glitches, or a camera freeze**. *(100% Pure RAM: if it ever freezes, pull battery → flip power ON 5s to drain capacitor → OFF → wait 10s → reinsert battery to return to 100% stock.)*
-- **Desqueeze in Post (Premiere / DaVinci / CapCut):** Create a **`3840 × 2560` (3:2)** sequence, uncheck **Uniform Scale**, and set **Scale Height = `118.52%`** (`Width = 100%`).
+- **Auto `3:2 File Aspect Tag` (NEW in v4.4.1 — Hardware Verified!):** Automatically hooks `libmpr.so`'s MP4 `tkhd` serializer at runtime to tag Open Gate clips as **`Display aspect ratio : 3:2` (`3840 × 2560`)** (and proxy `1280 × 853`), so media players & NLEs automatically display proper 3:2 proportions! *(For editors that ignore the MP4 display tag, e.g. Premiere Pro: create a `3840 × 2560` sequence, uncheck Uniform Scale, and set Scale Height = `118.52%`.)*
 
 | Stock 16:9 (`C2168.MP4` — Top & Bottom Cropped) | Open Gate 3:2 + 4K 200M 4:2:2 (`C2169.MP4` — Full 3:2 Sensor) |
 | :---: | :---: |
@@ -131,7 +131,7 @@ Adjustable live inside **`3 CINE → Bitrate`** and **`3 CINE → Chroma 10b 4:2
 2. **CRITICAL USB Boot Order:**
    - **Unplug USB first**, power on the camera, and **wait until Live View appears (2–3 seconds)**.
    - **Then plug in the USB cable.** *(Booting with USB already plugged in prevents Sony from clocking the ISP, causing `zvc_fl4.ko` to reboot the camera during loading).*
-3. Run **`ABayCine_v44.exe`** → choose **`Pure RAM (Recommended)`** or **`Auto-Boot`** → click **`Install to Camera`** → unplug USB when complete.
+3. Run **`ABayCine_v441.exe`** → choose **`Pure RAM (Recommended)`** or **`Auto-Boot`** → click **`Install to Camera`** → unplug USB when complete.
    - **Auto-Boot Note & Freeze Recovery:** After installing **Auto-Boot**, pull the battery for ~5s, reinsert it, power ON, and wait ~5–10s for `Tab 7 (Mods)` and the mods to load. If the camera ever **freezes while using Auto-Boot** (e.g. from wrong Open Gate mode switching), **do not panic** — Open Gate, 4:2:2, Bitrate, and False Color **always boot `OFF` (stock)** in RAM; simply run a **Full Cold Reset** (**pull battery → flip power ON 5s to drain capacitor → flip OFF → wait 10s → reinsert battery**) to boot cleanly back to normal. To uninstall Auto-Boot completely, click **`Restore Stock`** in `ABayCine_v44.exe`. *(Always test new Beta features in **Pure RAM** first, and never unplug USB or pull the battery mid-install during Auto-Boot setup — there is no emergency brick-recovery flasher.)*
 4. **Controls on Camera:**
    - **Trash/C button** (in Live View) or **Swipe down from top edge** = Open/close **ABayCine Menu** (`1 HUD · 2 LOOK · 3 CINE · 4 PHOTO · 5 SYS`). In **Playback**, Trash works 100% natively as **Delete**!
@@ -196,7 +196,7 @@ Chỉnh ngay trong **`3 CINE → Bitrate`** và **`3 CINE → Chroma 10b 4:2:2`*
 
 ### 🚀 Hướng dẫn cài đặt an toàn
 1. **Quy trình cắm cáp USB (QUAN TRỌNG):** **Rút cáp USB ra trước** → bật máy chờ lên **Live View (2–3 giây)** → **sau đó mới cắm cáp USB** (chế độ Mass Storage).
-2. Mở **`ABayCine_v44.exe`** → chọn **`Thử trên RAM (Khuyên dùng)`** hoặc **`Auto-Boot`** → bấm **`Nạp vào Máy ảnh`** → rút cáp USB và dùng ngay.
+2. Mở **`ABayCine_v441.exe`** → chọn **`Thử trên RAM (Khuyên dùng)`** hoặc **`Auto-Boot`** → bấm **`Nạp vào Máy ảnh`** → rút cáp USB và dùng ngay.
    - **Lưu ý Auto-Boot & Cách xử lý khi treo máy:** Sau khi cài **Auto-Boot**, bạn phải **rút pin ~5s rồi lắp lại, bật máy và đợi ~5–10 giây** để mod tự nạp. Nếu chẳng may **bị treo máy khi đang dùng Auto-Boot** (ví dụ đổi nhầm mode lúc bật Open Gate), **đừng hoảng** — Open Gate, 4:2:2, Bitrate và False Color **luôn khởi động ở trạng thái `OFF` (zin)** trên RAM; chỉ cần **Full Cold Reset** (**rút pin → gạt nguồn ON 5s xả tụ → gạt OFF → đợi 10s → lắp pin lại**) là máy lên bình thường. Muốn gỡ hẳn Auto-Boot thì cắm USB bấm **`Restore Stock`** trong app. *(Khuyên test tính năng Beta mới bằng **Pure RAM** trước, và tuyệt đối không rút cáp USB hay tháo pin giữa chừng lúc đang nạp/gỡ Auto-Boot vì hiện chưa có công cụ cứu brick phần cứng.)*
 3. **Thao tác trên máy:**
    - **Nút Thùng rác** (ngoài Live View) hoặc **Vuốt từ mép trên xuống** = Mở / đóng **ABayCine Menu** (`1 HUD · 2 LOOK · 3 CINE · 4 PHOTO · 5 SYS`). Trong **Playback**, nút Thùng rác hoạt động 100% như nút **Xóa ảnh zin**!
@@ -217,8 +217,8 @@ Chỉnh ngay trong **`3 CINE → Bitrate`** và **`3 CINE → Chroma 10b 4:2:2`*
 - [x] **Native Playback Trash Guard** — Fixed in `v4.0` via live `libObj + 0x13E90D0` Playback flag.
 - [x] **In-Camera 24MP Double Exposure Studio** — Included in `v4.1` (Auto 2-Shot + Live View Ghost Overlay + In-Camera Preview + 5 Blend Modes + Opacity).
 - [x] **Sony VENICE / FX6 `BIG 6 (Home)` Screen + `REC Auto AWB/AE Lock`** — Included in `v4.3`.
-- [x] **4K 200Mbps High 4:2:2 (10-bit coded) + Open Gate 3:2 (4K 24p) + Hardware LCD False Color (`Rec.709 / S-Log3 / Atomos / Skin` + 15-step IRE Legend)** — Included in `v4.4` (Hardware Verified!).
-- [ ] **Open Gate 3:2 File Aspect Tag (`libmpr.so`) & Live View Desqueeze** — Auto-tag `3840×2560` in MP4 header + desqueezed LCD preview.
+- [x] **4K 200Mbps High 4:2:2 (10-bit coded) + Open Gate 3:2 (4K 24p + Auto `3:2 File Tag`) + Hardware LCD False Color (`Rec.709 / S-Log3 / Atomos / Skin` + 15-step IRE Legend)** — Included in `v4.4 / v4.4.1` (Hardware Verified!).
+- [ ] **Open Gate Live View Desqueeze & 6K Oversampled 4K 30p (No 1.2× Crop)** — Desqueezed rear LCD preview while shooting Open Gate + uncropped 4K 30p.
 - [ ] **Monitor-Only S-Log/HLG LUT Preview & Focus Bracketing** — LCD-only display LUT monitoring via VPH + automated focus stacking (`4 PHOTO` tab).
 
 ---

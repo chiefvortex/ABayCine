@@ -117,6 +117,7 @@ static void cine_menu_activate_item(struct cine_app *app, int tab, int item) {
             }
         } else {
             app->venc_opengate = !app->venc_opengate;
+            if (app->venc_opengate) (void)cine_ogtag_install(app);
             (void)venc_send_cmd('G', app->venc_opengate ? '1' : '0');
         }
     } else if (tab == CM_TAB_PHOTO) {
@@ -345,7 +346,9 @@ static void get_item_label_val(const struct cine_app *app, int tab, int item,
             (void)cine_str_append(val_buf, 0, val_cap, lm);
         } else {
             *out_name = "Open Gate 3:2";
-            (void)cine_str_append(val_buf, 0, val_cap, app->venc_opengate ? "ON (4K24)" : "OFF");
+            const char *om = "OFF";
+            if (app->venc_opengate) om = app->og_tkhd_hooked ? "ON 3:2 TAG" : "ON (4K24)";
+            (void)cine_str_append(val_buf, 0, val_cap, om);
         }
     } else if (tab == CM_TAB_PHOTO) {
         if (item == 0) {

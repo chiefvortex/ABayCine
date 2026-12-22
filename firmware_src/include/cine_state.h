@@ -265,6 +265,11 @@ struct cine_app {
     uint32_t  fc_last_ms;       /* watcher tick throttle */
     uint32_t  fc_bak_yc[4];     /* backup of 0xF344512C..0xF3445138 */
     uint32_t  fc_bak_lut[3][17];/* backup of 0xF3445400/450/4A0 */
+
+    /* ---------------- Open Gate 3:2 libmpr.so tkhd File Tag Hook ---------------- */
+    int32_t   og_tkhd_hooked;   /* 1 if libmpr.so tkhd serializer hooked */
+    uintptr_t og_tkhd_site;     /* live VA in libmpr.so */
+    uintptr_t og_tkhd_tramp;    /* mmap2 RWX replay trampoline */
 };
 
 /* Global BSS state (linker places __smod_bss right after .text) */
@@ -308,5 +313,7 @@ void cine_tel_release_locks(struct cine_app *app);
 void cine_fc_set_mode(struct cine_app *app, int mode);
 void cine_fc_tick(struct cine_app *app);
 void cine_fc_render_legend(const struct cine_app *app, struct ui_ctx *ui);
+
+int cine_ogtag_install(struct cine_app *app);
 
 #endif /* CINE_STATE_H */
