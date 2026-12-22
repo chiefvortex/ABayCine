@@ -124,6 +124,64 @@ def _trilinear(table: list[tuple[float, float, float]], size: int, r: float, g: 
     return (res[0], res[1], res[2])
 
 
+def _rgb_to_ycbcr709(r: float, g: float, b: float) -> tuple[float, float, float]:
+    """Convert normalized sRGB to BT.709 full-range YCbCr (Y in 0..1, Cb/Cr centered at 0)."""
+    y = 0.2126 * r + 0.7152 * g + 0.0722 * b
+    cb = (b - y) / 1.8556
+    cr = (r - y) / 1.5748
+    return (y, cb, cr)
+
+
+def _ycbcr709_to_rgb(y: float, cb: float, cr: float) -> tuple[float, float, float]:
+    """Convert BT.709 full-range YCbCr back to normalized sRGB (unclamped)."""
+    r = y + 1.5748 * cr
+    b = y + 1.8556 * cb
+    g = (y - 0.2126 * r - 0.0722 * b) / 0.7152
+    return (r, g, b)
+
+
+def _build_residual_grid(
+    table: list[tuple[float, float, float]],
+    size: int,
+    matrix: list[int],
+) -> list[int]:
+    """Build 405-word (5x9x9) BIONZ X YCbCr residual grid from a 3D .cube LUT."""
+    def clamp(v: float, lo: float, hi: float) -> float:
+        return lo if v < lo else hi if v > hi else v
+
+    grid: list[int] = []
+    for yi in range(5):
+        y_in = yi * 0.25
+        for cbi in range(-4, 5):
+            cb_in = cbi * 0.10
+            for cri in range(-4, 5):
+                cr_in = cri * 0.10
+                # BT.709 YCbCr -> sRGB
+                r_in, g_in, b_in = _ycbcr709_to_rgb(y_in, cb_in, cr_in)
+                r_in = clamp(r_in, 0.0, 1.0)
+                g_in = clamp(g_in, 0.0, 1.0)
+                b_in = clamp(b_in, 0.0, 1.0)
+
+                # Evaluate 3D cube LUT and matrix prediction
+                ro, go, bo = _trilinear(table, size, r_in, g_in, b_in)
+                mr = (matrix[0] * r_in + matrix[1] * g_in + matrix[2] * b_in) / 1024.0
+                mg = (matrix[3] * r_in + matrix[4] * g_in + matrix[5] * b_in) / 1024.0
+                mb = (matrix[6] * r_in + matrix[7] * g_in + matrix[8] * b_in) / 1024.0
+                mr = clamp(mr, 0.0, 1.0)
+                mg = clamp(mg, 0.0, 1.0)
+                mb = clamp(mb, 0.0, 1.0)
+
+                y_tgt, cb_tgt, cr_tgt = _rgb_to_ycbcr709(ro, go, bo)
+                y_mat, cb_mat, cr_mat = _rgb_to_ycbcr709(mr, mg, mb)
+
+                dy = max(-63, min(63, int(round((y_tgt - y_mat) * 64.0))))
+                dcb = max(-63, min(63, int(round((cb_tgt - cb_mat) * 127.0))))
+                dcr = max(-63, min(63, int(round((cr_tgt - cr_mat) * 127.0))))
+                word = ((dcr & 0x7F) << 16) | ((dcb & 0x7F) << 8) | (dy & 0x7F)
+                grid.append(word)
+    return grid
+
+
 def _solve_3x3(A: list[list[float]], b: list[float]) -> list[float]:
     """Gaussian elimination for 3x3 linear system."""
     M = [A[i][:] + [b[i]] for i in range(3)]
@@ -215,6 +273,9 @@ def parse_cube_file(path: str) -> dict[str, Any]:
                     s_in.append((r, g, b))
                     s_out.append(_trilinear(table, size_3d, r, g, b))
         matrix = _fit_color_matrix(s_in, s_out)
+        # 3. Build 405-word hardware residual grid (5x9x9 YCbCr) for full 3D look
+        grid = _build_residual_grid(table, size_3d, matrix)
+        has_grid = 1 if any(grid) else 0
     elif size_1d > 1 and len(rows) >= size_1d:
         table = rows[:size_1d]
         gamma = []
@@ -229,6 +290,8 @@ def parse_cube_file(path: str) -> dict[str, Any]:
             lum = 0.2126 * ro + 0.7152 * go + 0.0722 * bo
             gamma.append(max(0, min(1023, int(round(lum * 1023.0)))))
         matrix = [1024, 0, 0, 0, 1024, 0, 0, 0, 1024]
+        has_grid = 0
+        grid = [0] * 405
     else:
         raise ValueError(f"Không nhận diện được bảng LUT hợp lệ trong {p.name}")
 
@@ -241,8 +304,8 @@ def parse_cube_file(path: str) -> dict[str, Any]:
         "matrix": matrix,
         "chroma": [0, 0, 0, 0, 128, 128, 128, 128],
         "gamma": gamma,
-        "has_grid": 0,
-        "grid": [0] * 405,
+        "has_grid": has_grid,
+        "grid": grid,
     }
 
 

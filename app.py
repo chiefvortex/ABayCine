@@ -6,6 +6,7 @@ from __future__ import annotations
 import base64
 import json
 import re
+import shutil
 from pathlib import Path
 import webview
 from fw203_deployer import FW203Deployer, check_camera_usb, resource_dir
@@ -103,6 +104,45 @@ class Api:
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
+    def install_56_packs_to_sd(self, sd_root: str) -> dict:
+        """Copy all 4 pre-built 56-film-sim ZVLOOK01 packs into <sd_root>/ZVC/."""
+        try:
+            if not sd_root:
+                return {"ok": False, "error": "Chưa chọn ổ thẻ nhớ SD! / No SD drive selected."}
+            drive_path = Path(sd_root)
+            if not drive_path.exists():
+                return {"ok": False, "error": f"SD drive not found: {sd_root}"}
+            pack_dir = resource_dir() / "lut_packs_56"
+            if not pack_dir.is_dir():
+                pack_dir = Path(__file__).resolve().parent / "lut_packs_56"
+            if not pack_dir.is_dir():
+                return {"ok": False, "error": f"Bundled pack folder missing: {pack_dir}"}
+            pack_files = sorted(pack_dir.glob("*.BIN")) or sorted(pack_dir.glob("*.bin"))
+            if not pack_files:
+                return {"ok": False, "error": f"No .BIN packs found in {pack_dir}"}
+            zvc_dir = drive_path / "ZVC"
+            zvc_dir.mkdir(parents=True, exist_ok=True)
+            copied = []
+            total_bytes = 0
+            for src in pack_files:
+                with src.open("rb") as fh:
+                    if fh.read(8) != lut_studio.ZVC_HDR_MAGIC:
+                        return {"ok": False, "error": f"Invalid ZVLOOK01 pack: {src.name}"}
+                dst = zvc_dir / src.name
+                shutil.copy2(src, dst)
+                size = dst.stat().st_size
+                total_bytes += size
+                copied.append({"name": src.name, "bytes": size, "path": str(dst)})
+            return {
+                "ok": True,
+                "path": str(zvc_dir),
+                "count": len(copied),
+                "bytes": total_bytes,
+                "files": copied,
+            }
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+
     def export_lut_bin(self, looks: list) -> dict:
         if not self._window:
             return {"ok": False, "error": "Window not ready"}
@@ -173,8 +213,8 @@ def main() -> None:
         url=ui_path.as_uri(),
         js_api=api,
         width=960,
-        height=640,
-        resizable=False,
+        height=740,
+        resizable=True,
         background_color="#0b0e14",
     )
     api.set_window(win)

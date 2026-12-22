@@ -113,7 +113,7 @@ def main() -> None:
         "--off", "cine_life",
         "--auto-on",
         "--bss", "98304",
-        "--data-symbol", "zvc_look_packets",
+        "--data-symbol", "cine_lut56_pkts",
         "--data-symbol", "dbl_jpg_qt",
         "--data-symbol", "fc_pal_data",
         "--hook", "0x065a1894:2de9f04184b0044602af0846:cine_event_push_trampoline",

@@ -307,11 +307,69 @@ struct min_fops {
     void *pad[24];
 };
 
+/*
+ * /proc/cine_lut — In-place Slot-1 live 3D LUT updater for zvc_fl4_fw203.ko
+ * Sony's kernel has CONFIG_KALLSYMS_ALL=n, so only TEXT symbols (like zvc_write_hook)
+ * appear in kallsyms. We resolve zvc_write_hook (.text + 0x80c) and read the exact
+ * kernel-relocated pointers to catalog[0] (.text + 0x5f8) and grid_ready[0] (.text + 0x614).
+ */
+#define ZVC_TEXT_OFF_WRITE_HOOK  0x0000080cu
+#define ZVC_TEXT_OFF_LIT_CATALOG 0x000005f8u
+#define ZVC_TEXT_OFF_LIT_GRDY    0x00000614u
+#define ZVC_PKT_BYTES            2048u
+
+static uintptr_t g_zvc_catalog = 0u;
+static uintptr_t g_zvc_grdy    = 0u;
+static uint8_t   g_lut_stage[ZVC_PKT_BYTES];
+
+static int find_zvc_ptrs(void) {
+    if (g_zvc_catalog && g_zvc_grdy) return 1;
+    uintptr_t wh = kallsyms_lookup_name("zvc_write_hook");
+    if (!wh || wh <= ZVC_TEXT_OFF_WRITE_HOOK) return 0;
+    uintptr_t text_base = wh - ZVC_TEXT_OFF_WRITE_HOOK;
+    uintptr_t cat  = *(const volatile uint32_t *)(text_base + ZVC_TEXT_OFF_LIT_CATALOG);
+    uintptr_t grdy = *(const volatile uint32_t *)(text_base + ZVC_TEXT_OFF_LIT_GRDY);
+    if (cat < 0x50000000u || grdy < 0x50000000u) return 0;
+    g_zvc_catalog = cat;
+    g_zvc_grdy    = grdy;
+    printk("cine_venc: linked zvc_fl4 cat=%x grdy=%x\n", (unsigned)cat, (unsigned)grdy);
+    return 1;
+}
+
+static long cine_lut_write(void *file, const char *ubuf, unsigned long count, long long *ppos) {
+    (void)file;
+    (void)ppos;
+    if (!g_copy_from_user || count != ZVC_PKT_BYTES) return -22; /* -EINVAL */
+    if (!find_zvc_ptrs()) return -19; /* -ENODEV */
+    if (g_copy_from_user(g_lut_stage, ubuf, ZVC_PKT_BYTES) != 0u) return -14; /* -EFAULT */
+
+    uint8_t *dst_cat0 = (uint8_t *)g_zvc_catalog;
+    uint8_t *dst_cat1 = (uint8_t *)(g_zvc_catalog + ZVC_PKT_BYTES);
+    uint8_t *dst_grdy = (uint8_t *)g_zvc_grdy;
+    for (unsigned int i = 0u; i < ZVC_PKT_BYTES; i++) {
+        dst_cat0[i] = g_lut_stage[i];
+        dst_cat1[i] = g_lut_stage[i];
+    }
+    /* Keep slot_idx header consistent: slot 0 for cat[0], slot 1 for cat[1] */
+    dst_cat0[0] = 0u; dst_cat0[1] = 0u; dst_cat0[2] = 0u; dst_cat0[3] = 0u;
+    dst_cat1[0] = 1u; dst_cat1[1] = 0u; dst_cat1[2] = 0u; dst_cat1[3] = 0u;
+    for (unsigned int i = 0u; i < 36u; i++) dst_grdy[i] = 0u;
+    __asm__ volatile ("dsb sy" ::: "memory");
+    return (long)ZVC_PKT_BYTES;
+}
+
 static struct min_fops g_fops = {
     .owner  = 0,
     .llseek = 0,
     .read   = 0,
     .write  = cine_venc_write,
+};
+
+static struct min_fops g_lut_fops = {
+    .owner  = 0,
+    .llseek = 0,
+    .read   = 0,
+    .write  = cine_lut_write,
 };
 
 int init_module(void) {
@@ -331,8 +389,11 @@ int init_module(void) {
         printk("cine_venc: proc_create_data failed\n");
         return -12; /* -ENOMEM */
     }
+    if (!pcd("cine_lut", 0666, 0, &g_lut_fops, 0)) {
+        printk("cine_venc: /proc/cine_lut create failed\n");
+    }
 
-    printk("cine_venc: ready (/proc/cine_venc) for A7C FW 2.03\n");
+    printk("cine_venc: ready (/proc/cine_venc + /proc/cine_lut) for A7C FW 2.03\n");
     return 0;
 }
 

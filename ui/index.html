@@ -281,9 +281,51 @@
     .btn-restore:hover:not(:disabled) { background: rgba(244, 63, 94, 0.3); }
     .btn-restore:disabled { opacity: 0.45; cursor: not-allowed; }
 
+    /* Quick Guide & Safety */
+    .guide-card { padding: 9px 12px; }
+    .guide-card .card-title { font-size: 13px; margin-bottom: 1px; }
+    .guide-card .card-sub { font-size: 10.5px; margin-bottom: 6px; }
+    .guide-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 7px;
+    }
+    .guide-item {
+      display: flex;
+      align-items: flex-start;
+      gap: 7px;
+      padding: 7px 9px;
+      border-radius: 8px;
+      background: #10141d;
+      border: 1px solid var(--border);
+      line-height: 1.3;
+    }
+    .guide-item.warn {
+      background: rgba(245, 176, 65, 0.07);
+      border-color: rgba(245, 176, 65, 0.28);
+    }
+    .guide-item.sos {
+      background: rgba(244, 63, 94, 0.07);
+      border-color: rgba(244, 63, 94, 0.28);
+    }
+    .guide-ico {
+      width: 22px;
+      height: 22px;
+      border-radius: 6px;
+      display: grid;
+      place-items: center;
+      font-size: 12px;
+      flex-shrink: 0;
+      background: rgba(232, 132, 76, 0.14);
+      color: var(--accent-2);
+    }
+    .guide-name { font-size: 11.5px; font-weight: 700; color: #f1f5f9; margin-bottom: 2px; }
+    .guide-text { font-size: 10.5px; color: #a9b4c4; }
+    .guide-text b { color: #e2e8f0; font-weight: 600; }
+
     .console-card {
       flex: 1;
-      min-height: 115px;
+      min-height: 100px;
       display: flex;
       flex-direction: column;
       background: #090c11;
@@ -428,6 +470,13 @@
       cursor: pointer;
     }
     .btn-pack:hover { border-color: rgba(255, 255, 255, 0.22); }
+    .btn-packs56 {
+      border-color: rgba(45, 212, 191, 0.55);
+      background: linear-gradient(135deg, rgba(45, 212, 191, 0.18), rgba(31, 100, 168, 0.18));
+      color: #5eead4;
+      font-weight: 700;
+    }
+    .btn-packs56:hover { border-color: #2dd4bf; color: #ccfbf1; }
 
     .lut-right {
       display: flex;
@@ -667,6 +716,34 @@
           </div>
         </div>
 
+        <div class="card guide-card">
+          <div class="card-title" id="guideTitle">Quick Guide &amp; Safety</div>
+          <div class="card-sub" id="guideSub">Read before deploying — 3 rules to keep your α7C safe.</div>
+          <div class="guide-grid">
+            <div class="guide-item">
+              <span class="guide-ico">🔌</span>
+              <div>
+                <div class="guide-name" id="guideUsbTitle">1. USB Boot Order</div>
+                <div class="guide-text" id="guideUsbText"><b>Unplug USB</b> → Power ON camera to <b>Live View</b> → then plug USB.</div>
+              </div>
+            </div>
+            <div class="guide-item warn">
+              <span class="guide-ico">🎬</span>
+              <div>
+                <div class="guide-name" id="guideOgTitle">2. Open Gate 3:2 Rule</div>
+                <div class="guide-text" id="guideOgText">Toggle Open Gate ON/OFF <b>only in Photo mode (P/A/S/M)</b>, then switch to <b>Movie 4K 24p NTSC</b>.</div>
+              </div>
+            </div>
+            <div class="guide-item sos">
+              <span class="guide-ico">🧊</span>
+              <div>
+                <div class="guide-name" id="guideResetTitle">3. Full Cold Reset</div>
+                <div class="guide-text" id="guideResetText">If frozen: pull battery → power ON <b>5s</b> → power OFF → wait <b>10s</b> → reinsert battery.</div>
+              </div>
+            </div>
+          </div>
+        </div>
+
         <div class="restore-bar">
           <div>
             <h3>Restore 100% Stock</h3>
@@ -765,6 +842,7 @@
             </div>
             <button class="btn-push" onclick="pushToSD()">⬆ Push to /ZVC/ABAYCINE.BIN</button>
             <button class="btn-pack" onclick="exportBin()">⟳ Convert &amp; Save As (.BIN)</button>
+            <button id="btnInstall56Packs" class="btn-pack btn-packs56" onclick="install56PacksToSD()">⚡ Install 56 3D Film Packs → SD</button>
           </div>
 
           <!-- Right Preview + Curve + Matrix -->
@@ -854,12 +932,23 @@
         restTitle: 'Restore 100% Stock',
         restSub: 'Removes <code>/etc/ld.so.preload</code> &amp; <code>/setting/a7c_boot</code>. Set <b>Soft Skin Effect → Off</b> on camera before restoring.',
         btnRestore: 'Restore Stock',
+        guideTitle: 'Quick Guide & Safety',
+        guideSub: 'Read before deploying — 3 rules to keep your α7C safe.',
+        guideUsbTitle: '1. USB Boot Order',
+        guideUsbText: '<b>Unplug USB</b> → Power ON camera to <b>Live View</b> → then plug USB.',
+        guideOgTitle: '2. Open Gate 3:2 Rule',
+        guideOgText: 'Toggle Open Gate ON/OFF <b>only in Photo mode (P/A/S/M)</b>, then switch to <b>Movie 4K 24p NTSC</b>.',
+        guideResetTitle: '3. Full Cold Reset',
+        guideResetText: 'If frozen: pull battery → power ON <b>5s</b> → power OFF → wait <b>10s</b> → reinsert battery.',
         logReady: '[READY] ABayCine v4.4.1 ready. Power on to Live View, then connect USB (Mass Storage).',
         lutTitle: 'LUT Library (ZVC LOOKS)',
         dropStrong: '⬆ Import .CUBE / .BIN',
         dropSpan: 'Supports 1D/3D .CUBE (17/33/65) &amp; .BIN packs',
         btnPush: '⬆ Push to /ZVC/ABAYCINE.BIN',
         btnPack: '⟳ Convert &amp; Save As (.BIN)',
+        btnPacks56: '⚡ Install 56 3D Film Packs → SD',
+        packs56Done: (c, b, p) => `✓ Installed ${c} 3D packs (${b} B) → ${p}`,
+        packs56NeedSd: 'Select an SD card drive first.',
         btnPhoto: '🖼 Load Photo',
         btnChart: '↺ Chart',
         tagOrig: 'Original (Stock)',
@@ -913,12 +1002,23 @@
         restTitle: 'Khôi phục về zin 100%',
         restSub: 'Xóa sạch <code>/etc/ld.so.preload</code> &amp; <code>/setting/a7c_boot</code>. Nhớ tắt <b>Soft Skin Effect → Off</b> trên máy trước khi về zin.',
         btnRestore: 'Về zin 100%',
+        guideTitle: 'Hướng Dẫn Nhanh & An Toàn',
+        guideSub: 'Đọc trước khi nạp — 3 quy tắc giữ an toàn cho α7C của bạn.',
+        guideUsbTitle: '1. Thứ tự cắm USB',
+        guideUsbText: '<b>Rút cáp USB</b> → Bật máy lên <b>Live View</b> → rồi mới cắm USB.',
+        guideOgTitle: '2. Quy tắc Open Gate 3:2',
+        guideOgText: 'Chỉ bật/tắt Open Gate <b>ở chế độ Ảnh (P/A/S/M)</b>, sau đó chuyển sang <b>Quay phim 4K 24p NTSC</b>.',
+        guideResetTitle: '3. Cold Reset khi máy bị treo',
+        guideResetText: 'Nếu bị treo: tháo pin → bật nguồn <b>5 giây</b> → tắt nguồn → chờ <b>10 giây</b> → lắp pin lại.',
         logReady: '[SẴN SÀNG] ABayCine v4.4.1 sẵn sàng. Bật máy lên Live View rồi cắm cáp USB (Mass Storage).',
         lutTitle: 'Thư viện LUT (ZVC LOOKS)',
         dropStrong: '⬆ Nạp file .CUBE / .BIN',
         dropSpan: 'Hỗ trợ 1D/3D .CUBE (17/33/65) &amp; gói .BIN',
         btnPush: '⬆ Chép vào /ZVC/ABAYCINE.BIN',
         btnPack: '⟳ Chuyển đổi &amp; Lưu file (.BIN)',
+        btnPacks56: '⚡ Chép 56 Màu 3D LUT → Thẻ SD',
+        packs56Done: (c, b, p) => `✓ Đã chép ${c} gói 3D (${b} B) → ${p}`,
+        packs56NeedSd: 'Hãy chọn ổ thẻ nhớ SD trước.',
         btnPhoto: '🖼 Chọn ảnh mẫu',
         btnChart: '↺ Bảng màu',
         tagOrig: 'Gốc (Stock)',
@@ -971,11 +1071,20 @@
       document.querySelector('.restore-bar h3').textContent = t.restTitle;
       document.querySelector('.restore-bar p').innerHTML = t.restSub;
       document.getElementById('btnRestore').textContent = t.btnRestore;
+      document.getElementById('guideTitle').textContent = t.guideTitle;
+      document.getElementById('guideSub').textContent = t.guideSub;
+      document.getElementById('guideUsbTitle').textContent = t.guideUsbTitle;
+      document.getElementById('guideUsbText').innerHTML = t.guideUsbText;
+      document.getElementById('guideOgTitle').textContent = t.guideOgTitle;
+      document.getElementById('guideOgText').innerHTML = t.guideOgText;
+      document.getElementById('guideResetTitle').textContent = t.guideResetTitle;
+      document.getElementById('guideResetText').innerHTML = t.guideResetText;
       document.querySelector('#tabColor .lut-lib h2').textContent = t.lutTitle;
       document.querySelector('#tabColor .drop-btn strong').textContent = t.dropStrong;
       document.querySelector('#tabColor .drop-btn span').innerHTML = t.dropSpan;
       document.querySelector('#tabColor .btn-push').textContent = t.btnPush;
-      document.querySelector('#tabColor .btn-pack').innerHTML = t.btnPack;
+      document.querySelector('#tabColor .btn-pack:not(.btn-packs56)').innerHTML = t.btnPack;
+      document.getElementById('btnInstall56Packs').textContent = t.btnPacks56;
       document.getElementById('btnLoadPhoto').textContent = t.btnPhoto;
       document.getElementById('btnResetChart').textContent = t.btnChart;
       document.querySelector('.tag-l').textContent = t.tagOrig;
@@ -1194,6 +1303,22 @@
         document.getElementById('lutStatus').textContent = `✓ Đã chép ${res.count} LUT (${res.bytes}B) -> ${res.path}`;
       } else {
         document.getElementById('lutStatus').textContent = 'Lỗi: ' + res.error;
+      }
+    }
+
+    async function install56PacksToSD() {
+      if (!window.pywebview || !window.pywebview.api) return;
+      const drive = document.getElementById('sdSelect').value;
+      if (!drive) {
+        document.getElementById('lutStatus').textContent = I18N[lang].packs56NeedSd;
+        return;
+      }
+      document.getElementById('lutStatus').textContent = '...';
+      const res = await window.pywebview.api.install_56_packs_to_sd(drive);
+      if (res.ok) {
+        document.getElementById('lutStatus').textContent = I18N[lang].packs56Done(res.count, res.bytes, res.path);
+      } else {
+        document.getElementById('lutStatus').textContent = 'Error: ' + res.error;
       }
     }
 

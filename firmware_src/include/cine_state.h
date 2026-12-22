@@ -11,9 +11,13 @@
 #define CINE_MAGIC          0x43413733u /* "CA73" */
 #define CINE_HOLD_MS        550u
 
-#define LP_TOTAL_ITEMS      19          /* 0 = Stock, 1..18 = LUT slots */
-#define LP_ROWS             5
-#define LP_NUM_PARAMS       6
+/* LookPicker data layer supports up to 64 look slots (0 = Stock, 1..64 = LUT slots).
+ * zvc_fl4 RTOS currently populates the first ZVC_LOOK_COUNT (18) slots; the
+ * 56-slot 3D LUT FilmSims3D RTOS backend can fill the remaining slots later. */
+#define LP_MAX_SLOTS        64
+#define LP_TOTAL_ITEMS      (LP_MAX_SLOTS + 1)
+#define LP_ROWS             6
+#define LP_NUM_PARAMS       10
 #define LP_PKT_BYTES        2048u
 #define LP_SD_BUF_BYTES     4096u
 
@@ -21,7 +25,7 @@
 enum {
     CINE_VIEW_NONE     = 0,  /* Stock Live View (+ optional Cine HUD overlay) */
     CINE_VIEW_MENU     = 1,  /* Independent floating Cine Menu (does NOT replace Sony Menu) */
-    CINE_VIEW_PICKER   = 2,  /* Independent Cine LookPicker (18 LUTs + 6-axis Tune + SD Import) */
+    CINE_VIEW_PICKER   = 2,  /* Independent Cine LookPicker (Layout A: 4-edge HUD, 10-axis Tune + SD Import) */
     CINE_VIEW_DOUBLE   = 3,  /* In-Camera 24MP Double Exposure Studio */
     CINE_VIEW_DBL_PREV = 4,  /* In-Camera Full-Color Preview of /DOUBLE/DBL_XXXX.JPG */
     CINE_VIEW_BIG6     = 5   /* Full-Screen Sony FX6 / VENICE BIG 6 (Home) Screen */
@@ -77,17 +81,32 @@ enum {
     LP_TAB_COUNT  = 3
 };
 
-/* 6 real hardware ISP axes supported by zvc_fl4_fw203.ko */
+/* LookPicker Category Filter Pills (ALL / FUJI / SONY / CINE / FILM) */
+enum {
+    LP_FILTER_ALL  = 0,
+    LP_FILTER_FUJI = 1,
+    LP_FILTER_SONY = 2,
+    LP_FILTER_CINE = 3,
+    LP_FILTER_FILM = 4,
+    LP_FILTER_COUNT = 5
+};
+
+/* 6 active hardware ISP axes (zvc_fl4_fw203.ko) + 4 extended axes (ready for
+ * the upcoming 10-axis kernel driver; UI-live & state-persisted now). */
 enum {
     PAR_CONTRAST   = 0,
     PAR_HIGHLIGHT  = 1,
     PAR_SHADOW     = 2,
     PAR_FADE       = 3,
     PAR_SATURATION = 4,
-    PAR_STRENGTH   = 5
+    PAR_STRENGTH   = 5,
+    PAR_WB_BA      = 6,  /* -5..+5 Blue <-> Amber */
+    PAR_WB_GM      = 7,  /* -5..+5 Green <-> Magenta */
+    PAR_SPLIT_SH   = 8,  /* -5..+5 Shadow Split Tone */
+    PAR_SPLIT_HI   = 9   /* -5..+5 Highlight Split Tone */
 };
 
-/* Per-slot 6-axis hardware ISP memory */
+/* Per-slot 10-axis Tune memory (keep 4-byte alignment) */
 struct lp_slot_adj {
     int8_t  contrast;   /* -9..+9 */
     int8_t  saturation; /* -9..+9 */
@@ -95,8 +114,12 @@ struct lp_slot_adj {
     int8_t  shadow;     /* -9..+9 */
     uint8_t fade;       /*  0..9  */
     uint8_t strength10; /*  1..10 */
+    int8_t  wb_ba;      /* -5..+5 */
+    int8_t  wb_gm;      /* -5..+5 */
+    int8_t  split_sh;   /* -5..+5 */
+    int8_t  split_hi;   /* -5..+5 */
     uint8_t pad[2];
-};
+} __attribute__((aligned(4)));
 
 /* Thread-safe input event ring (written by EventManager::push hook, drained on UI thread) */
 #define INPUT_Q_CAP 16
@@ -206,29 +229,34 @@ struct cine_app {
     int32_t  opt_swipe_picker; /* 1 = Swipe Left opens LookPicker */
     int32_t  opt_swipe_menu;   /* 1 = Swipe Top opens Cine Menu */
 
-    /* ---------------- Cine LookPicker State (Full 18 LUTs + 6 Tune + SD) ---------------- */
-    int32_t  lp_tab;           /* LP_TAB_LOOKS / TUNE / IMPORT */
-    int32_t  lp_focus_col;     /* 0 = Top tabs, 1 = Content list */
-    int32_t  lp_cursor;        /* 0 = Stock, 1..active_count */
-    int32_t  lp_scroll;        /* rolling 5-row window */
-    int32_t  lp_sel;           /* currently applied LUT slot (0..18) */
-    int32_t  lp_last_sel;      /* last non-zero LUT slot (1..18) */
+    /* ---------------- Cine LookPicker State (Up to 64 LUTs + 10 Tune + SD) ---------------- */
+    int32_t  lp_tab;           /* LP_TAB_LOOKS / IMPORT */
+    int32_t  lp_focus_col;     /* 2-Zone Hardware Focus: 0 = Zone 1 (Brand & Look List), 1 = Zone 2 (Bottom Tune Bar) */
+    int32_t  lp_cursor;        /* 0 = Stock, 1..lp_active_count */
+    int32_t  lp_scroll;        /* rolling 5-row window (index inside active category filter) */
+    int32_t  lp_sel;           /* currently applied LUT slot (0..64) */
+    int32_t  lp_last_sel;      /* last non-zero LUT slot (1..64) */
+    int32_t  lp_filter;        /* LP_FILTER_ALL / FUJI / SONY / CINE / FILM */
+    int32_t  lp_nav_dir;       /* -1/0/+1 last D-pad direction (hold-repeat fast jump) */
+    uint32_t lp_nav_ms;        /* timestamp of last D-pad nav press */
     int32_t  lp_ab_orig;       /* 1 = A/B comparing original Stock */
-    int32_t  lp_tune_idx;      /* 0..5 hardware axis */
-    int32_t  lp_tune_scroll;   /* 0..1 */
-    int32_t  lp_pack_cursor;   /* 0 = Built-in 18, 1..sd.pack_count */
+    int32_t  lp_tune_idx;      /* 0..9 active Tune axis (PAR_*) */
+    int32_t  lp_tune_scroll;   /* Bottom Tune Page: 0 = Page 1/2, 1 = Page 2/2 */
+    int32_t  lp_pack_cursor;   /* 0 = Built-in 56 (3D), 1..sd.pack_count */
     int32_t  lp_pack_scroll;
     int32_t  lp_pack_applied;
     int32_t  lp_catalog_ready;
     int32_t  lp_last_rc;
-    int32_t  lp_active_count;  /* 1..18 */
+    int32_t  lp_active_count;  /* 1..LP_MAX_SLOTS */
     int32_t  lp_custom_pack;   /* 0 = Built-in, 1 = SD Pack */
     uint32_t lp_cur_digest;
+    uint8_t *lp_sd_pkts;       /* mmap2 buffer, up to 18 x 2048 B SD pack packets */
 
     struct lp_slot_adj slot_adj[LP_TOTAL_ITEMS];
     uint8_t  sd_buf[LP_SD_BUF_BYTES] __attribute__((aligned(8)));
     uint8_t  pkt_buf[LP_PKT_BYTES];
     char     look_names[LP_TOTAL_ITEMS][32];
+    uint8_t  look_cat[LP_TOTAL_ITEMS]; /* 0=uncategorized, 1..4 = LP_FILTER_FUJI..FILM */
     char     pack_banner[36];
 
     /* ---------------- In-Camera Double Exposure Studio ---------------- */
@@ -275,6 +303,7 @@ struct cine_app {
 /* Global BSS state (linker places __smod_bss right after .text) */
 extern uint8_t __smod_bss[] __attribute__((visibility("hidden")));
 #define CINE_APP ((struct cine_app *)(void *)__smod_bss)
+_Static_assert(sizeof(struct cine_app) <= 98304, "struct cine_app exceeds 98304-byte SMOD BSS budget");
 
 /* Module APIs */
 void cine_menu_init(struct cine_app *app);
