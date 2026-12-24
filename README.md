@@ -1,13 +1,32 @@
-# ABayCine v4.4.1 (Beta) — Sony α7C (ILCE-7C FW 2.03) Open Plugin & Cinema Suite
+<div align="center">
 
-**[English](#english) | [Tiếng Việt](#tiếng-việt)**
+# 🎬 ABayCine — Sony α7C Open Cinema & Photo Suite
+
+**Pure-RAM Cinema Mod · 56 Built-in 3D LUTs (10-Axis Live Tune) · Open Gate 3:2 · 4K 200M 4:2:2 · Hardware False Color**  
+*Exclusively for **Sony α7C (`ILCE-7C`) Firmware `2.03`** (`39119_08.2026013101`)*
+
+[![Total Downloads](https://img.shields.io/github/downloads/tinthien7918/ABayCine/total?style=for-the-badge&logo=github&color=e8a838&label=Total%20Downloads)](https://github.com/tinthien7918/ABayCine/releases)
+[![Latest Release](https://img.shields.io/github/v/release/tinthien7918/ABayCine?include_prereleases&style=for-the-badge&color=2563eb&label=Latest)](https://github.com/tinthien7918/ABayCine/releases/latest)
+[![v4.5 Downloads](https://img.shields.io/github/downloads/tinthien7918/ABayCine/v4.5/total?style=for-the-badge&color=10b981&label=v4.5%20Downloads)](https://github.com/tinthien7918/ABayCine/releases/tag/v4.5)
+[![GitHub Stars](https://img.shields.io/github/stars/tinthien7918/ABayCine?style=for-the-badge&color=f59e0b)](https://github.com/tinthien7918/ABayCine/stargazers)
+[![License: GPL-3.0](https://img.shields.io/github/license/tinthien7918/ABayCine?style=for-the-badge&color=475569)](LICENSE)
+
+**[⬇️ Download ABayCine v4.5 (Windows .EXE)](https://github.com/tinthien7918/ABayCine/releases/tag/v4.5)** · **[🇬🇧 English](#english)** · **[🇻🇳 Tiếng Việt](#tiếng-việt)** · **[💬 Feedback (#1)](https://github.com/tinthien7918/ABayCine/issues/1)** · **[🟠 r/SonyA7C_Open](https://www.reddit.com/r/SonyA7C_Open/)**
+
+</div>
+
+| ✨ What You Get on Sony α7C FW 2.03 (Hardware-Verified) | Highlights |
+| :--- | :--- |
+| 🎨 **56 Built-in 3D LUTs + 10-Axis Live Tune *(NEW v4.5)*** | Sony CL (12) · Fuji/GR (18) · Kodak/Leica (18) · ARRI/HNCS (8) in RAM + `STR/CON/HI/SHD/FAD/SAT` + `B-A/G-M/SP-S/SP-H` + Luxury HUD |
+| 🎞️ **Open Gate 3:2 + Auto `3:2` MP4 Tag** | Full IMX410 3:2 sensor readout at 4K 24p NTSC (works simultaneously with 4K 200M 4:2:2!) |
+| 🎥 **4K 200Mbps High 4:2:2 (10-bit Coded)** | Up to `200 Mbps` 4K & `194/200 Mbps` 1080p, `High 4:2:2@L5.1` (`yuv422p10le`) |
+| 🌈 **Hardware LCD False Color (Monitor-Only)** | `REC.709 / S-LOG3 / ATOMOS / SKIN` + 15-step IRE Legend directly on rear LCD (`0xF3445000`) |
+| 📟 **Sony VENICE / FX6 `BIG 6` HUD & 24MP Double Exposure** | Live 30fps Audio VU, one-tap native ISO/WB/Shutter, + in-camera 24MP Auto 2-Shot Ghost Overlay |
 
 > [!WARNING]
-> **BETA SOFTWARE / PHIÊN BẢN BETA:** This is an early experimental personal open-source project provided **"as-is"** (so far only tested on short clips; long-duration recording stability & thermals have **not** been thoroughly tested yet). Expect occasional bugs — use at your own risk (Pure RAM mode writes 0 bytes to Flash; pull battery 5s to return to stock).
+> **BETA SOFTWARE / PHIÊN BẢN BETA:** This is an experimental personal open-source project provided **"as-is"** (tested mainly on short clips; long-duration recording stability & thermals have **not** been thoroughly tested yet). Always test in **Pure RAM** mode first (writes 0 bytes to Flash; pull battery 5s to return to 100% stock).
 >
-> *Đây là dự án cá nhân đang ở giai đoạn **Beta** chia sẻ phi lợi nhuận ("as-is"), hiện mới chỉ test thử trên các clip ngắn (chưa kiểm chứng quay dài/nhiệt độ thực chiến). Khuyên dùng chế độ **Pure RAM** (tháo pin 5 giây về zin 100%).*
-
-> **Pure-RAM Cinema Mod, Custom LUT Studio (`.CUBE → .BIN`), and Standalone Windows App exclusively for Sony α7C (`ILCE-7C`) Firmware `2.03` (`39119_08.2026013101`).**
+> *Đây là dự án cá nhân đang ở giai đoạn **Beta** chia sẻ phi lợi nhuận ("as-is"). Khuyên dùng chế độ **Pure RAM** (tháo pin 5 giây về zin 100%).*
 
 ### 📸 Screenshots & Sample
 
@@ -62,11 +81,15 @@ Adjustable live inside **`3 CINE → Bitrate`** and **`3 CINE → Chroma 10b 4:2
 | :---: | :---: |
 | ![False Color Rec.709](docs/images/cam_falsecolor_rec709.jpg) | ![False Color S-Log3](docs/images/cam_falsecolor_slog3.jpg) |
 
-#### 3. Custom LUT Studio (`.CUBE` / `.BIN` → SD `/ZVC/`)
-- Built-in desktop **Color & LUTs** tab with **EN / VI** UI switcher.
-- Import **1D/3D `.CUBE` (17/33/65)** or existing **`ZVLOOK01` `.BIN`** packs.
-- Interactive **Live LUT Preview** (Split A/B slider + Strength), **96-Point BIONZ X Tone Curve**, and **3×3 Color Matrix (+1024)**.
-- Auto-detects Sony SD cards and writes CRC32-verified **`/ZVC/ABAYCINE.BIN`** directly to your card.
+#### 3. 56 Built-in 3D LUTs + 10-Axis Live Tune + Custom 3D `.CUBE` Studio — NEW in v4.5! (Hardware Verified!)
+- **56 Built-in Hardware 3D LUT Film Simulations (Embedded in RAM — No SD Card Required!):**
+  - Full **405-word (`5×9×9`) YCbCr hardware 3D LUTs** baked into the BIONZ X ISP pipeline (saved directly into out-of-camera JPEGs & MP4 video; RAW `.ARW` stays 100% untouched): **Sony Creative Look (12)** · **Fuji & Ricoh GR (18)** · **Kodak / Leica / Lumix (18)** · **ARRI / Hasselblad HNCS (8)**.
+  - Swap or format SD cards freely on shoots without ever losing your 56 built-in film looks!
+- **10 Live Hardware Color Tune Axes (Unlimited Updates via `/proc/cine_lut`):**
+  - **Page 1/2 (Base ISP):** `STR (10–100%)`, `CON (-9..+9)`, `HI (-9..+9)`, `SHD (-9..+9)`, `FAD (0..9)`, `SAT (-9..+9)`.
+  - **Page 2/2 (Extended Real-Time):** `B-A` (Blue↔Amber WB), `G-M` (Green↔Magenta Tint), `SP-S` (Shadow Split Tone), `SP-H` (Highlight Split Tone), plus instant `RESET` and `A/B` compare.
+- **LookPicker Luxury Cinema HUD v3:** Translucent Obsidian Glass 4-edge docks (`alpha=215`) leaving the center Live View 100% open (tap center for instant A/B compare), 10–12px bezel touch safe margins for α7C LCD edges, and smooth 3-zone D-pad/Control Wheel controls.
+- **Desktop 3D `.CUBE` Studio (`Color & LUTs` tab, EN / VI):** Convert any internet **3D `.CUBE` (17/33/65)** into a full **405-word hardware 3D LUT** (`ZVLOOK01` `.BIN` on `SD:/ZVC/`) with full 10-axis tuning on camera, plus 1-click **`Install 56 3D Film Packs → SD`**.
 
 #### 4. In-Camera 24MP Double Exposure Studio (`4 PHOTO` Tab — NEW in v4.1!)
 - **Full 24MP (`6000×4000`) In-Camera Blending** saved directly to **`SD:/DOUBLE/DBL_XXXX.JPG`** (zero PC needed, < 1.2 MB streaming RAM, non-blocking UI).
@@ -131,11 +154,11 @@ Adjustable live inside **`3 CINE → Bitrate`** and **`3 CINE → Chroma 10b 4:2
 2. **CRITICAL USB Boot Order:**
    - **Unplug USB first**, power on the camera, and **wait until Live View appears (2–3 seconds)**.
    - **Then plug in the USB cable.** *(Booting with USB already plugged in prevents Sony from clocking the ISP, causing `zvc_fl4.ko` to reboot the camera during loading).*
-3. Run **`ABayCine_v441.exe`** → choose **`Pure RAM (Recommended)`** or **`Auto-Boot`** → click **`Install to Camera`** → unplug USB when complete.
-   - **Auto-Boot Note & Freeze Recovery:** After installing **Auto-Boot**, pull the battery for ~5s, reinsert it, power ON, and wait ~5–10s for `Tab 7 (Mods)` and the mods to load. If the camera ever **freezes while using Auto-Boot** (e.g. from wrong Open Gate mode switching), **do not panic** — Open Gate, 4:2:2, Bitrate, and False Color **always boot `OFF` (stock)** in RAM; simply run a **Full Cold Reset** (**pull battery → flip power ON 5s to drain capacitor → flip OFF → wait 10s → reinsert battery**) to boot cleanly back to normal. To uninstall Auto-Boot completely, click **`Restore Stock`** in `ABayCine_v44.exe`. *(Always test new Beta features in **Pure RAM** first, and never unplug USB or pull the battery mid-install during Auto-Boot setup — there is no emergency brick-recovery flasher.)*
+3. Run **`ABayCine_v45.exe`** → choose **`Pure RAM (Recommended)`** or **`Auto-Boot`** → click **`Install to Camera`** → unplug USB when complete.
+   - **Auto-Boot Note & Freeze Recovery:** After installing **Auto-Boot**, pull the battery for ~5s, reinsert it, power ON, and wait ~5–10s for `Tab 7 (Mods)` and the mods to load. If the camera ever **freezes while using Auto-Boot** (e.g. from wrong Open Gate mode switching), **do not panic** — Open Gate, 4:2:2, Bitrate, and False Color **always boot `OFF` (stock)** in RAM; simply run a **Full Cold Reset** (**pull battery → flip power ON 5s to drain capacitor → flip OFF → wait 10s → reinsert battery**) to boot cleanly back to normal. To uninstall Auto-Boot completely, click **`Restore Stock`** in `ABayCine_v45.exe`. *(Always test new Beta features in **Pure RAM** first, and never unplug USB or pull the battery mid-install during Auto-Boot setup — there is no emergency brick-recovery flasher.)*
 4. **Controls on Camera:**
    - **Trash/C button** (in Live View) or **Swipe down from top edge** = Open/close **ABayCine Menu** (`1 HUD · 2 LOOK · 3 CINE · 4 PHOTO · 5 SYS`). In **Playback**, Trash works 100% natively as **Delete**!
-   - **Swipe right from left edge** = Open **LookPicker (18 Film LUTs)**.
+   - **Swipe right from left edge** = Open **LookPicker (56 Built-in 3D LUTs + 10-Axis Live Tune)**.
    - **MENU → Tab 7 (`Mods`)** = Access `Screen Cal`, `Soft Skin Menu`, `Shutter Sound`, `Aspect Crop`, `Menu Touch Full`, `Menu A7C2`, and `CineA7C v3`.
    - **Half-press shutter** = Exit overlay immediately.
 
@@ -155,10 +178,13 @@ Chỉnh ngay trong **`3 CINE → Bitrate`** và **`3 CINE → Chroma 10b 4:2:2`*
 - **`3 CINE → Open Gate 3:2` (`OFF` / `ON (4K24)`):** Đọc **full chiều cao 3:2 cảm biến IMX410** ở `XAVC S 4K 24p 100M` (NTSC), chạy chung mượt mà với **4K 200M 4:2:2**! **Lưu ý QUAN TRỌNG:** chỉ bật/tắt khi xoay vòng chế độ ở **Chụp ảnh (`P/A/S/M`)**, sau đó xoay sang **Movie** để máy nạp cảm biến mới; **không bật/tắt khi đang đứng sẵn trong chế độ Quay phim** và **không đổi sang 30p/HD/120p/PAL lúc đang ON** *(vì cảm biến IMX410 chỉ đọc bảng timing lúc vừa vào Movie và bảng R726 chỉ khớp 4K 24p NTSC — làm ngược dễ gây lệch timing, không ăn hiệu ứng hoặc treo máy; nếu lỡ treo chỉ cần rút pin → gạt ON 5s xả tụ → OFF → đợi 10s → lắp pin lại là về zin 100%)*. Hậu kỳ tạo timeline `3840×2560`, tắt Uniform Scale, kéo **Scale Height = `118.52%`**.
 - **`2 LOOK → False Color LCD` (`OFF` / `REC.709` / `S-LOG3` / `ATOMOS` / `SKIN`):** Chạy trực tiếp trên **phần cứng màn LCD (VPH `0xF3445000`)**, **0% ảnh hưởng file quay/chụp**, kèm thanh chú thích **15 mức xám IRE (`20–100`)** ngay ngoài Live View!
 
-#### 3. Custom LUT Studio (`.CUBE` / `.BIN` → Thẻ SD `/ZVC/`)
-- Tab **`Màu & LUTs`** tích hợp sẵn trong app Windows (hỗ trợ chuyển ngôn ngữ **EN / VI**).
-- Import file **`.CUBE` (1D/3D 17/33/65)** hoặc gói **`.BIN` (`ZVLOOK01`)**, xem trước **Live Split A/B Preview**, biểu đồ **Tone Curve 96 điểm** và **Ma trận màu 3×3 (+1024)**.
-- Tự nhận thẻ nhớ SD Sony và chép thẳng gói **`/ZVC/ABAYCINE.BIN`** đã kiểm định CRC32.
+#### 3. 56 Màu 3D LUT Tích Hợp Sẵn + Chỉnh Màu 10 Trục Sống + 3D `.CUBE` Studio — MỚI ở v4.5!
+- **56 màu 3D LUT phần cứng (`405-word`) nạp sẵn trong RAM (không cần thẻ SD!):** Gồm **Sony Creative Look (12)** · **Fuji & Ricoh GR (18)** · **Kodak / Leica / Lumix (18)** · **ARRI / Hasselblad HNCS (8)** — rút thẻ hay format thẻ thoải mái không bao giờ mất màu! (Màu ăn thẳng vào JPEG & MP4, file RAW `.ARW` vẫn giữ nguyên zin).
+- **Đủ 10 trục chỉnh màu sống không giới hạn lần chỉnh (`/proc/cine_lut`):**
+  - **Trang 1/2:** `STR (10–100%)`, `CON`, `HI`, `SHD`, `FAD`, `SAT`.
+  - **Trang 2/2:** `B-A` (Ấm/Lạnh), `G-M` (Xanh/Hồng), `SP-S` (Split Shadow), `SP-H` (Split Highlight), `RESET`, `A/B`.
+- **Giao diện LookPicker Luxury Cinema HUD v3:** 4 cạnh dock kính mờ (`alpha=215`) để trống hoàn toàn vùng giữa Live View (chạm giữa so sánh A/B tức thì), nút cách mép `10–12px` né vùng chết cảm ứng α7C + điều khiển phím cứng/vòng xoay 3 vùng mượt mà.
+- **App Desktop `Màu & LUTs` (EN / VI):** Chuyển mọi file **3D `.CUBE` (17/33/65)** tải trên mạng thành **3D LUT 405-word** chép vào `SD:/ZVC/` (chỉnh được đủ 10 trục ngay trên máy!), kèm nút chép nhanh 56 màu ra thẻ SD.
 
 #### 4. Phơi sáng kép 24MP ngay trên máy (`4 PHOTO` — MỚI ở v4.1!)
 - **Ghép ảnh Double Exposure 24MP (`6000×4000`) trực tiếp trên máy ảnh**, lưu vào **`SD:/DOUBLE/DBL_XXXX.JPG`** (không cần máy tính, chỉ tốn < 1.2 MB RAM).
@@ -196,11 +222,11 @@ Chỉnh ngay trong **`3 CINE → Bitrate`** và **`3 CINE → Chroma 10b 4:2:2`*
 
 ### 🚀 Hướng dẫn cài đặt an toàn
 1. **Quy trình cắm cáp USB (QUAN TRỌNG):** **Rút cáp USB ra trước** → bật máy chờ lên **Live View (2–3 giây)** → **sau đó mới cắm cáp USB** (chế độ Mass Storage).
-2. Mở **`ABayCine_v441.exe`** → chọn **`Thử trên RAM (Khuyên dùng)`** hoặc **`Auto-Boot`** → bấm **`Nạp vào Máy ảnh`** → rút cáp USB và dùng ngay.
+2. Mở **`ABayCine_v45.exe`** → chọn **`Thử trên RAM (Khuyên dùng)`** hoặc **`Auto-Boot`** → bấm **`Nạp vào Máy ảnh`** → rút cáp USB và dùng ngay.
    - **Lưu ý Auto-Boot & Cách xử lý khi treo máy:** Sau khi cài **Auto-Boot**, bạn phải **rút pin ~5s rồi lắp lại, bật máy và đợi ~5–10 giây** để mod tự nạp. Nếu chẳng may **bị treo máy khi đang dùng Auto-Boot** (ví dụ đổi nhầm mode lúc bật Open Gate), **đừng hoảng** — Open Gate, 4:2:2, Bitrate và False Color **luôn khởi động ở trạng thái `OFF` (zin)** trên RAM; chỉ cần **Full Cold Reset** (**rút pin → gạt nguồn ON 5s xả tụ → gạt OFF → đợi 10s → lắp pin lại**) là máy lên bình thường. Muốn gỡ hẳn Auto-Boot thì cắm USB bấm **`Restore Stock`** trong app. *(Khuyên test tính năng Beta mới bằng **Pure RAM** trước, và tuyệt đối không rút cáp USB hay tháo pin giữa chừng lúc đang nạp/gỡ Auto-Boot vì hiện chưa có công cụ cứu brick phần cứng.)*
 3. **Thao tác trên máy:**
    - **Nút Thùng rác** (ngoài Live View) hoặc **Vuốt từ mép trên xuống** = Mở / đóng **ABayCine Menu** (`1 HUD · 2 LOOK · 3 CINE · 4 PHOTO · 5 SYS`). Trong **Playback**, nút Thùng rác hoạt động 100% như nút **Xóa ảnh zin**!
-   - **Vuốt từ mép trái sang** = Mở nhanh **LookPicker (18 Film LUTs)**.
+   - **Vuốt từ mép trái sang** = Mở nhanh **LookPicker (56 màu 3D LUT + 10 trục sống)**.
    - **MENU → Tab 7 (`Mods`)** = Truy cập `Screen Cal`, `Soft Skin Menu`, `Shutter Sound`, `Aspect Crop`, `Menu Touch Full`, `Menu A7C2` và `CineA7C v3`.
    - **Nhấn nửa cò chụp** = Thoát menu nổi ngay lập tức.
 
@@ -218,8 +244,10 @@ Chỉnh ngay trong **`3 CINE → Bitrate`** và **`3 CINE → Chroma 10b 4:2:2`*
 - [x] **In-Camera 24MP Double Exposure Studio** — Included in `v4.1` (Auto 2-Shot + Live View Ghost Overlay + In-Camera Preview + 5 Blend Modes + Opacity).
 - [x] **Sony VENICE / FX6 `BIG 6 (Home)` Screen + `REC Auto AWB/AE Lock`** — Included in `v4.3`.
 - [x] **4K 200Mbps High 4:2:2 (10-bit coded) + Open Gate 3:2 (4K 24p + Auto `3:2 File Tag`) + Hardware LCD False Color (`Rec.709 / S-Log3 / Atomos / Skin` + 15-step IRE Legend)** — Included in `v4.4 / v4.4.1` (Hardware Verified!).
-- [ ] **Open Gate Live View Desqueeze & 6K Oversampled 4K 30p (No 1.2× Crop)** — Desqueezed rear LCD preview while shooting Open Gate + uncropped 4K 30p.
-- [ ] **Monitor-Only S-Log/HLG LUT Preview & Focus Bracketing** — LCD-only display LUT monitoring via VPH + automated focus stacking (`4 PHOTO` tab).
+- [x] **56 Built-in Hardware 3D LUTs + 10-Axis Live Tune (`/proc/cine_lut`) + Luxury Cinema HUD v3 + Full 3D `.CUBE` Studio** — Included in `v4.5` (Hardware Verified!).
+- [ ] **v4.6 — Open Gate Live View Desqueeze, 6K Oversampled 4K 30p (No 1.2× Crop) & Monitor-Only S-Log3/HLG LCD LUT.**
+- [ ] **v4.7 — Focus Bracketing (`4 PHOTO` tab) & MIT FW 2.03 Ports (`RearLcd60fps`, `SLog3Ext`, `MovieNR`, `SilentShutterUnlock`).**
+- [ ] **v4.8 — Hardware Hold-Key Auto-Boot Safe Mode (boot 100% stock without PC/SD) & Native `MenuA7C2` Tab 7 Integration.**
 
 ---
 
@@ -231,7 +259,7 @@ ABayCine builds upon the incredible open-source reverse-engineering work of the 
 - **[waisiwei17/sony-a7c-open-plugin](https://github.com/waisiwei17/sony-a7c-open-plugin)** (v0.5.1, PolyForm Noncommercial 1.0.0) & **[yyffqq261020-yu/sony-a7c-fw203-adapter](https://github.com/yyffqq261020-yu/sony-a7c-fw203-adapter)** — FW 2.03 runtime modules (`ScreenCal`, `ShutterSound`, `AspectCrop`, `MenuTouchFull`, `SoftSkinMenu` by `@reproducepark` PR #5), Sony SDS ADPCM encoder spec, and `zvc_fl4` interface.
 - **[chanhf/sony-a7c-menu-touch-2.03](https://github.com/chanhf/sony-a7c-menu-touch-2.03)** — FW 2.03 live Playback state flag (`libObj + 0x13E90D0`).
 - **[abetllacer/a7iii-mods-private](https://github.com/abetllacer/a7iii-mods-private)** (GPL-3.0) & **[AlphaPrism-dev/prism-research](https://github.com/AlphaPrism-dev/prism-research)** (`ivica00`, `AlexAzarcoya97`, MIT) — Pro 4:2:2 HRD `c1/c2` & `04/06` chroma descriptor, Open Gate 3:2 (`R726`) IMX410 sensor research, and Hardware LCD False Color palettes (`Rec.709`, `S-Log3`, `Atomos`, `Skin`) & 15-step greyscale legend design.
-- **Sony BIONZ X Modding Community** (`QAQLeonard`, `nolan2628`, and contributors) — BIONZ X firmware & camera plugin research.
+- **[nolan2628/ZVE10-Plugin](https://github.com/nolan2628/ZVE10-Plugin)** (GPL-3.0) & **Sony BIONZ X Modding Community** (`QAQLeonard` and contributors) — 56 pre-trained 3D LUT film simulations (`ZPLOOK01`), 10-axis color adjustment concept, and BIONZ X firmware research.
 - See [LICENSE](LICENSE) (GPL-3.0) and [NOTICE](NOTICE) for full license & non-commercial third-party module details.
 
 ---
