@@ -165,7 +165,9 @@ Adjustable live inside **`3 CINE → Bitrate`** and **`3 CINE → Chroma 10b 4:2
 ---
 
 <a id="tiếng-việt"></a>
-## 🇻🇳 Tiếng Việt
+## 🇻🇳 Tiếng Việt — A Bảy Cine (α7C Cine)
+
+> **A Bảy Cine (`ABayCine`)** — Bộ công cụ mở khóa tính năng quay phim & chụp ảnh mã nguồn mở (chạy trên RAM 100%, không ghi Flash) dành riêng cho **Sony α7C (`ILCE-7C`) Firmware `2.03`**.
 
 ### ✨ Tính năng chính
 
