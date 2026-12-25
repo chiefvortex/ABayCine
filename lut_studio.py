@@ -103,25 +103,64 @@ def _trilinear(table: list[tuple[float, float, float]], size: int, r: float, g: 
     b1 = min(b0 + 1, size - 1)
     dr, dg, db = r - r0, g - g0, b - b0
 
-    def at(ri: int, gi: int, bi: int) -> tuple[float, float, float]:
-        # Standard .CUBE order: R fastest, then G, then B
-        return table[ri + gi * size + bi * size * size]
+    s2 = size * size
+    base = r0 + g0 * size + b0 * s2
+    p000 = table[base]
+    if dr:
+        omr = 1.0 - dr
+        p100 = table[base + 1]
+        c00_0 = p000[0] * omr + p100[0] * dr
+        c00_1 = p000[1] * omr + p100[1] * dr
+        c00_2 = p000[2] * omr + p100[2] * dr
+    else:
+        c00_0, c00_1, c00_2 = p000[0], p000[1], p000[2]
 
-    c000, c100 = at(r0, g0, b0), at(r1, g0, b0)
-    c010, c110 = at(r0, g1, b0), at(r1, g1, b0)
-    c001, c101 = at(r0, g0, b1), at(r1, g0, b1)
-    c011, c111 = at(r0, g1, b1), at(r1, g1, b1)
+    if dg:
+        omg = 1.0 - dg
+        p010 = table[base + size]
+        if dr:
+            p110 = table[base + size + 1]
+            c10_0 = p010[0] * omr + p110[0] * dr
+            c10_1 = p010[1] * omr + p110[1] * dr
+            c10_2 = p010[2] * omr + p110[2] * dr
+        else:
+            c10_0, c10_1, c10_2 = p010[0], p010[1], p010[2]
+        c0_0 = c00_0 * omg + c10_0 * dg
+        c0_1 = c00_1 * omg + c10_1 * dg
+        c0_2 = c00_2 * omg + c10_2 * dg
+    else:
+        c0_0, c0_1, c0_2 = c00_0, c00_1, c00_2
 
-    res = [0.0, 0.0, 0.0]
-    for k in range(3):
-        c00 = c000[k] * (1 - dr) + c100[k] * dr
-        c10 = c010[k] * (1 - dr) + c110[k] * dr
-        c01 = c001[k] * (1 - dr) + c101[k] * dr
-        c11 = c011[k] * (1 - dr) + c111[k] * dr
-        c0 = c00 * (1 - dg) + c10 * dg
-        c1 = c01 * (1 - dg) + c11 * dg
-        res[k] = c0 * (1 - db) + c1 * db
-    return (res[0], res[1], res[2])
+    if not db:
+        return (c0_0, c0_1, c0_2)
+
+    omb = 1.0 - db
+    b_off = base + s2
+    p001 = table[b_off]
+    if dr:
+        p101 = table[b_off + 1]
+        c01_0 = p001[0] * omr + p101[0] * dr
+        c01_1 = p001[1] * omr + p101[1] * dr
+        c01_2 = p001[2] * omr + p101[2] * dr
+    else:
+        c01_0, c01_1, c01_2 = p001[0], p001[1], p001[2]
+
+    if dg:
+        p011 = table[b_off + size]
+        if dr:
+            p111 = table[b_off + size + 1]
+            c11_0 = p011[0] * omr + p111[0] * dr
+            c11_1 = p011[1] * omr + p111[1] * dr
+            c11_2 = p011[2] * omr + p111[2] * dr
+        else:
+            c11_0, c11_1, c11_2 = p011[0], p011[1], p011[2]
+        c1_0 = c01_0 * omg + c11_0 * dg
+        c1_1 = c01_1 * omg + c11_1 * dg
+        c1_2 = c01_2 * omg + c11_2 * dg
+    else:
+        c1_0, c1_1, c1_2 = c01_0, c01_1, c01_2
+
+    return (c0_0 * omb + c1_0 * db, c0_1 * omb + c1_1 * db, c0_2 * omb + c1_2 * db)
 
 
 def _rgb_to_ycbcr709(r: float, g: float, b: float) -> tuple[float, float, float]:
@@ -149,37 +188,124 @@ def _build_residual_grid(
     def clamp(v: float, lo: float, hi: float) -> float:
         return lo if v < lo else hi if v > hi else v
 
-    grid: list[int] = []
-    for yi in range(5):
-        y_in = yi * 0.25
-        for cbi in range(-4, 5):
-            cb_in = cbi * 0.10
-            for cri in range(-4, 5):
-                cr_in = cri * 0.10
-                # BT.709 YCbCr -> sRGB
-                r_in, g_in, b_in = _ycbcr709_to_rgb(y_in, cb_in, cr_in)
-                r_in = clamp(r_in, 0.0, 1.0)
-                g_in = clamp(g_in, 0.0, 1.0)
-                b_in = clamp(b_in, 0.0, 1.0)
+    uniq_rgb, slots = _get_residual_grid_plan(clamp)
+    m0, m1, m2, m3, m4, m5, m6, m7, m8 = (
+        matrix[0], matrix[1], matrix[2],
+        matrix[3], matrix[4], matrix[5],
+        matrix[6], matrix[7], matrix[8],
+    )
+    words: list[int] = []
+    append_word = words.append
+    trilinear = _trilinear
+    for r_in, g_in, b_in in uniq_rgb:
+        ro, go, bo = trilinear(table, size, r_in, g_in, b_in)
+        mr = (m0 * r_in + m1 * g_in + m2 * b_in) / 1024.0
+        mg = (m3 * r_in + m4 * g_in + m5 * b_in) / 1024.0
+        mb = (m6 * r_in + m7 * g_in + m8 * b_in) / 1024.0
+        if mr < 0.0:
+            mr = 0.0
+        elif mr > 1.0:
+            mr = 1.0
+        if mg < 0.0:
+            mg = 0.0
+        elif mg > 1.0:
+            mg = 1.0
+        if mb < 0.0:
+            mb = 0.0
+        elif mb > 1.0:
+            mb = 1.0
 
-                # Evaluate 3D cube LUT and matrix prediction
-                ro, go, bo = _trilinear(table, size, r_in, g_in, b_in)
-                mr = (matrix[0] * r_in + matrix[1] * g_in + matrix[2] * b_in) / 1024.0
-                mg = (matrix[3] * r_in + matrix[4] * g_in + matrix[5] * b_in) / 1024.0
-                mb = (matrix[6] * r_in + matrix[7] * g_in + matrix[8] * b_in) / 1024.0
-                mr = clamp(mr, 0.0, 1.0)
-                mg = clamp(mg, 0.0, 1.0)
-                mb = clamp(mb, 0.0, 1.0)
+        y_tgt = 0.2126 * ro + 0.7152 * go + 0.0722 * bo
+        cb_tgt = (bo - y_tgt) / 1.8556
+        cr_tgt = (ro - y_tgt) / 1.5748
 
-                y_tgt, cb_tgt, cr_tgt = _rgb_to_ycbcr709(ro, go, bo)
-                y_mat, cb_mat, cr_mat = _rgb_to_ycbcr709(mr, mg, mb)
+        y_mat = 0.2126 * mr + 0.7152 * mg + 0.0722 * mb
+        cb_mat = (mb - y_mat) / 1.8556
+        cr_mat = (mr - y_mat) / 1.5748
 
-                dy = max(-63, min(63, int(round((y_tgt - y_mat) * 64.0))))
-                dcb = max(-63, min(63, int(round((cb_tgt - cb_mat) * 127.0))))
-                dcr = max(-63, min(63, int(round((cr_tgt - cr_mat) * 127.0))))
-                word = ((dcr & 0x7F) << 16) | ((dcb & 0x7F) << 8) | (dy & 0x7F)
-                grid.append(word)
-    return grid
+        dy = int(round((y_tgt - y_mat) * 64.0))
+        if dy < -63:
+            dy = -63
+        elif dy > 63:
+            dy = 63
+        dcb = int(round((cb_tgt - cb_mat) * 127.0))
+        if dcb < -63:
+            dcb = -63
+        elif dcb > 63:
+            dcb = 63
+        dcr = int(round((cr_tgt - cr_mat) * 127.0))
+        if dcr < -63:
+            dcr = -63
+        elif dcr > 63:
+            dcr = 63
+
+        append_word(((dcr & 0x7F) << 16) | ((dcb & 0x7F) << 8) | (dy & 0x7F))
+    return [words[idx] for idx in slots]
+
+
+_RESIDUAL_GRID_PLAN: tuple[tuple[tuple[float, float, float], ...], tuple[int, ...]] | None = None
+_STD64_FIT_PLAN: tuple[list[tuple[float, float, float]], tuple[float, ...]] | None = None
+
+
+def _get_residual_grid_plan(
+    clamp_fn: Any,
+) -> tuple[tuple[tuple[float, float, float], ...], tuple[int, ...]]:
+    global _RESIDUAL_GRID_PLAN
+    if _RESIDUAL_GRID_PLAN is None:
+        uniq: dict[tuple[float, float, float], int] = {}
+        slots: list[int] = []
+        for yi in range(5):
+            y_in = yi * 0.25
+            for cbi in range(-4, 5):
+                cb_in = cbi * 0.10
+                for cri in range(-4, 5):
+                    cr_in = cri * 0.10
+                    r_in, g_in, b_in = _ycbcr709_to_rgb(y_in, cb_in, cr_in)
+                    rgb = (
+                        clamp_fn(r_in, 0.0, 1.0),
+                        clamp_fn(g_in, 0.0, 1.0),
+                        clamp_fn(b_in, 0.0, 1.0),
+                    )
+                    idx = uniq.get(rgb)
+                    if idx is None:
+                        idx = len(uniq)
+                        uniq[rgb] = idx
+                    slots.append(idx)
+        _RESIDUAL_GRID_PLAN = (tuple(uniq.keys()), tuple(slots))
+    return _RESIDUAL_GRID_PLAN
+
+
+def _get_std64_fit_plan() -> tuple[list[tuple[float, float, float]], tuple[float, ...]]:
+    global _STD64_FIT_PLAN
+    if _STD64_FIT_PLAN is None:
+        pts = (0.2, 0.4, 0.6, 0.8)
+        std_in = [(r, g, b) for r in pts for g in pts for b in pts]
+        xtx = [[0.0] * 3 for _ in range(3)]
+        for inp in std_in:
+            for i in range(3):
+                for j in range(3):
+                    xtx[i][j] += inp[i] * inp[j]
+        for i in range(3):
+            xtx[i][i] += 1e-3
+        m = [row[:] for row in xtx]
+        divs: list[float] = []
+        facs: list[float] = []
+        for col in range(3):
+            div = m[col][col]
+            divs.append(div)
+            for j in range(col, 3):
+                m[col][j] /= div
+            for r in range(3):
+                if r != col:
+                    fac = m[r][col]
+                    facs.append(fac)
+                    for j in range(col, 3):
+                        m[r][j] -= fac * m[col][j]
+        _STD64_FIT_PLAN = (
+            std_in,
+            (divs[0], facs[0], facs[1], divs[1], facs[2], facs[3], divs[2], facs[4], facs[5]),
+        )
+    return _STD64_FIT_PLAN
 
 
 def _solve_3x3(A: list[list[float]], b: list[float]) -> list[float]:
@@ -204,6 +330,40 @@ def _solve_3x3(A: list[list[float]], b: list[float]) -> list[float]:
 def _fit_color_matrix(samples_in: list[tuple[float, float, float]],
                       samples_out: list[tuple[float, float, float]]) -> list[int]:
     """Least-squares fit 3x3 RGB matrix scaled by 1024 (clamped to -4096..4096)."""
+    std_in, factors = _get_std64_fit_plan()
+    if len(samples_out) == 64 and samples_in == std_in:
+        div0, f01, f02, div1, f10, f12, div2, f20, f21 = factors
+        y00 = y01 = y02 = 0.0
+        y10 = y11 = y12 = 0.0
+        y20 = y21 = y22 = 0.0
+        for (ri, gi, bi), (ro, go, bo) in zip(std_in, samples_out):
+            y00 += ri * ro
+            y10 += ri * go
+            y20 += ri * bo
+            y01 += gi * ro
+            y11 += gi * go
+            y21 += gi * bo
+            y02 += bi * ro
+            y12 += bi * go
+            y22 += bi * bo
+        y00 += 1e-3
+        y11 += 1e-3
+        y22 += 1e-3
+        mat_fast: list[int] = []
+        for b0, b1, b2 in ((y00, y01, y02), (y10, y11, y12), (y20, y21, y22)):
+            b0 /= div0
+            b1 -= f01 * b0
+            b2 -= f02 * b0
+            b1 /= div1
+            b0 -= f10 * b1
+            b2 -= f12 * b1
+            b2 /= div2
+            b0 -= f20 * b2
+            b1 -= f21 * b2
+            for v in (b0, b1, b2):
+                iv = int(round(v * 1024.0))
+                mat_fast.append(-4096 if iv < -4096 else (4096 if iv > 4096 else iv))
+        return mat_fast
     XtX = [[0.0] * 3 for _ in range(3)]
     XtY = [[0.0] * 3 for _ in range(3)]  # XtY[out_ch][in_ch]
     for inp, outp in zip(samples_in, samples_out):
@@ -320,90 +480,163 @@ def parse_bin_file(path: str) -> list[dict[str, Any]]:
         raise ValueError(f"Header ZVLOOK01 không hợp lệ (ver={ver}, cnt={cnt})")
 
     looks: list[dict[str, Any]] = []
+    src_name = p.name
+    u32_from = _S_U32.unpack_from
+    mat_from = _S_MAT.unpack_from
+    ch_from = _S_CH.unpack_from
+    gam_from = _S_GAM.unpack_from
+    grid_from = _S_GRID.unpack_from
     for i in range(cnt):
-        rec = buf[20 + i * ZVC_REC_BYTES : 20 + (i + 1) * ZVC_REC_BYTES]
-        lid = rec[:32].split(b"\x00", 1)[0].decode("utf-8", errors="ignore") or f"look_{i+1}"
-        name = rec[32:100].split(b"\x00", 1)[0].decode("utf-8", errors="ignore") or lid
-        has_grid = struct.unpack_from("<I", rec, 100)[0]
-        matrix = list(struct.unpack_from("<9h", rec, 112))
-        chroma = list(struct.unpack_from("<8h", rec, 132))
-        gamma = list(struct.unpack_from("<96I", rec, 148))
-        grid = list(struct.unpack_from("<405I", rec, 532))
+        off = 20 + i * ZVC_REC_BYTES
+        id_end = buf.find(0, off, off + 32)
+        id_raw = buf[off : (off + 32 if id_end < 0 else id_end)]
+        lid = id_raw.decode("utf-8", errors="ignore") or f"look_{i+1}"
+        nm_start = off + 32
+        nm_end = buf.find(0, nm_start, off + 100)
+        nm_raw = buf[nm_start : (off + 100 if nm_end < 0 else nm_end)]
+        name = nm_raw.decode("utf-8", errors="ignore") or lid
+        has_grid = u32_from(buf, off + 100)[0]
         looks.append({
             "id": lid,
             "name": name[:24],
             "color": "#2dd4bf",
-            "source": p.name,
-            "matrix": matrix,
-            "chroma": chroma,
-            "gamma": gamma,
+            "source": src_name,
+            "matrix": list(mat_from(buf, off + 112)),
+            "chroma": list(ch_from(buf, off + 132)),
+            "gamma": list(gam_from(buf, off + 148)),
             "has_grid": 1 if has_grid else 0,
-            "grid": grid,
+            "grid": list(grid_from(buf, off + 532)),
         })
     return looks
 
 
+_S_HDR = struct.Struct("<8sIII")
+_S_U32 = struct.Struct("<I")
+_S_MAT = struct.Struct("<9h")
+_S_CH = struct.Struct("<8h")
+_S_GAM = struct.Struct("<96I")
+_S_GRID = struct.Struct("<405I")
+_S_REC_BODY = struct.Struct("<32s68sI8x9h2x8h96I405I")
+_DEF_MATRIX = (1024, 0, 0, 0, 1024, 0, 0, 0, 1024)
+_DEF_CHROMA = (0, 0, 0, 0, 128, 128, 128, 128)
+_DEF_GAMMA: list[int] | None = None
+_DEF_GRID = (0,) * 405
+_PACKED_REC_CACHE_MAX = 256
+_PACKED_REC_CACHE: dict[tuple[bytes, bytes, int], tuple[Any, ...]] = {}
+_UNTRACKED_SEQ = object()
+
+
 def pack_zvlook_bin(looks: list[dict[str, Any]]) -> bytes:
     """Pack 1..18 Look dicts into a strict CRC32-verified ZVLOOK01 .BIN bundle."""
+    global _DEF_GAMMA
     if not looks:
         raise ValueError("Danh sách LUT trống!")
     items = looks[:ZVC_MAX_SLOTS]
-    body = bytearray()
-    body += ZVC_HDR_MAGIC
-    body += struct.pack("<III", 1, len(items), ZVC_REC_BYTES)
+    parts: list[bytes] = [_S_HDR.pack(ZVC_HDR_MAGIC, 1, len(items), ZVC_REC_BYTES)]
+    append_part = parts.append
+    cache = _PACKED_REC_CACHE
+    cache_get = cache.get
 
     seen_ids: set[bytes] = set()
+    add_seen = seen_ids.add
     for idx, lk in enumerate(items):
-        rec = bytearray(ZVC_REC_BYTES)
-        raw_id = (lk.get("id") or f"look_{idx+1}").encode("ascii", errors="ignore")[:28]
+        lid = lk.get("id")
+        raw_id = (lid if lid else f"look_{idx+1}").encode("ascii", errors="ignore")[:28]
         if not raw_id:
             raw_id = f"look_{idx+1}".encode("ascii")
         # Guarantee unique 32-byte ID (zvc_bundle_validate rejects duplicates!)
         cand = raw_id
-        n = 1
-        while cand in seen_ids:
-            cand = f"{raw_id.decode()[:24]}_{n}".encode("ascii")
-            n += 1
-        seen_ids.add(cand)
-        rec[0 : len(cand)] = cand
+        if cand in seen_ids:
+            prefix = raw_id.decode()[:24]
+            n = 1
+            while True:
+                cand = f"{prefix}_{n}".encode("ascii")
+                if cand not in seen_ids:
+                    break
+                n += 1
+        add_seen(cand)
 
-        name_b = (lk.get("name") or cand.decode()).encode("utf-8", errors="ignore")[:63]
-        rec[32 : 32 + len(name_b)] = name_b
-
+        lname = lk.get("name")
+        name_b = (lname.encode("utf-8", errors="ignore") if lname else cand)[:63]
         has_grid = 1 if lk.get("has_grid") else 0
-        struct.pack_into("<I", rec, 100, has_grid)
 
-        mat = [max(-4096, min(4096, int(v))) for v in (lk.get("matrix") or [1024, 0, 0, 0, 1024, 0, 0, 0, 1024])[:9]]
-        while len(mat) < 9:
-            mat.append(0)
-        struct.pack_into("<9h", rec, 112, *mat)
+        raw_mat = lk.get("matrix")
+        raw_ch = lk.get("chroma")
+        raw_gam = lk.get("gamma")
+        raw_grid = lk.get("grid")
+        fkey = (cand, name_b, has_grid)
+        fent = cache_get(fkey)
+        if (
+            fent is not None
+            and type(raw_mat) is type(fent[0]) and raw_mat == fent[0]
+            and type(raw_ch) is type(fent[1]) and raw_ch == fent[1]
+            and type(raw_gam) is type(fent[2]) and raw_gam == fent[2]
+            and type(raw_grid) is type(fent[3]) and raw_grid == fent[3]
+        ):
+            append_part(fent[4])
+            continue
 
-        ch = list(lk.get("chroma") or [0, 0, 0, 0, 128, 128, 128, 128])[:8]
-        while len(ch) < 8:
-            ch.append(0)
+        mat = [
+            -4096 if iv < -4096 else (4096 if iv > 4096 else iv)
+            for iv in (v if type(v) is int else int(v) for v in (raw_mat or _DEF_MATRIX)[:9])
+        ]
+        if len(mat) < 9:
+            mat.extend([0] * (9 - len(mat)))
+
+        ch = [v if type(v) is int else int(v) for v in (raw_ch or _DEF_CHROMA)[:8]]
+        if len(ch) < 8:
+            ch.extend([0] * (8 - len(ch)))
         for c in range(4):
-            ch[c] = max(-256, min(255, int(ch[c])))
+            v = ch[c]
+            if v < -256:
+                ch[c] = -256
+            elif v > 255:
+                ch[c] = 255
         for c in range(4, 8):
-            ch[c] = max(0, min(255, int(ch[c])))
-        struct.pack_into("<8h", rec, 132, *ch)
+            v = ch[c]
+            if v < 0:
+                ch[c] = 0
+            elif v > 255:
+                ch[c] = 255
 
-        gam = [max(0, min(1023, int(v))) for v in (lk.get("gamma") or _make_s_curve(1.0))[:96]]
-        while len(gam) < 96:
-            gam.append(1023)
-        struct.pack_into("<96I", rec, 148, *gam)
+        if not raw_gam:
+            if _DEF_GAMMA is None:
+                _DEF_GAMMA = _make_s_curve(1.0)
+            gam_src: Any = _DEF_GAMMA
+        else:
+            gam_src = raw_gam
+        gam = [
+            0 if iv < 0 else (1023 if iv > 1023 else iv)
+            for iv in (v if type(v) is int else int(v) for v in gam_src[:96])
+        ]
+        if len(gam) < 96:
+            gam.extend([1023] * (96 - len(gam)))
 
-        grid = [int(v) & 0x007F7F7F for v in (lk.get("grid") or [0] * 405)[:405]]
-        while len(grid) < 405:
-            grid.append(0)
-        struct.pack_into("<405I", rec, 532, *grid)
+        grid = [
+            (v if type(v) is int else int(v)) & 0x007F7F7F
+            for v in (raw_grid or _DEF_GRID)[:405]
+        ]
+        if len(grid) < 405:
+            grid.extend([0] * (405 - len(grid)))
 
-        rcrc = zlib.crc32(rec[: ZVC_REC_BYTES - 4]) & 0xFFFFFFFF
-        struct.pack_into("<I", rec, ZVC_REC_BYTES - 4, rcrc)
-        body += rec
+        rec_body = _S_REC_BODY.pack(cand, name_b, has_grid, *mat, *ch, *gam, *grid)
+        rcrc = zlib.crc32(rec_body) & 0xFFFFFFFF
+        rec_bytes = rec_body + _S_U32.pack(rcrc)
 
-    fcrc = zlib.crc32(body) & 0xFFFFFFFF
-    body += struct.pack("<I", fcrc)
-    return bytes(body)
+        s_mat = raw_mat[:] if type(raw_mat) is list else (raw_mat if (raw_mat is None or type(raw_mat) is tuple) else _UNTRACKED_SEQ)
+        s_ch = raw_ch[:] if type(raw_ch) is list else (raw_ch if (raw_ch is None or type(raw_ch) is tuple) else _UNTRACKED_SEQ)
+        s_gam = raw_gam[:] if type(raw_gam) is list else (raw_gam if (raw_gam is None or type(raw_gam) is tuple) else _UNTRACKED_SEQ)
+        s_grid = raw_grid[:] if type(raw_grid) is list else (raw_grid if (raw_grid is None or type(raw_grid) is tuple) else _UNTRACKED_SEQ)
+        if _UNTRACKED_SEQ not in (s_mat, s_ch, s_gam, s_grid):
+            if len(cache) >= _PACKED_REC_CACHE_MAX and fkey not in cache:
+                cache.pop(next(iter(cache)))
+            cache[fkey] = (s_mat, s_ch, s_gam, s_grid, rec_bytes)
+
+        append_part(rec_bytes)
+
+    payload = b"".join(parts)
+    fcrc = zlib.crc32(payload) & 0xFFFFFFFF
+    return payload + _S_U32.pack(fcrc)
 
 
 def list_sd_drives() -> list[dict[str, Any]]:
