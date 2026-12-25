@@ -94,7 +94,9 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-from jiritsu_lib import connect  # noqa: E402
+def connect(*args, **kwargs):
+    from jiritsu_lib import connect as _connect
+    return _connect(*args, **kwargs)
 from camdata import BACKUP_DIR, DATA_ROOT, EVIDENCE_DIR, PAYLOAD_DIR  # noqa: E402
 
 PAYLOAD = os.path.join(PAYLOAD_DIR, 'libJit_exec.so')
@@ -1069,11 +1071,23 @@ def cmd_hex(remote, offset=0, length=256):
         if resp != 1:
             die(f' resp={resp}')
         d = d[offset:offset + length]
-    for i in range(0, len(d), 16):
-        chunk = d[i:i + 16]
-        hexs = ' '.join(f'{b:02x}' for b in chunk)
-        text = ''.join(chr(b) if 32 <= b < 127 else '.' for b in chunk)
-        print(f'{offset+i:08x}  {hexs:<47}  {text}')
+    if d:
+        _asc = b'.' * 32 + bytes(range(32, 127)) + b'.' * 129
+        for base in range(0, len(d), 16384):
+            _sub = bytes(d[base:base + 16384])
+            _hex = _sub.hex(' ')
+            _txt = _sub.translate(_asc).decode('ascii')
+            _off = offset + base
+            _full = len(_sub) & ~15
+            _lines = [
+                f'{_off + j:08x}  {_hex[j * 3:j * 3 + 47]}  {_txt[j:j + 16]}'
+                for j in range(0, _full, 16)
+            ]
+            if _full < len(_sub):
+                _lines.append(
+                    f'{_off + _full:08x}  {_hex[_full * 3:]:<47}  {_txt[_full:]}'
+                )
+            sys.stdout.write('\n'.join(_lines) + '\n')
 
 
 def cmd_pull(remote_dir, local_dir):

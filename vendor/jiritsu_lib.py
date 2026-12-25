@@ -355,6 +355,27 @@ def connect_hardened(attempts=4, timeout=60, verbose=True, verify=True):
         try:
             j = connect(timeout=timeout, verbose=verbose)
             if j is None:
+                others = [p for p in scan_sony() if p not in (MSC_PID, SVC_PID)]
+                if others:
+                    if svc_attempted and 0x0994 in others:
+                        LAST_ERROR = (
+                            ' 0x0336 0x0994'
+                            ' Zadig  054C:0336  libusbK  0D95'
+                            ' USB '
+                        )
+                    else:
+                        LAST_ERROR = f' USB {mode_hint(others)}'
+                    if verbose:
+                        print('  ' + LAST_ERROR)
+                    return None
+                if probe_usb_state(SVC_PID) == 'no_driver':
+                    LAST_ERROR = (
+                        '054C:0336 (0x0336) Senser libusb   '
+                        ' Zadig  054C:0336  libusbK/WinUSB'
+                    )
+                    if verbose:
+                        print('  ' + LAST_ERROR)
+                    return None
                 LAST_ERROR = ('0x0336  Zadig  '
                               '054C:0336  libusbK ')
             elif verify and not health(j):
@@ -369,6 +390,19 @@ def connect_hardened(attempts=4, timeout=60, verbose=True, verify=True):
                     print('  ')
                 return j
         except Exception as e:
+            _is_usb = any(c.__name__ == 'USBError' for c in type(e).__mro__)
+            if (
+                isinstance(e, NotImplementedError)
+                or getattr(e, 'errno', None) in (13, -12)
+                or (_is_usb and getattr(e, 'backend_error_code', None) == -12)
+            ):
+                LAST_ERROR = (
+                    '054C:0336 (0x0336) Senser libusb   '
+                    ' Zadig  054C:0336  libusbK/WinUSB'
+                )
+                if verbose:
+                    print('  ' + LAST_ERROR)
+                return None
             LAST_ERROR = f'{type(e).__name__}: {e}'
 
         if verbose:
