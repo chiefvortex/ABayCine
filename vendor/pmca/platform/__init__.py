@@ -111,7 +111,7 @@ class CameraShell(Shell):
  def readBackup(self, id):
   id = int(id, 16)
   value = self.backend.readBackup(id)
-  print(' '.join('%02x' % ord(value[i:i+1]) for i in range(len(value))))
+  print(value.hex(' '))
 
  def writeBackup(self, id, data):
   id = int(id, 16)

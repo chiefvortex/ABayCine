@@ -181,32 +181,48 @@ def listDevices(driverList, quiet=False):
    if not quiet:
     print('\nQuerying mass storage device')
    # Get device info
-   info = MscDevice(drv).getDeviceInfo()
+   msc = MscDevice(drv)
+   info = msc.getDeviceInfo()
 
    if isSonyMscCamera(info):
     if isSonyMscUpdaterCamera(dev):
      if not quiet:
       print('%s %s is a camera in updater mode' % (info.manufacturer, info.model))
-     yield SonyMscUpdaterDevice(drv)
+     cls = SonyMscUpdaterDevice
     else:
      if not quiet:
       print('%s %s is a camera in mass storage mode' % (info.manufacturer, info.model))
-     yield SonyMscExtCmdDevice(drv)
+     cls = SonyMscExtCmdDevice
+    if msc.__class__ is MscDevice and isinstance(cls, object.__class__) and issubclass(cls, MscDevice):
+     cam = cls.__new__(cls)
+     cam.__dict__.update(msc.__dict__)
+     yield cam
+    else:
+     yield cls(drv)
 
   elif type == USB_CLASS_PTP:
    if not quiet:
     print('\nQuerying MTP device')
    # Get device info
-   info = MtpDevice(drv).getDeviceInfo()
+   mtp = MtpDevice(drv)
+   info = mtp.getDeviceInfo()
 
+   cls = None
    if isSonyMtpCamera(info):
     if not quiet:
      print('%s %s is a camera in MTP mode' % (info.manufacturer, info.model))
-    yield SonyMtpExtCmdDevice(drv)
+    cls = SonyMtpExtCmdDevice
    elif isSonyMtpAppInstallCamera(info):
     if not quiet:
      print('%s %s is a camera in app install mode' % (info.manufacturer, info.model))
-    yield SonyMtpAppInstallDevice(drv)
+    cls = SonyMtpAppInstallDevice
+   if cls is not None:
+    if mtp.__class__ is MtpDevice and isinstance(cls, object.__class__) and issubclass(cls, MtpDevice):
+     cam = cls.__new__(cls)
+     cam.__dict__.update(mtp.__dict__)
+     yield cam
+    else:
+     yield cls(drv)
 
   elif type == USB_CLASS_VENDOR_SPECIFIC:
    if isSonySenserCamera(dev):
@@ -496,66 +512,66 @@ def streamingCommand(write=None, file=None, driverName=None):
 
      data = SonyExtCmdCamera.LiveStreamingSNSInfo.pack(
       twitterEnabled = mydict['twitterEnabled'],
-      twitterConsumerKey = mydict['twitterConsumerKey'].ljust(1025, b'\x00'),
-      twitterConsumerSecret = mydict['twitterConsumerSecret'].ljust(1025, b'\x00'),
-      twitterAccessToken1 = mydict['twitterAccessToken1'].ljust(1025, b'\x00'),
-      twitterAccessTokenSecret = mydict['twitterAccessTokenSecret'].ljust(1025, b'\x00'),
-      twitterMessage = mydict['twitterMessage'].ljust(401, b'\x00'),
+      twitterConsumerKey = mydict['twitterConsumerKey'],
+      twitterConsumerSecret = mydict['twitterConsumerSecret'],
+      twitterAccessToken1 = mydict['twitterAccessToken1'],
+      twitterAccessTokenSecret = mydict['twitterAccessTokenSecret'],
+      twitterMessage = mydict['twitterMessage'],
       facebookEnabled = mydict['facebookEnabled'],
-      facebookAccessToken = mydict['facebookAccessToken'].ljust(1025, b'\x00'),
-      facebookMessage = mydict['facebookMessage'].ljust(401, b'\x00'),
+      facebookAccessToken = mydict['facebookAccessToken'],
+      facebookMessage = mydict['facebookMessage'],
      )
      dev.setLiveStreamingSocialInfo(data)
 
      # assemble Streaming, file may contain multiple sets (of 14 items)
-     data = b'\x01\x00\x00\x00'
-     data += struct.pack('<i', int((len(incoming)-9)/14))
+     parts = [struct.pack('<ii', 1, int((len(incoming) - 9) / 14))]
      mydict = {}
      count = 1
-     for key in incoming[9:]:
-      if key[0] in ['service', 'enabled', 'videoFormat', 'videoFormat', 'unknown', \
-        'enableRecordMode', 'channels', 'supportedFormats']:
-       mydict[key[0]] = key[1]
-      elif key[0] == 'macIssueTime':
-       mydict[key[0]] = binascii.a2b_hex(key[1])
+     rawKeys = frozenset((
+      'service', 'enabled', 'videoFormat', 'unknown',
+      'enableRecordMode', 'channels', 'supportedFormats',
+     ))
+     for k, val in incoming[9:]:
+      if k in rawKeys:
+       mydict[k] = val
+      elif k == 'macIssueTime':
+       mydict[k] = binascii.a2b_hex(val)
       else:
-       mydict[key[0]] = key[1].encode('ascii')
+       mydict[k] = val.encode('ascii')
 
       if count == 14:
        # reassemble Structs
-       data += SonyExtCmdCamera.LiveStreamingServiceInfo1.pack(
+       parts.append(SonyExtCmdCamera.LiveStreamingServiceInfo1.pack(
         service = mydict['service'],
         enabled = mydict['enabled'],
-        macId = mydict['macId'].ljust(41, b'\x00'),
-        macSecret = mydict['macSecret'].ljust(41, b'\x00'),
+        macId = mydict['macId'],
+        macSecret = mydict['macSecret'],
         macIssueTime = mydict['macIssueTime'],
         unknown = 0, # mydict['unknown'],
-       )
+       ))
 
-       data += struct.pack('<i', len(mydict['channels']))
-       for j in range(len(mydict['channels'])):
-        data += struct.pack('<i', mydict['channels'][j])
+       channels = mydict['channels']
+       parts.append(struct.pack('<%di' % (1 + len(channels)), len(channels), *channels))
 
-       data += SonyExtCmdCamera.LiveStreamingServiceInfo2.pack(
-        shortURL = mydict['shortURL'].ljust(101, b'\x00'),
+       parts.append(SonyExtCmdCamera.LiveStreamingServiceInfo2.pack(
+        shortURL = mydict['shortURL'],
         videoFormat = mydict['videoFormat'],
-       )
+       ))
 
-       data += struct.pack('<i', len(mydict['supportedFormats']))
-       for j in range(len(mydict['supportedFormats'])):
-        data += struct.pack('<i', mydict['supportedFormats'][j])
+       formats = mydict['supportedFormats']
+       parts.append(struct.pack('<%di' % (1 + len(formats)), len(formats), *formats))
 
-       data += SonyExtCmdCamera.LiveStreamingServiceInfo3.pack(
+       parts.append(SonyExtCmdCamera.LiveStreamingServiceInfo3.pack(
         enableRecordMode = mydict['enableRecordMode'],
-        videoTitle = mydict['videoTitle'].ljust(401, b'\x00'),
-        videoDescription = mydict['videoDescription'].ljust(401, b'\x00'),
-        videoTag = mydict['videoTag'].ljust(401, b'\x00'),
-       )
+        videoTitle = mydict['videoTitle'],
+        videoDescription = mydict['videoDescription'],
+        videoTag = mydict['videoTag'],
+       ))
        count = 1
       else:
        count += 1
 
-     dev.setLiveStreamingServiceInfo(data)
+     dev.setLiveStreamingServiceInfo(b''.join(parts))
      return
 
     # Read settings from camera (do this first so we know channels/supportedFormats)
@@ -564,22 +580,27 @@ def streamingCommand(write=None, file=None, driverName=None):
 
     data = []
     # Social settings
-    for key in (social._asdict()).items():
-     if key[0] in ['twitterEnabled', 'facebookEnabled']:
-      data.append([key[0], key[1]])
+    for k, val in zip(social._fields, social):
+     if k in ('twitterEnabled', 'facebookEnabled'):
+      data.append([k, val])
      else:
-      data.append([key[0], key[1].decode('ascii').split('\x00')[0]])
+      nul = val.find(0)
+      data.append([k, (val if nul < 0 else val[:nul]).decode('ascii')])
 
     # Streaming settings, file may contain muliple sets of data
+    rawReadKeys = frozenset((
+     'service', 'enabled', 'videoFormat', 'enableRecordMode',
+     'unknown', 'channels', 'supportedFormats',
+    ))
     try:
-     for key in next(settings).items():
-      if key[0] in ['service', 'enabled', 'videoFormat', 'enableRecordMode', \
-        'unknown', 'channels', 'supportedFormats']:
-       data.append([key[0], key[1]])
-      elif key[0] == 'macIssueTime':
-       data.append([key[0], binascii.b2a_hex(key[1]).decode('ascii')])
+     for k, val in next(settings).items():
+      if k in rawReadKeys:
+       data.append([k, val])
+      elif k == 'macIssueTime':
+       data.append([k, binascii.b2a_hex(val).decode('ascii')])
       else:
-       data.append([key[0], key[1].decode('ascii').split('\x00')[0]])
+       nul = val.find(0)
+       data.append([k, (val if nul < 0 else val[:nul]).decode('ascii')])
     except StopIteration:
      pass
 
@@ -602,28 +623,28 @@ def wifiCommand(write=None, file=None, multi=False, driverName=None):
 
     if write:
      incoming = json.load(write)
-     data = struct.pack('<i', int(len(incoming)/3))
+     parts = [struct.pack('<i', int(len(incoming) / 3))]
 
      mydict = {}
      count = 1
-     for key in incoming:
-      if key[0] == 'keyType':
-       mydict[key[0]] = key[1] # Integer
+     for k, val in incoming:
+      if k == 'keyType':
+       mydict[k] = val # Integer
       else:
-       mydict[key[0]] = key[1].encode('ascii')
+       mydict[k] = val.encode('ascii')
 
       if count == 3:
        # reassemble Struct
-       apinfo = SonyExtCmdCamera.APInfo.pack(
+       parts.append(SonyExtCmdCamera.APInfo.pack(
         keyType = mydict['keyType'],
-        sid = mydict['sid'].ljust(33, b'\x00'),
-        key = mydict['key'].ljust(65, b'\x00'),
-       )
-       data += apinfo
+        sid = mydict['sid'],
+        key = mydict['key'],
+       ))
        count = 1
       else:
        count += 1
 
+     data = b''.join(parts)
      if multi:
       dev.setMultiWifiAPInfo(data)
      else:
@@ -638,11 +659,13 @@ def wifiCommand(write=None, file=None, multi=False, driverName=None):
 
     data = []
     try:
-     for key in next(settings)._asdict().items():
-      if key[0] == 'keyType':
-       data.append([key[0], key[1]]) # Integer
+     ap = next(settings)
+     for k, val in zip(ap._fields, ap):
+      if k == 'keyType':
+       data.append([k, val]) # Integer
       else:
-       data.append([key[0],key[1].decode('ascii').split('\x00')[0]])
+       nul = val.find(0)
+       data.append([k, (val if nul < 0 else val[:nul]).decode('ascii')])
     except StopIteration:
      pass
 
