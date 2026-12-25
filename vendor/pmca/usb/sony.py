@@ -6,10 +6,7 @@ from collections import namedtuple, OrderedDict
 from datetime import datetime, timedelta
 from io import BytesIO
 
-try:
- from Cryptodome.Hash import SHA256
-except ImportError:
- from Crypto.Hash import SHA256
+import hashlib
 
 from . import *
 from . import constants, crypto
@@ -923,7 +920,7 @@ class SonySenserAuthDevice(SonyUsbDevice):
 
    keys = constants.senserKeysSha1 if ret == 2 else constants.senserKeysSha256
    data = data + keys[i] if self.driver.getId()[1] == 0x0336 else data[:4]
-   hash = crypto.sha1_faulty(data) if ret == 2 else SHA256.new(data).digest()
+   hash = crypto.sha1_faulty(data) if ret == 2 else hashlib.sha256(data).digest()
    ret, data = self._sendAuthPacket(3, dump8(1) + hash)
    if ret != 4:
     raise Exception('Invalid response: %d' % ret)
