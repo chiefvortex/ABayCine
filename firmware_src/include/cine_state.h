@@ -284,6 +284,7 @@ struct cine_app {
     uint32_t dbl_bmp_layer_id;
     int32_t  dbl_bmp_ready;
     int32_t  dbl_bmp_visible;
+    uint8_t  osd_live_cache[128] __attribute__((aligned(4)));
     uint8_t  dbl_bmp_wgt[640] __attribute__((aligned(8)));
 
     /* ---------------- Hardware LCD False Color (VPH 0xF3445000) ---------------- */
@@ -335,6 +336,10 @@ void cine_dbl_handle_touch(struct cine_app *app, int x, int y, int pressed);
 void cine_dbl_render(struct cine_app *app);
 void cine_dbl_bmp_set_visible(struct cine_app *app, int vis);
 
+void cine_big6_render_fast(struct cine_app *app);
+void cine_hud_render_fast(struct cine_app *app);
+#define cine_big6_render(app) cine_big6_render_fast(app)
+#define cine_hud_render(app) cine_hud_render_fast(app)
 void cine_tel_init(struct cine_app *app);
 void cine_tel_tick(struct cine_app *app);
 void cine_tel_release_locks(struct cine_app *app);

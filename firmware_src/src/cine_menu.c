@@ -33,6 +33,794 @@
 
 static const unsigned char CINE_COL_MATTE[4] = { 0, 0, 0, 140 };
 
+#undef cine_big6_render
+#undef cine_hud_render
+void cine_big6_render(struct cine_app *app);
+void cine_hud_render(struct cine_app *app);
+
+#define OSD_UI_HAS_SHADOW (sizeof(struct ui_ctx) >= 76800u)
+#define OSD_MODE_NONE     0x00u
+#define OSD_MODE_BIG6     0xB6u
+#define OSD_MODE_HUD      0x5Du
+
+struct osd_live_cache {
+    int32_t  tel_rec_sec;
+    int32_t  tel_shutter_num;
+    int32_t  tel_shutter_den;
+    int32_t  tel_fnum100;
+    int32_t  tel_iso;
+    int32_t  tel_wb_kelvin;
+    int32_t  tel_batt;
+    int32_t  dbl_pct;
+    uint16_t hud_topo;
+    uint16_t vu_mask[2];
+    int16_t  pill_fw;
+    uint8_t  mode;
+    uint8_t  exp_panels;
+    uint8_t  exp_labels;
+    uint8_t  focus_band;
+    int8_t   focus_idx;
+    int8_t   venc_br;
+    uint8_t  venc_422_on;
+    int8_t   rec_lock;
+    uint8_t  iso_auto;
+    int8_t   wb_mode;
+    uint8_t  is_rec;
+    uint8_t  mov_fmt;
+    uint8_t  mov_fps;
+    uint8_t  mov_ntsc;
+    uint8_t  row2_br;
+    uint8_t  row2_422;
+    uint8_t  look_active;
+    uint8_t  lock_bits;
+    uint8_t  pill_sub;
+    uint8_t  pad0;
+    char     look_str[16];
+    char     pill_name[36];
+};
+
+_Static_assert(sizeof(struct osd_live_cache) <= 128,
+               "struct osd_live_cache exceeds 128-byte osd_live_cache budget");
+_Static_assert((sizeof(struct osd_live_cache) & 3u) == 0u,
+               "struct osd_live_cache must be 4-byte multiple");
+_Static_assert(sizeof(struct osd_live_cache) <= sizeof(((struct cine_app *)0)->osd_live_cache),
+               "app->osd_live_cache buffer too small");
+
+static const unsigned char kOsdColPureBlk[4] = {   0,   0,   0, 255 };
+static const unsigned char kOsdColFx6Dim[4]  = { 196, 200, 206, 255 };
+static const unsigned char kOsdColNeonGrn[4] = {  64, 232,  96, 255 };
+static const unsigned char kOsdColVuOff[4]   = {  24,  24,  26, 255 };
+
+static const char kOsdVencBr[3][6] = { "STOCK", "150M", "200M" };
+static const char kOsdWb[14][5] = {
+    "---", "AWB", "DAY", "SHD", "CLD",
+    "FLR", "FLR", "FLR", "FLR", "TNG",
+    "FLSH", "C1", "C2", "C3"
+};
+static const char kOsdBig6Lock[4][12] = {
+    "Lock: OFF", "Lock: AWB", "Lock: AE", "Lock: BOTH"
+};
+static const char kOsdHudLock[4][8] = {
+    "OFF", "AWB", "AE", "AWB+AE"
+};
+static const char kOsdHudLockBadge[4][12] = {
+    "", "AWB-L", "AE-L", "AWB-L AE-L"
+};
+static const char kOsdMovFmt[4][10] = {
+    "XAVC S", "AVCHD", "XAVC S HD", "XAVC S 4K"
+};
+static const char kOsdFpsN[5][5] = { "", "60p", "30p", "24p", "120p" };
+static const char kOsdFpsP[5][5] = { "", "50p", "25p", "24p", "100p" };
+
+static void osd_cache_zero(struct osd_live_cache *dst) {
+    uint32_t *d = (uint32_t *)(void *)dst;
+    for (uint32_t i = 0u; i < (uint32_t)(sizeof(*dst) / 4u); i++) {
+        d[i] = 0u;
+        __asm__ volatile("" : "+r"(d));
+    }
+}
+
+static void osd_cache_copy(struct osd_live_cache *dst, const struct osd_live_cache *src) {
+    uint32_t *d = (uint32_t *)(void *)dst;
+    const uint32_t *s = (const uint32_t *)(const void *)src;
+    for (uint32_t i = 0u; i < (uint32_t)(sizeof(*dst) / 4u); i++) {
+        d[i] = s[i];
+        __asm__ volatile("" : "+r"(d));
+    }
+}
+
+static int osd_str_eq(const char *a, const char *b) {
+    while (*a && *b) {
+        if (*a != *b) return 0;
+        a++;
+        b++;
+    }
+    return *a == *b;
+}
+
+static int osd_has_prefix(const char *s, const char *pfx) {
+    while (*pfx) {
+        if (*s++ != *pfx++) return 0;
+    }
+    return 1;
+}
+
+static void osd_copy_cstr(char *dst, int cap, const char *src) {
+    int i = 0;
+    if (cap <= 0) return;
+    while (src[i] && i < cap - 1) {
+        dst[i] = src[i];
+        i++;
+        __asm__ volatile("" : "+r"(dst));
+    }
+    dst[i] = '\0';
+}
+
+static int osd_check_font_corrupt(struct ui_ctx *ui, struct osd_live_cache *c) {
+    int corrupt = (ui->attached != 0 &&
+                   *(const uint32_t *)(const void *)(ui->labels[0] + 0x2b4u) == 0u);
+    if (corrupt) {
+        c->mode = OSD_MODE_NONE;
+        for (int i = 0; i < UI_MAX_LABELS; i++) {
+            ui->label_cache[i][0] = '\0';
+            __asm__ volatile("" : "+r"(ui));
+        }
+        if (OSD_UI_HAS_SHADOW) {
+            uint8_t *sh_beg = (uint8_t *)(void *)ui->label_cache + sizeof(ui->label_cache);
+            uint8_t *sh_end = (uint8_t *)(void *)ui + sizeof(*ui);
+            while (sh_beg < sh_end) {
+                *sh_beg++ = 0u;
+                __asm__ volatile("" : "+r"(sh_beg));
+            }
+        }
+    }
+    return corrupt;
+}
+
+static uint16_t osd_calc_vu_mask(int32_t lv, int32_t pk) {
+    uint16_t m = 0u;
+    for (int s = 0; s < 15; s++) {
+        if ((s < lv) || (pk > 0 && s == (pk - 1))) {
+            m |= (uint16_t)(1u << s);
+        }
+    }
+    return m;
+}
+
+static void osd_fmt_iso(char out[16], int32_t iso, uint8_t iso_auto) {
+    if (iso > 0) {
+        int ip = 0;
+        if (iso_auto) ip = cine_str_append(out, ip, 16, "A ");
+        (void)cine_uint_append(out, ip, 16, (uint32_t)iso);
+    } else if (iso_auto) {
+        (void)cine_str_append(out, 0, 16, "AUTO");
+    } else {
+        (void)cine_str_append(out, 0, 16, "---");
+    }
+}
+
+static void osd_fmt_shutter(char out[16], int32_t num, int32_t den) {
+    if (num > 0 && den > 1) {
+        int sp = cine_uint_append(out, 0, 16, (uint32_t)num);
+        sp = cine_str_append(out, sp, 16, "/");
+        (void)cine_uint_append(out, sp, 16, (uint32_t)den);
+    } else if (num > 0) {
+        int sp = cine_uint_append(out, 0, 16, (uint32_t)num);
+        (void)cine_str_append(out, sp, 16, "\"");
+    } else {
+        (void)cine_str_append(out, 0, 16, "---");
+    }
+}
+
+static void osd_fmt_iris(char out[12], int32_t fnum100) {
+    if (fnum100 > 0) {
+        int w = fnum100 / 100;
+        int d = (fnum100 % 100) / 10;
+        int ap = cine_str_append(out, 0, 12, "F");
+        ap = cine_uint_append(out, ap, 12, (uint32_t)w);
+        if (w < 10) {
+            ap = cine_str_append(out, ap, 12, ".");
+            (void)cine_uint_append(out, ap, 12, (uint32_t)d);
+        }
+    } else {
+        (void)cine_str_append(out, 0, 12, "F--");
+    }
+}
+
+static void osd_fmt_wb(char out[14], int8_t wb_mode, int32_t wb_kelvin) {
+    if (wb_mode == 14 && wb_kelvin > 0) {
+        int wp = cine_uint_append(out, 0, 14, (uint32_t)wb_kelvin);
+        (void)cine_str_append(out, wp, 14, "K");
+    } else {
+        const char *wbs = (wb_mode >= 1 && wb_mode <= 13) ? kOsdWb[(int)wb_mode] : kOsdWb[0];
+        (void)cine_str_append(out, 0, 14, wbs);
+    }
+}
+
+static void osd_fmt_tcg(char out[24], int32_t rec_sec) {
+    int hh = rec_sec / 3600;
+    int mm = (rec_sec % 3600) / 60;
+    int ss = rec_sec % 60;
+    int tp = cine_str_append(out, 0, 24, "TCG  ");
+    if (hh < 10) tp = cine_str_append(out, tp, 24, "0");
+    tp = cine_uint_append(out, tp, 24, (uint32_t)hh);
+    tp = cine_str_append(out, tp, 24, ":");
+    if (mm < 10) tp = cine_str_append(out, tp, 24, "0");
+    tp = cine_uint_append(out, tp, 24, (uint32_t)mm);
+    tp = cine_str_append(out, tp, 24, ":");
+    if (ss < 10) tp = cine_str_append(out, tp, 24, "0");
+    (void)cine_uint_append(out, tp, 24, (uint32_t)ss);
+}
+
+static void osd_fmt_rec_mmss(char out[20], int32_t rec_sec) {
+    int mm = rec_sec / 60;
+    int ss = rec_sec % 60;
+    int rp = cine_str_append(out, 0, 20, "REC ");
+    if (mm < 10) rp = cine_str_append(out, rp, 20, "0");
+    rp = cine_uint_append(out, rp, 20, (uint32_t)mm);
+    rp = cine_str_append(out, rp, 20, ":");
+    if (ss < 10) rp = cine_str_append(out, rp, 20, "0");
+    (void)cine_uint_append(out, rp, 20, (uint32_t)ss);
+}
+
+static void osd_fmt_batt(char *out, int cap, const char *pfx, const char *empty, int32_t batt) {
+    if (batt >= 0) {
+        int bp = cine_str_append(out, 0, cap, pfx);
+        bp = cine_uint_append(out, bp, cap, (uint32_t)batt);
+        (void)cine_str_append(out, bp, cap, "%");
+    } else {
+        (void)cine_str_append(out, 0, cap, empty);
+    }
+}
+
+static void osd_patch_label(struct ui_ctx *ui, int slot,
+                            int x, int y, int w, int h,
+                            const char *txt, const unsigned char col[4],
+                            uint32_t halign, float scale,
+                            int upd_col, int upd_txt) {
+    if (!upd_col && !upd_txt) return;
+    if (OSD_UI_HAS_SHADOW) {
+        int saved = ui->used_labels;
+        ui->used_labels = slot;
+        ui_text(ui, x, y, w, h, upd_txt ? txt : ui->label_cache[slot], col, halign, scale);
+        ui->used_labels = saved;
+    } else {
+        void *l = ui->labels[slot];
+        if (upd_col) {
+            ((color_fn)FN_WIDGET_SET_COLOR)(l, col);
+        }
+        if (upd_txt) {
+            char tmp[56];
+            if (!txt) txt = "";
+            (void)cine_utf8_copy(tmp, 0, 56, txt, 55);
+            if (!osd_str_eq(ui->label_cache[slot], tmp)) {
+                osd_copy_cstr(ui->label_cache[slot], 56, tmp);
+                ((text_fn)FN_LABEL_SET_TEXT)(l, ui->label_cache[slot]);
+            }
+        }
+    }
+}
+
+static void osd_patch_focus_x(struct ui_ctx *ui, int slot, int x, int y) {
+    if (OSD_UI_HAS_SHADOW) {
+        int saved = ui->used_panels;
+        ui->used_panels = slot;
+        ui_rect(ui, x, y, 204, 129, kOsdColPureBlk, CINE_COL_AMBER, 2);
+        ui->used_panels = saved;
+    } else {
+        const float pos[2] = { (float)x, (float)y };
+        ((vec2_fn)FN_WIDGET_SET_POS)(ui->panels[slot], pos);
+    }
+}
+
+static void osd_patch_vu_bar(struct ui_ctx *ui, int slot, int vx, int sy,
+                             const unsigned char sc[4]) {
+    if (OSD_UI_HAS_SHADOW) {
+        int saved = ui->used_panels;
+        ui->used_panels = slot;
+        ui_rect(ui, vx, sy, 16, 3, sc, 0, 0);
+        ui->used_panels = saved;
+    } else {
+        ((color_fn)FN_PANEL_SET_COLOR)(ui->panels[slot], sc);
+    }
+}
+
+static void osd_patch_bar_w(struct ui_ctx *ui, int slot, int fw) {
+    if (OSD_UI_HAS_SHADOW) {
+        int saved = ui->used_panels;
+        ui->used_panels = slot;
+        ui_rect(ui, 140, 72, fw, 4, CINE_COL_AMBER, 0, 0);
+        ui->used_panels = saved;
+    } else {
+        ((size_fn)FN_PANEL_SET_SIZE)(ui->panels[slot], (float)fw, 4.0f);
+    }
+}
+
+void cine_big6_render_fast(struct cine_app *app) {
+    struct ui_ctx *ui = &app->ui;
+    struct osd_live_cache *c = (struct osd_live_cache *)(void *)app->osd_live_cache;
+    int font_corrupt = osd_check_font_corrupt(ui, c);
+    int abnormal = (app->lp_sel >= LP_TOTAL_ITEMS);
+
+    uint8_t focus_band = 0u;
+    int8_t  focus_idx = -1;
+    int     exp_panels = 42;
+    int     vu_base = 9;
+    if (app->cm_item >= 0 && app->cm_item <= 2) {
+        focus_band = 1u;
+        focus_idx = (int8_t)app->cm_item;
+        exp_panels = 43;
+        vu_base = 10;
+    } else if (app->cm_item >= 3 && app->cm_item <= 5) {
+        focus_band = 2u;
+        focus_idx = (int8_t)app->cm_item;
+        exp_panels = 43;
+    }
+
+    struct osd_live_cache cur;
+    osd_cache_zero(&cur);
+    if (!abnormal) {
+        cur.mode = OSD_MODE_BIG6;
+        cur.exp_panels = (uint8_t)exp_panels;
+        cur.exp_labels = 21u;
+        cur.focus_band = focus_band;
+        cur.focus_idx = focus_idx;
+        cur.venc_br = (app->venc_bitrate == 2) ? 2 : ((app->venc_bitrate == 1) ? 1 : 0);
+        cur.iso_auto = (app->tel_iso_auto != 0) ? 1u : 0u;
+        cur.tel_iso = (app->tel_iso > 0) ? app->tel_iso : 0;
+        cur.tel_shutter_num = (app->tel_shutter_num > 0) ? app->tel_shutter_num : 0;
+        cur.tel_shutter_den = (cur.tel_shutter_num > 0 && app->tel_shutter_den > 1)
+                            ? app->tel_shutter_den : 0;
+        cur.tel_fnum100 = (app->tel_fnum100 > 0) ? app->tel_fnum100 : 0;
+        cur.look_active = (app->lp_sel > 0 && !app->lp_ab_orig) ? 1u : 0u;
+        if (cur.look_active) {
+            (void)cine_utf8_copy(cur.look_str, 0, 16, app->look_names[app->lp_sel], 10);
+        } else {
+            (void)cine_str_append(cur.look_str, 0, 16, "Stock");
+        }
+        cur.wb_mode = (app->tel_wb_mode >= 1 && app->tel_wb_mode <= 14)
+                    ? (int8_t)app->tel_wb_mode : 0;
+        cur.tel_wb_kelvin = (cur.wb_mode == 14 && app->tel_wb_kelvin > 0)
+                          ? app->tel_wb_kelvin : 0;
+        cur.tel_rec_sec = app->tel_rec_sec;
+        cur.tel_batt = (app->tel_batt >= 0) ? app->tel_batt : -1;
+        cur.is_rec = (app->tel_is_rec != 0) ? 1u : 0u;
+        cur.mov_fmt = (app->tel_mov_fmt == 11) ? 3u
+                    : ((app->tel_mov_fmt == 10) ? 2u
+                    : ((app->tel_mov_fmt == 3) ? 1u : 0u));
+        cur.mov_fps = (app->tel_mov_fps >= 1 && app->tel_mov_fps <= 4)
+                    ? (uint8_t)app->tel_mov_fps : 0u;
+        cur.mov_ntsc = (app->tel_mov_pal != 0) ? 1u : 0u;
+
+        int br_mbps = 0;
+        if (app->tel_mov_br == 14)      br_mbps = 100;
+        else if (app->tel_mov_br == 11) br_mbps = 60;
+        else if (app->tel_mov_br == 10) br_mbps = 50;
+        else if (app->tel_mov_br == 6)  br_mbps = 25;
+        else if (app->tel_mov_br == 4)  br_mbps = 16;
+        int is_s50 = (br_mbps == 50);
+        int is_s100 = (br_mbps == 100);
+        if (app->tel_mov_fmt == 11 && is_s100) {
+            if (app->venc_bitrate == 2)      br_mbps = 200;
+            else if (app->venc_bitrate == 1) br_mbps = 150;
+        } else if (app->tel_mov_fmt == 10 && is_s50) {
+            if (app->venc_bitrate == 2)      br_mbps = 194;
+            else if (app->venc_bitrate == 1) br_mbps = 100;
+        } else if (app->tel_mov_fmt == 10 && is_s100 && app->tel_mov_fps == 4) {
+            if (app->venc_bitrate == 2)      br_mbps = 200;
+            else if (app->venc_bitrate == 1) br_mbps = 150;
+        }
+        int is_422 = (app->venc_422 >= 2 && app->tel_mov_fmt == 11 && is_s100) ||
+                     (app->venc_422 >= 1 && app->tel_mov_fmt == 10 &&
+                      (is_s50 || (is_s100 && app->tel_mov_fps == 4)));
+        cur.row2_br = (uint8_t)br_mbps;
+        cur.row2_422 = is_422 ? 1u : 0u;
+        cur.rec_lock = (app->rec_lock_mode >= 1 && app->rec_lock_mode <= 3)
+                     ? (int8_t)app->rec_lock_mode
+                     : (app->rec_lock_mode > 0 ? 4 : (app->rec_lock_mode < 0 ? -1 : 0));
+        cur.vu_mask[0] = osd_calc_vu_mask(app->tel_audio_l, app->tel_audio_pk_l);
+        cur.vu_mask[1] = osd_calc_vu_mask(app->tel_audio_r, app->tel_audio_pk_r);
+    }
+
+    int ui_ok = !abnormal &&
+                !font_corrupt &&
+                (c->mode == OSD_MODE_BIG6) &&
+                (c->focus_band == focus_band) &&
+                (!ui->attached || (ui->layer != 0 && ui->layer_visible != 0)) &&
+                (ui->used_panels == exp_panels) &&
+                (ui->used_labels == 21) &&
+                osd_str_eq(ui->label_cache[0], "Bitrate") &&
+                osd_str_eq(ui->label_cache[14], "[EXIT]") &&
+                osd_str_eq(ui->label_cache[20], "WB");
+
+    if (!ui_ok) {
+        ui->used_panels = 0;
+        cine_big6_render(app);
+        if (!abnormal) {
+            osd_cache_copy(c, &cur);
+        } else {
+            c->mode = OSD_MODE_NONE;
+        }
+        return;
+    }
+
+    if (cur.focus_idx != c->focus_idx) {
+        if (focus_band == 1u) {
+            osd_patch_focus_x(ui, 9, (int)cur.focus_idx * 213 + 4, 4);
+        } else if (focus_band == 2u) {
+            osd_patch_focus_x(ui, 42, ((int)cur.focus_idx - 3) * 213 + 4, 347);
+        }
+    }
+    if (cur.venc_br != c->venc_br) {
+        osd_patch_label(ui, 1, 4, 48, 204, 78, kOsdVencBr[(int)cur.venc_br],
+                        CINE_COL_TEXT_WHITE, HALIGN_CENTER, 1.56f, 0, 1);
+    }
+    if (cur.tel_iso != c->tel_iso || cur.iso_auto != c->iso_auto) {
+        char v_iso[16];
+        osd_fmt_iso(v_iso, cur.tel_iso, cur.iso_auto);
+        osd_patch_label(ui, 3, 217, 48, 204, 78, v_iso,
+                        CINE_COL_TEXT_WHITE, HALIGN_CENTER, 1.56f, 0, 1);
+    }
+    if (cur.tel_shutter_num != c->tel_shutter_num ||
+        cur.tel_shutter_den != c->tel_shutter_den) {
+        char v_sh[16];
+        osd_fmt_shutter(v_sh, cur.tel_shutter_num, cur.tel_shutter_den);
+        osd_patch_label(ui, 5, 430, 48, 204, 78, v_sh,
+                        CINE_COL_TEXT_WHITE, HALIGN_CENTER, 1.56f, 0, 1);
+    }
+    if (cur.tel_rec_sec != c->tel_rec_sec) {
+        char tcg[24];
+        osd_fmt_tcg(tcg, cur.tel_rec_sec);
+        osd_patch_label(ui, 6, 18, 152, 330, 44, tcg,
+                        CINE_COL_TEXT_WHITE, HALIGN_LEFT, 1.18f, 0, 1);
+    }
+    if (cur.tel_batt != c->tel_batt) {
+        char bat_buf[18];
+        int old_low = (c->tel_batt >= 0 && c->tel_batt <= 15);
+        int new_low = (cur.tel_batt >= 0 && cur.tel_batt <= 15);
+        osd_fmt_batt(bat_buf, 18, "Batt  ", "Batt  --", cur.tel_batt);
+        osd_patch_label(ui, 7, 440, 158, 180, 34, bat_buf,
+                        new_low ? CINE_COL_RED : CINE_COL_TEXT_WHITE,
+                        HALIGN_RIGHT, 0.88f, new_low != old_low, 1);
+    }
+    if (cur.is_rec != c->is_rec) {
+        osd_patch_label(ui, 8, 32, 212, 110, 38,
+                        cur.is_rec ? "REC" : "Stby",
+                        cur.is_rec ? CINE_COL_RED : kOsdColNeonGrn,
+                        HALIGN_LEFT, 0.96f, 1, 1);
+    }
+    if (cur.mov_fmt != c->mov_fmt || cur.mov_fps != c->mov_fps ||
+        cur.mov_ntsc != c->mov_ntsc) {
+        char row1[32];
+        int r1 = cine_str_append(row1, 0, 32, "FF  ");
+        r1 = cine_str_append(row1, r1, 32, kOsdMovFmt[(int)cur.mov_fmt]);
+        if (cur.mov_fps != 0u) {
+            const char *fs = cur.mov_ntsc ? kOsdFpsN[(int)cur.mov_fps]
+                                          : kOsdFpsP[(int)cur.mov_fps];
+            r1 = cine_str_append(row1, r1, 32, "  ");
+            (void)cine_str_append(row1, r1, 32, fs);
+        }
+        osd_patch_label(ui, 9, 170, 208, 370, 28, row1,
+                        CINE_COL_TEXT_WHITE, HALIGN_LEFT, 0.78f, 0, 1);
+    }
+    if (cur.row2_br != c->row2_br || cur.row2_422 != c->row2_422) {
+        char row2[36];
+        int r2 = 0;
+        if (cur.row2_br > 0u) {
+            r2 = cine_uint_append(row2, r2, 36, (uint32_t)cur.row2_br);
+            r2 = cine_str_append(row2, r2, 36, "M  ");
+        }
+        (void)cine_str_append(row2, r2, 36,
+                              cur.row2_422 ? "4:2:2 10bit" : "4:2:0 8bit");
+        osd_patch_label(ui, 10, 170, 246, 370, 28, row2,
+                        cur.row2_422 ? CINE_COL_AMBER : CINE_COL_TEXT_WHITE,
+                        HALIGN_LEFT, 0.78f, cur.row2_422 != c->row2_422, 1);
+    }
+    for (int ch = 0; ch < 2; ch++) {
+        uint16_t diff = (uint16_t)(c->vu_mask[ch] ^ cur.vu_mask[ch]);
+        if (!diff) continue;
+        int vx = 570 + ch * 24;
+        for (int s = 0; diff != 0u && s < 15; s++, diff >>= 1) {
+            if (!(diff & 1u)) continue;
+            const unsigned char *sc = kOsdColVuOff;
+            if ((cur.vu_mask[ch] >> s) & 1u) {
+                if (s >= 13)      sc = CINE_COL_RED;
+                else if (s >= 10) sc = CINE_COL_AMBER;
+                else              sc = kOsdColNeonGrn;
+            }
+            osd_patch_vu_bar(ui, vu_base + ch * 15 + s, vx, 260 - s * 5, sc);
+        }
+    }
+    if (cur.rec_lock != c->rec_lock) {
+        int old_idx = (c->rec_lock >= 1 && c->rec_lock <= 3) ? (int)c->rec_lock : 0;
+        int new_idx = (cur.rec_lock >= 1 && cur.rec_lock <= 3) ? (int)cur.rec_lock : 0;
+        int old_on = (c->rec_lock != 0);
+        int new_on = (cur.rec_lock != 0);
+        osd_patch_label(ui, 13, 360, 298, 155, 30, kOsdBig6Lock[new_idx],
+                        new_on ? CINE_COL_AMBER : kOsdColFx6Dim,
+                        HALIGN_RIGHT, 0.74f, new_on != old_on, new_idx != old_idx);
+    }
+    if (cur.tel_fnum100 != c->tel_fnum100) {
+        char v_ap[12];
+        osd_fmt_iris(v_ap, cur.tel_fnum100);
+        osd_patch_label(ui, 15, 4, 356, 204, 78, v_ap,
+                        CINE_COL_TEXT_WHITE, HALIGN_CENTER, 1.56f, 0, 1);
+    }
+    if (!osd_str_eq(cur.look_str, c->look_str)) {
+        osd_patch_label(ui, 17, 217, 356, 204, 78, cur.look_str,
+                        CINE_COL_TEXT_WHITE, HALIGN_CENTER, 1.05f, 0, 1);
+    }
+    if (cur.wb_mode != c->wb_mode || cur.tel_wb_kelvin != c->tel_wb_kelvin) {
+        char v_wb[14];
+        osd_fmt_wb(v_wb, cur.wb_mode, cur.tel_wb_kelvin);
+        osd_patch_label(ui, 19, 430, 356, 204, 78, v_wb,
+                        CINE_COL_TEXT_WHITE, HALIGN_CENTER, 1.56f, 0, 1);
+    }
+
+    osd_cache_copy(c, &cur);
+    ui_set_visible(ui, 1);
+}
+
+void cine_hud_render_fast(struct cine_app *app) {
+    struct ui_ctx *ui = &app->ui;
+    struct osd_live_cache *c = (struct osd_live_cache *)(void *)app->osd_live_cache;
+    if (app->playback_active || app->hud_suppressed) {
+        c->mode = OSD_MODE_NONE;
+        if (ui->layer_visible) ui_set_visible(ui, 0);
+        return;
+    }
+
+    uint16_t pill_mode = (app->dbl_busy != 0) ? 2u
+                       : ((app->dbl_auto_stage > 0 || app->dbl_saved_until_ms != 0u) ? 1u : 0u);
+    int need_hud = (app->frame_guide != GUIDE_OFF ||
+                    app->center_mark != 0 ||
+                    app->rec_tally != 0 ||
+                    app->fc_mode > 0 ||
+                    pill_mode != 0u);
+    if (!need_hud) {
+        c->mode = OSD_MODE_NONE;
+        if (ui->layer_visible) ui_set_visible(ui, 0);
+        return;
+    }
+
+    int font_corrupt = osd_check_font_corrupt(ui, c);
+    uint16_t eff_guide = (app->frame_guide == GUIDE_OFF) ? 0u
+                       : ((app->frame_guide >= 1 && app->frame_guide < GUIDE_COUNT)
+                          ? (uint16_t)app->frame_guide : 17u);
+    uint16_t eff_matte = (eff_guide != 0u && app->matte_dim != 0) ? 1u : 0u;
+    uint16_t eff_mark  = (app->center_mark >= 1 && app->center_mark <= 3)
+                       ? (uint16_t)app->center_mark : 0u;
+    uint16_t tally_frm = ((app->rec_tally == 2 || app->rec_tally == 3) && app->tel_is_rec != 0)
+                       ? 1u : 0u;
+    uint16_t show_fc   = (app->fc_mode > 0 && app->rec_tally != 2) ? 1u : 0u;
+    uint16_t show_mini = (app->rec_tally == 2) ? 1u : 0u;
+    uint16_t mini_rec  = (show_mini && app->tel_is_rec != 0) ? 1u : 0u;
+    uint16_t venc_hi   = (show_mini && (app->venc_bitrate != 0 || app->venc_422 != 0)) ? 1u : 0u;
+    uint8_t  lock_bits = (uint8_t)(((app->tel_awbl_active || app->rec_awb_locked) ? 1u : 0u) |
+                                   ((app->tel_ael_active  || app->rec_ae_locked)  ? 2u : 0u));
+    uint16_t has_lock  = (show_mini && lock_bits != 0u) ? 1u : 0u;
+    uint16_t hud_topo  = (uint16_t)(eff_guide |
+                                    (eff_matte << 5) |
+                                    (eff_mark  << 6) |
+                                    (tally_frm << 8) |
+                                    (show_fc   << 9) |
+                                    (show_mini << 10) |
+                                    (mini_rec  << 11) |
+                                    (venc_hi   << 12) |
+                                    (has_lock  << 13) |
+                                    (pill_mode << 14));
+
+    int abnormal = (show_mini && app->lp_sel >= LP_TOTAL_ITEMS) ||
+                   (pill_mode == 2u && (app->dbl_pct < -10000 || app->dbl_pct > 1000));
+
+    struct osd_live_cache cur;
+    osd_cache_zero(&cur);
+    if (!abnormal) {
+        cur.mode = OSD_MODE_HUD;
+        cur.hud_topo = hud_topo;
+        if (show_mini) {
+            cur.tel_rec_sec = mini_rec ? app->tel_rec_sec : 0;
+            cur.venc_br = (app->venc_bitrate == 2) ? 2 : ((app->venc_bitrate == 1) ? 1 : 0);
+            cur.venc_422_on = (app->venc_422 != 0) ? 1u : 0u;
+            cur.lock_bits = lock_bits;
+            cur.tel_batt = (app->tel_batt >= 0) ? app->tel_batt : -1;
+            cur.tel_shutter_num = (app->tel_shutter_num > 0) ? app->tel_shutter_num : 0;
+            cur.tel_shutter_den = (cur.tel_shutter_num > 0 && app->tel_shutter_den > 1)
+                                ? app->tel_shutter_den : 0;
+            cur.tel_fnum100 = (app->tel_fnum100 > 0) ? app->tel_fnum100 : 0;
+            cur.iso_auto = (app->tel_iso_auto != 0) ? 1u : 0u;
+            cur.tel_iso = (app->tel_iso > 0) ? app->tel_iso : 0;
+            cur.wb_mode = (app->tel_wb_mode >= 1 && app->tel_wb_mode <= 14)
+                        ? (int8_t)app->tel_wb_mode : 0;
+            cur.tel_wb_kelvin = (cur.wb_mode == 14 && app->tel_wb_kelvin > 0)
+                              ? app->tel_wb_kelvin : 0;
+            cur.rec_lock = (app->rec_lock_mode >= 1 && app->rec_lock_mode <= 3)
+                         ? (int8_t)app->rec_lock_mode
+                         : (app->rec_lock_mode > 0 ? 4 : (app->rec_lock_mode < 0 ? -1 : 0));
+            cur.look_active = (app->lp_sel > 0 && !app->lp_ab_orig) ? 1u : 0u;
+            if (cur.look_active) {
+                (void)cine_utf8_copy(cur.look_str, 0, 16, app->look_names[app->lp_sel], 8);
+            } else {
+                (void)cine_str_append(cur.look_str, 0, 16, "STOCK");
+            }
+        }
+        if (pill_mode == 2u) {
+            cur.pill_sub = 1u;
+            cur.dbl_pct = app->dbl_pct;
+            int fw = (360 * app->dbl_pct) / 100;
+            if (fw < 8) fw = 8;
+            cur.pill_fw = (int16_t)fw;
+        } else if (pill_mode == 1u) {
+            if (app->dbl_saved_until_ms != 0u) {
+                cur.pill_sub = 2u;
+                osd_copy_cstr(cur.pill_name, 36, app->dbl_out_name);
+            } else if (app->dbl_auto_stage == 1) {
+                cur.pill_sub = 3u;
+            } else {
+                cur.pill_sub = 4u;
+                osd_copy_cstr(cur.pill_name, 36, app->dbl_name_a);
+            }
+        }
+    }
+
+    int req_labels = (pill_mode != 0u) ? 1 : 0;
+    if (show_mini) {
+        req_labels += 15 + (int)has_lock;
+    } else if (show_fc) {
+        req_labels += 5;
+    }
+
+    int tile_lbl0 = 3 + (int)has_lock;
+    int hud_ui_ok = !abnormal &&
+                    !font_corrupt &&
+                    (c->mode == OSD_MODE_HUD) &&
+                    (c->hud_topo == hud_topo) &&
+                    ((int)c->exp_labels == req_labels) &&
+                    (!ui->attached || (ui->layer != 0 && ui->layer_visible != 0)) &&
+                    (ui->used_panels == (int)c->exp_panels) &&
+                    (ui->used_labels == req_labels);
+    if (hud_ui_ok) {
+        if (show_mini) {
+            hud_ui_ok = (mini_rec ? osd_has_prefix(ui->label_cache[0], "REC ")
+                                  : osd_str_eq(ui->label_cache[0], "STBY")) &&
+                        osd_str_eq(ui->label_cache[tile_lbl0], "SHUTTER") &&
+                        osd_str_eq(ui->label_cache[tile_lbl0 + 10], "LOOK");
+        } else if (show_fc) {
+            hud_ui_ok = osd_str_eq(ui->label_cache[0], "20") &&
+                        osd_str_eq(ui->label_cache[4], "100");
+        } else if (pill_mode == 0u) {
+            hud_ui_ok = (ui->label_cache[0][0] == '\0');
+        }
+        if (hud_ui_ok && pill_mode != 0u) {
+            hud_ui_ok = ((int)c->exp_panels >= (pill_mode == 2u ? 3 : 2)) &&
+                        osd_has_prefix(ui->label_cache[req_labels - 1], "DBL ");
+        }
+    }
+
+    if (!hud_ui_ok) {
+        ui->used_panels = 0;
+        cine_hud_render(app);
+        if (!abnormal) {
+            cur.exp_panels = (uint8_t)ui->used_panels;
+            cur.exp_labels = (uint8_t)ui->used_labels;
+            osd_cache_copy(c, &cur);
+        } else {
+            c->mode = OSD_MODE_NONE;
+        }
+        return;
+    }
+
+    cur.exp_panels = c->exp_panels;
+    cur.exp_labels = c->exp_labels;
+
+    if (show_mini) {
+        if (mini_rec && cur.tel_rec_sec != c->tel_rec_sec) {
+            char rec_buf[20];
+            osd_fmt_rec_mmss(rec_buf, cur.tel_rec_sec);
+            osd_patch_label(ui, 0, 10, 5, 110, 24, rec_buf,
+                            CINE_COL_TEXT_WHITE, HALIGN_CENTER, 0.72f, 0, 1);
+        }
+        if (cur.venc_br != c->venc_br || cur.venc_422_on != c->venc_422_on) {
+            char cod_buf[24];
+            int cp = cine_str_append(cod_buf, 0, 24, kOsdVencBr[(int)cur.venc_br]);
+            if (cur.venc_422_on) {
+                (void)cine_str_append(cod_buf, cp, 24, " 10b422");
+            }
+            osd_patch_label(ui, 1, 132, 5, 148, 24, cod_buf,
+                            venc_hi ? CINE_COL_AMBER : CINE_COL_TEXT_WHITE,
+                            HALIGN_CENTER, 0.66f, 0, 1);
+        }
+        if (has_lock && cur.lock_bits != c->lock_bits) {
+            osd_patch_label(ui, 2, 292, 5, 116, 24,
+                            kOsdHudLockBadge[(int)cur.lock_bits],
+                            CINE_COL_TEXT_DARK, HALIGN_CENTER, 0.66f, 0, 1);
+        }
+        if (cur.tel_batt != c->tel_batt) {
+            char bat_buf[16];
+            int old_low = (c->tel_batt >= 0 && c->tel_batt <= 15);
+            int new_low = (cur.tel_batt >= 0 && cur.tel_batt <= 15);
+            osd_fmt_batt(bat_buf, 16, "BAT ", "BAT --", cur.tel_batt);
+            osd_patch_label(ui, 2 + (int)has_lock, 538, 5, 92, 24, bat_buf,
+                            new_low ? CINE_COL_RED : CINE_COL_TEAL,
+                            HALIGN_CENTER, 0.66f, new_low != old_low, 1);
+        }
+        if (cur.tel_shutter_num != c->tel_shutter_num ||
+            cur.tel_shutter_den != c->tel_shutter_den) {
+            char v_sh[16];
+            osd_fmt_shutter(v_sh, cur.tel_shutter_num, cur.tel_shutter_den);
+            osd_patch_label(ui, tile_lbl0 + 1, 6, 450, 98, 25, v_sh,
+                            CINE_COL_TEXT_WHITE, HALIGN_CENTER, 0.72f, 0, 1);
+        }
+        if (cur.tel_fnum100 != c->tel_fnum100) {
+            char v_ap[12];
+            osd_fmt_iris(v_ap, cur.tel_fnum100);
+            osd_patch_label(ui, tile_lbl0 + 3, 112, 450, 98, 25, v_ap,
+                            CINE_COL_TEXT_WHITE, HALIGN_CENTER, 0.72f, 0, 1);
+        }
+        if (cur.tel_iso != c->tel_iso || cur.iso_auto != c->iso_auto) {
+            char v_iso[16];
+            osd_fmt_iso(v_iso, cur.tel_iso, cur.iso_auto);
+            osd_patch_label(ui, tile_lbl0 + 5, 218, 450, 98, 25, v_iso,
+                            CINE_COL_TEXT_WHITE, HALIGN_CENTER, 0.72f, 0, 1);
+        }
+        if (cur.wb_mode != c->wb_mode || cur.tel_wb_kelvin != c->tel_wb_kelvin) {
+            char v_wb[14];
+            osd_fmt_wb(v_wb, cur.wb_mode, cur.tel_wb_kelvin);
+            osd_patch_label(ui, tile_lbl0 + 7, 324, 450, 98, 25, v_wb,
+                            CINE_COL_TEXT_WHITE, HALIGN_CENTER, 0.72f, 0, 1);
+        }
+        if (cur.rec_lock != c->rec_lock) {
+            int old_idx = (c->rec_lock >= 1 && c->rec_lock <= 3) ? (int)c->rec_lock : 0;
+            int new_idx = (cur.rec_lock >= 1 && cur.rec_lock <= 3) ? (int)cur.rec_lock : 0;
+            int old_on = (c->rec_lock > 0);
+            int new_on = (cur.rec_lock > 0);
+            osd_patch_label(ui, tile_lbl0 + 9, 430, 450, 98, 25, kOsdHudLock[new_idx],
+                            new_on ? CINE_COL_AMBER : CINE_COL_TEXT_WHITE,
+                            HALIGN_CENTER, 0.72f, new_on != old_on, new_idx != old_idx);
+        }
+        if (cur.look_active != c->look_active || !osd_str_eq(cur.look_str, c->look_str)) {
+            osd_patch_label(ui, tile_lbl0 + 11, 536, 450, 98, 25, cur.look_str,
+                            cur.look_active ? CINE_COL_AMBER : CINE_COL_TEXT_WHITE,
+                            HALIGN_CENTER, 0.72f, cur.look_active != c->look_active,
+                            !osd_str_eq(cur.look_str, c->look_str));
+        }
+    }
+
+    if (pill_mode == 2u) {
+        if (cur.pill_fw != c->pill_fw) {
+            osd_patch_bar_w(ui, (int)cur.exp_panels - 1, (int)cur.pill_fw);
+        }
+        if (cur.dbl_pct != c->dbl_pct) {
+            char msg[56];
+            int mp = cine_str_append(msg, 0, 56, "DBL BLENDING... ");
+            mp = cine_uint_append(msg, mp, 56, (uint32_t)cur.dbl_pct);
+            (void)cine_str_append(msg, mp, 56, "%");
+            osd_patch_label(ui, req_labels - 1, 136, 44, 368, 30, msg,
+                            CINE_COL_AMBER, HALIGN_CENTER, 0.70f, 0, 1);
+        }
+    } else if (pill_mode == 1u) {
+        if (cur.pill_sub != c->pill_sub || !osd_str_eq(cur.pill_name, c->pill_name)) {
+            char msg[56];
+            int mp = 0;
+            if (cur.pill_sub == 2u) {
+                mp = cine_str_append(msg, mp, 56, "DBL SAVED /DOUBLE/");
+                (void)cine_str_append(msg, mp, 56, cur.pill_name);
+            } else if (cur.pill_sub == 3u) {
+                (void)cine_str_append(msg, 0, 56, "DBL 1/2 : SHOOT PHOTO 1");
+            } else {
+                mp = cine_str_append(msg, mp, 56, "DBL 2/2 : SHOOT PHOTO 2 (");
+                mp = cine_str_append(msg, mp, 56, cur.pill_name);
+                (void)cine_str_append(msg, mp, 56, ")");
+            }
+            osd_patch_label(ui, req_labels - 1, 136, 44, 368, 30, msg,
+                            CINE_COL_AMBER, HALIGN_CENTER, 0.70f, 0, 1);
+        }
+    }
+
+    osd_cache_copy(c, &cur);
+    ui_set_visible(ui, 1);
+}
+
 void cine_menu_init(struct cine_app *app) {
     app->cm_tab = CM_TAB_HUD;
     app->cm_focus_col = 0;
