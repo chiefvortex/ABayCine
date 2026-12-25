@@ -312,10 +312,18 @@ def parse_cube_file(path: str) -> dict[str, Any]:
 def parse_bin_file(path: str) -> list[dict[str, Any]]:
     """Parse an existing ZVLOOK01 .BIN bundle into a list of Look dicts."""
     p = Path(path)
-    buf = p.read_bytes()
-    if len(buf) < 20 + ZVC_REC_BYTES + 4 or buf[:8] != ZVC_HDR_MAGIC:
-        raise ValueError(f"{p.name} không phải gói ZVLOOK01 .BIN hợp lệ")
-    ver, cnt, rsz = struct.unpack_from("<III", buf, 8)
+    with p.open("rb") as fh:
+        hdr = fh.read(20)
+        if len(hdr) < 20 or hdr[:8] != ZVC_HDR_MAGIC:
+            raise ValueError(f"{p.name} không phải gói ZVLOOK01 .BIN hợp lệ")
+        ver, cnt, rsz = struct.unpack_from("<III", hdr, 8)
+        buf = hdr
+        if ver == 1 and 1 <= cnt <= ZVC_MAX_SLOTS and rsz == ZVC_REC_BYTES:
+            need = 20 + cnt * ZVC_REC_BYTES + 4
+            fh.seek(0)
+            buf = fh.read(need)
+            if len(buf) < need:
+                raise ValueError(f"{p.name} không phải gói ZVLOOK01 .BIN hợp lệ")
     if ver != 1 or cnt < 1 or cnt > ZVC_MAX_SLOTS or rsz != ZVC_REC_BYTES:
         raise ValueError(f"Header ZVLOOK01 không hợp lệ (ver={ver}, cnt={cnt})")
 
