@@ -228,6 +228,7 @@ struct cine_app {
     int32_t  opt_hold_trash;   /* 1 = Short-press Trash opens Cine Menu */
     int32_t  opt_swipe_picker; /* 1 = Swipe Left opens LookPicker */
     int32_t  opt_swipe_menu;   /* 1 = Swipe Top opens Cine Menu */
+    uint8_t  cm_ui_cache[64] __attribute__((aligned(4)));
 
     /* ---------------- Cine LookPicker State (Up to 64 LUTs + 10 Tune + SD) ---------------- */
     int32_t  lp_tab;           /* LP_TAB_LOOKS / IMPORT */
@@ -310,6 +311,8 @@ void cine_menu_init(struct cine_app *app);
 void cine_menu_handle_key(struct cine_app *app, uint32_t key);
 void cine_menu_handle_touch(struct cine_app *app, int x, int y, int pressed);
 void cine_menu_render(struct cine_app *app);
+void cine_menu_render_fast(struct cine_app *app);
+#define cine_menu_render(app) cine_menu_render_fast(app)
 void cine_hud_render(struct cine_app *app);
 void cine_big6_render(struct cine_app *app);
 void cine_big6_handle_key(struct cine_app *app, uint32_t key);

@@ -231,6 +231,7 @@ void cine_menu_handle_touch(struct cine_app *app, int x, int y, int pressed) {
     }
 }
 
+#undef cine_menu_render
 static const char *venc_br_str(int idx) {
     if (idx == 1) return "150/100/150";
     if (idx == 2) return "200/194/200";
@@ -476,6 +477,417 @@ void cine_menu_render(struct cine_app *app) {
     ui_set_visible(ui, 1);
 }
 
+#define CM_UI_HAS_SHADOW (sizeof(struct ui_ctx) >= 76800u)
+
+struct cm_ui_cache {
+    uint32_t tab_sig;
+    uint32_t layer_lo;
+    uint32_t layer_hi;
+    uint32_t layer_id;
+    int16_t  pill_fw;
+    uint8_t  valid;
+    uint8_t  attached;
+    uint8_t  used_panels;
+    uint8_t  used_labels;
+    uint8_t  badge_amber;
+    uint8_t  col0;
+    int8_t   sel_tab;
+    uint8_t  content_tab;
+    int8_t   foc_item;
+    uint8_t  pill_mode;
+    uint8_t  tab_state[CM_TAB_COUNT];
+    uint8_t  pad[3];
+};
+
+_Static_assert(sizeof(struct cm_ui_cache) <= 64,
+               "struct cm_ui_cache exceeds 64-byte cm_ui_cache budget");
+_Static_assert(sizeof(struct cm_ui_cache) <= sizeof(((struct cine_app *)0)->cm_ui_cache),
+               "app->cm_ui_cache too small for struct cm_ui_cache");
+_Static_assert(__builtin_offsetof(struct cine_app, status_magic) == 0,
+               "status_magic must remain at offset 0 of struct cine_app");
+
+static int cmfast_cstr_eq(const char *a, const char *b) {
+    while (*a && *b) {
+        if (*a != *b) return 0;
+        a++;
+        b++;
+    }
+    return *a == *b;
+}
+
+static void cmfast_cache_zero(struct cm_ui_cache *dst) {
+    uint32_t *d = (uint32_t *)(void *)dst;
+    for (uint32_t i = 0u; i < (uint32_t)(sizeof(*dst) / 4u); i++) {
+        d[i] = 0u;
+        __asm__ volatile("" : "+r"(d));
+    }
+}
+
+static void cmfast_cache_copy(struct cm_ui_cache *dst, const struct cm_ui_cache *src) {
+    uint32_t *d = (uint32_t *)(void *)dst;
+    const uint32_t *s = (const uint32_t *)(const void *)src;
+    for (uint32_t i = 0u; i < (uint32_t)(sizeof(*dst) / 4u); i++) {
+        d[i] = s[i];
+        __asm__ volatile("" : "+r"(d));
+    }
+}
+
+static uint32_t cmfast_calc_tab_sig(const struct cine_app *app, int tab) {
+    if (tab == CM_TAB_HUD) {
+        uint32_t fg = (app->frame_guide >= 0 && app->frame_guide < GUIDE_COUNT)
+                          ? (uint32_t)app->frame_guide : 0u;
+        uint32_t md = (app->matte_dim != 0) ? 1u : 0u;
+        uint32_t cm = (app->center_mark >= 1 && app->center_mark <= 3)
+                          ? (uint32_t)app->center_mark : 0u;
+        uint32_t rt = (app->rec_tally >= 1 && app->rec_tally <= 3)
+                          ? (uint32_t)app->rec_tally : 0u;
+        return fg | (md << 5) | (cm << 6) | (rt << 8);
+    }
+    if (tab == CM_TAB_LOOK) {
+        int32_t slot = (app->lp_sel > 0) ? app->lp_sel : app->lp_last_sel;
+        uint32_t st = (slot >= 1 && slot <= app->lp_active_count && slot < LP_TOTAL_ITEMS)
+                          ? (uint32_t)app->slot_adj[slot].strength10 : 10u;
+        uint32_t ab = (app->lp_sel == 0) ? 0u : (app->lp_ab_orig ? 2u : 1u);
+        uint32_t fc = (app->fc_mode >= 1 && app->fc_mode <= 4)
+                          ? (uint32_t)app->fc_mode : 0u;
+        return st | (ab << 8) | (fc << 10);
+    }
+    if (tab == CM_TAB_CINE) {
+        uint32_t br = (app->venc_bitrate == 1 || app->venc_bitrate == 2)
+                          ? (uint32_t)app->venc_bitrate : 0u;
+        uint32_t c4 = (app->venc_422 == 1 || app->venc_422 == 2)
+                          ? (uint32_t)app->venc_422 : 0u;
+        uint32_t rl = (app->rec_lock_mode >= 1 && app->rec_lock_mode <= 3)
+                          ? (uint32_t)app->rec_lock_mode : 0u;
+        uint32_t og = app->venc_opengate ? (app->og_tkhd_hooked ? 2u : 1u) : 0u;
+        return br | (c4 << 2) | (rl << 4) | (og << 6);
+    }
+    if (tab == CM_TAB_PHOTO) {
+        return (app->dbl_auto_stage != 0) ? 1u : 0u;
+    }
+    return ((app->opt_hold_trash != 0) ? 1u : 0u) |
+           ((app->opt_swipe_picker != 0) ? 2u : 0u) |
+           ((app->opt_swipe_menu != 0) ? 4u : 0u);
+}
+
+static void cmfast_format_pill_msg(const struct cine_app *app, char msg[56]) {
+    int mp = 0;
+    msg[0] = '\0';
+    if (app->dbl_busy) {
+        mp = cine_str_append(msg, mp, 56, "DBL BLENDING... ");
+        mp = cine_uint_append(msg, mp, 56, (uint32_t)app->dbl_pct);
+        (void)cine_str_append(msg, mp, 56, "%");
+    } else if (app->dbl_saved_until_ms) {
+        mp = cine_str_append(msg, mp, 56, "DBL SAVED /DOUBLE/");
+        (void)cine_str_append(msg, mp, 56, app->dbl_out_name);
+    } else if (app->dbl_auto_stage == 1) {
+        (void)cine_str_append(msg, 0, 56, "DBL 1/2 : SHOOT PHOTO 1");
+    } else {
+        mp = cine_str_append(msg, mp, 56, "DBL 2/2 : SHOOT PHOTO 2 (");
+        mp = cine_str_append(msg, mp, 56, app->dbl_name_a);
+        (void)cine_str_append(msg, mp, 56, ")");
+    }
+}
+
+static void cmfast_patch_pill_color(struct ui_ctx *ui, int idx,
+                                    int x, int y, int w, int h,
+                                    const unsigned char fill[4]) {
+    if (CM_UI_HAS_SHADOW) {
+        int saved = ui->used_panels;
+        ui->used_panels = idx;
+        ui_rounded_pill(ui, x, y, w, h, fill);
+        ui->used_panels = saved;
+    } else {
+        ((color_fn)FN_PANEL_SET_COLOR)(ui->panels[idx], fill);
+        ((color_fn)FN_PANEL_SET_COLOR)(ui->panels[idx + 1], fill);
+    }
+}
+
+static void cmfast_patch_rect_w(struct ui_ctx *ui, int idx,
+                                int x, int y, int w, int h,
+                                const unsigned char fill[4]) {
+    if (CM_UI_HAS_SHADOW) {
+        int saved = ui->used_panels;
+        ui->used_panels = idx;
+        ui_rect(ui, x, y, w, h, fill, 0, 0);
+        ui->used_panels = saved;
+    } else {
+        (void)x;
+        (void)y;
+        (void)fill;
+        ((size_fn)FN_PANEL_SET_SIZE)(ui->panels[idx], (float)w, (float)h);
+    }
+}
+
+static void cmfast_patch_label(struct ui_ctx *ui, int idx,
+                               int x, int y, int w, int h,
+                               const char *txt, const unsigned char col[4],
+                               uint32_t halign, float scale,
+                               int upd_col, int upd_txt) {
+    if (!upd_col && !upd_txt) return;
+    char clean[56];
+    if (upd_txt) {
+        (void)cine_utf8_copy(clean, 0, 56, txt ? txt : "", 55);
+        if (!upd_col && cmfast_cstr_eq(ui->label_cache[idx], clean)) return;
+    }
+    if (CM_UI_HAS_SHADOW) {
+        int saved = ui->used_labels;
+        ui->used_labels = idx;
+        ui_text(ui, x, y, w, h, upd_txt ? clean : ui->label_cache[idx],
+                col, halign, scale);
+        ui->used_labels = saved;
+    } else {
+        void *l = ui->labels[idx];
+        if (upd_col) {
+            ((color_fn)FN_WIDGET_SET_COLOR)(l, col);
+        }
+        if (upd_txt && !cmfast_cstr_eq(ui->label_cache[idx], clean)) {
+            (void)cine_str_append(ui->label_cache[idx], 0, 56, clean);
+            ((text_fn)FN_LABEL_SET_TEXT)(l, ui->label_cache[idx]);
+        }
+    }
+}
+
+static void cmfast_sync_pool_tail(struct ui_ctx *ui, int prev_panels, int prev_labels) {
+    if (CM_UI_HAS_SHADOW) {
+        ui_end_frame(ui);
+        return;
+    }
+    const float off[2] = { -1000.0f, -1000.0f };
+    for (int i = ui->used_panels; i < prev_panels; i++) {
+        void *p = ui->panels[i];
+        ((vec2_fn)FN_WIDGET_SET_POS)(p, off);
+        ((size_fn)FN_PANEL_SET_SIZE)(p, 0.0f, 0.0f);
+    }
+    for (int i = ui->used_labels; i < prev_labels; i++) {
+        void *l = ui->labels[i];
+        ((vec2_fn)FN_WIDGET_SET_POS)(l, off);
+        if (ui->label_cache[i][0] != '\0') {
+            ui->label_cache[i][0] = '\0';
+            ((text_fn)FN_LABEL_SET_TEXT)(l, "");
+        }
+    }
+}
+
+void cine_menu_render_fast(struct cine_app *app) {
+    struct ui_ctx *ui = &app->ui;
+    struct cm_ui_cache *c = (struct cm_ui_cache *)(void *)app->cm_ui_cache;
+
+    int font_corrupt = (ui->attached != 0 &&
+                        *(const uint32_t *)(const void *)(ui->labels[0] + 0x2b4u) == 0u);
+    if (font_corrupt) {
+        for (int i = 0; i < UI_MAX_LABELS; i++) {
+            ui->label_cache[i][0] = '\0';
+            __asm__ volatile("" : : "r"(i) : "memory");
+        }
+        if (CM_UI_HAS_SHADOW) {
+            uint8_t *sh_beg = (uint8_t *)(void *)ui->label_cache + sizeof(ui->label_cache);
+            uint8_t *sh_end = (uint8_t *)(void *)ui + sizeof(*ui);
+            while (sh_beg < sh_end) {
+                *sh_beg++ = 0u;
+                __asm__ volatile("" : "+r"(sh_beg));
+            }
+        }
+    }
+
+    int abnormal = (app->lp_sel < 0 || app->lp_sel >= LP_TOTAL_ITEMS ||
+                    app->lp_active_count < 0 || app->lp_active_count > LP_MAX_SLOTS);
+
+    struct cm_ui_cache cur;
+    cmfast_cache_zero(&cur);
+    uint64_t lptr = (uint64_t)(uintptr_t)ui->layer;
+    cur.layer_lo = (uint32_t)lptr;
+    cur.layer_hi = (uint32_t)(lptr >> 32);
+    cur.layer_id = ui->layer_id;
+    cur.attached = (uint8_t)(ui->attached != 0);
+
+    char badge[36];
+    badge[0] = '\0';
+    if (!abnormal) {
+        if (app->lp_sel == 0 || app->lp_ab_orig) {
+            (void)cine_str_append(badge, 0, 36, "STOCK");
+        } else {
+            (void)cine_utf8_copy(badge, 0, 36, app->look_names[app->lp_sel], 16);
+        }
+        cur.badge_amber = (app->lp_sel > 0 && !app->lp_ab_orig) ? 1u : 0u;
+        cur.col0 = (app->cm_focus_col == 0) ? 1u : 0u;
+        cur.sel_tab = (app->cm_tab >= 0 && app->cm_tab < CM_TAB_COUNT)
+                          ? (int8_t)app->cm_tab : (int8_t)-1;
+        cur.content_tab = (app->cm_tab >= 0 && app->cm_tab <= 3)
+                              ? (uint8_t)app->cm_tab : (uint8_t)CM_TAB_SYSTEM;
+        cur.foc_item = (app->cm_focus_col == 1 &&
+                        app->cm_item >= 0 && app->cm_item < CM_ITEMS_PER_TAB)
+                           ? (int8_t)app->cm_item : (int8_t)-1;
+        for (int t = 0; t < CM_TAB_COUNT; t++) {
+            cur.tab_state[t] = (cur.sel_tab == (int8_t)t) ? (cur.col0 ? 2u : 1u) : 0u;
+        }
+        cur.tab_sig = cmfast_calc_tab_sig(app, (int)cur.content_tab);
+
+        if (app->dbl_busy || app->dbl_auto_stage > 0 || app->dbl_saved_until_ms) {
+            if (app->dbl_busy) {
+                if (app->dbl_pct < -1000 || app->dbl_pct > 1000) {
+                    abnormal = 1;
+                } else {
+                    int fw = (360 * app->dbl_pct) / 100;
+                    if (fw < 8) fw = 8;
+                    cur.pill_mode = 2u;
+                    cur.pill_fw = (int16_t)fw;
+                }
+            } else {
+                cur.pill_mode = 1u;
+            }
+        }
+    }
+
+    int exp_panels = (cur.pill_mode == 2u) ? 35 : ((cur.pill_mode == 1u) ? 34 : 32);
+    int exp_labels = (cur.pill_mode != 0u) ? 18 : 17;
+
+    int ui_ok = !abnormal &&
+                !font_corrupt &&
+                (c->valid == 1u) &&
+                (cur.attached == c->attached) &&
+                (cur.layer_lo == c->layer_lo) &&
+                (cur.layer_hi == c->layer_hi) &&
+                (cur.layer_id == c->layer_id) &&
+                (!ui->attached || (ui->layer != 0 && ui->layer_visible != 0)) &&
+                (ui->used_panels == (int)c->used_panels) &&
+                (ui->used_labels == (int)c->used_labels) &&
+                cmfast_cstr_eq(ui->label_cache[0], "ABAYCINE  MENU") &&
+                cmfast_cstr_eq(ui->label_cache[2], "X") &&
+                cmfast_cstr_eq(ui->label_cache[3], "1  HUD") &&
+                cmfast_cstr_eq(ui->label_cache[7], "5  SYS");
+
+    if (ui_ok) {
+        static const char kCmFastTabs[CM_TAB_COUNT][12] = {
+            "1  HUD", "2  LOOK", "3  CINE", "4  PHOTO", "5  SYS"
+        };
+        int prev_panels = (int)c->used_panels;
+        int prev_labels = (int)c->used_labels;
+
+        /* 1. Header Look badge labels[1] */
+        int badge_col_chg = (cur.badge_amber != c->badge_amber);
+        int badge_txt_chg = !cmfast_cstr_eq(ui->label_cache[1], badge);
+        if (badge_col_chg || badge_txt_chg) {
+            cmfast_patch_label(ui, 1, CM_X + 330, CM_Y + 12, 144, 26, badge,
+                               cur.badge_amber ? CINE_COL_AMBER : CINE_COL_TEXT_DIM,
+                               HALIGN_CENTER, 0.70f, badge_col_chg, badge_txt_chg);
+        }
+
+        /* 2. 5 vertical tabs panels[13+2*t .. 14+2*t] + labels[3+t] */
+        for (int t = 0; t < CM_TAB_COUNT; t++) {
+            uint8_t ns = cur.tab_state[t];
+            uint8_t os = c->tab_state[t];
+            if (ns != os) {
+                int ty = CM_TAB_Y + t * (CM_TAB_H + CM_TAB_GAP);
+                const unsigned char *bg = (ns == 2u) ? CINE_COL_AMBER
+                                        : ((ns == 1u) ? CINE_COL_AMBER_DIM : CINE_COL_BG_CARD);
+                cmfast_patch_pill_color(ui, 13 + 2 * t, CM_TAB_X, ty, CM_TAB_W, CM_TAB_H, bg);
+                if ((ns == 2u) != (os == 2u)) {
+                    const unsigned char *fg = (ns == 2u) ? CINE_COL_TEXT_DARK : CINE_COL_TEXT_WHITE;
+                    cmfast_patch_label(ui, 3 + t, CM_TAB_X + 12, ty, CM_TAB_W - 24, CM_TAB_H,
+                                       kCmFastTabs[t], fg, HALIGN_LEFT, 0.78f, 1, 0);
+                }
+            }
+        }
+
+        /* 3. 4 right-column items panels[24+2*i .. 25+2*i], labels[8+2*i], labels[9+2*i] */
+        int items_txt_dirty = (cur.content_tab != c->content_tab || cur.tab_sig != c->tab_sig);
+        if (items_txt_dirty || cur.foc_item != c->foc_item) {
+            for (int i = 0; i < CM_ITEMS_PER_TAB; i++) {
+                int nf = (cur.foc_item == (int8_t)i);
+                int of = (c->foc_item == (int8_t)i);
+                int foc_chg = (nf != of);
+                if (!foc_chg && !items_txt_dirty) continue;
+
+                int iy = CM_ITEM_Y + i * (CM_ITEM_H + CM_ITEM_GAP);
+                const unsigned char *fg = nf ? CINE_COL_TEXT_DARK : CINE_COL_TEXT_WHITE;
+                const unsigned char *vf = nf ? CINE_COL_TEXT_DARK : CINE_COL_AMBER;
+                if (foc_chg) {
+                    cmfast_patch_pill_color(ui, 24 + 2 * i, CM_ITEM_X, iy, CM_ITEM_W, CM_ITEM_H,
+                                            nf ? CINE_COL_AMBER : CINE_COL_BG_CARD);
+                }
+                if (items_txt_dirty) {
+                    const char *nm = "";
+                    char vl[24];
+                    get_item_label_val(app, app->cm_tab, i, &nm, vl, 24);
+                    cmfast_patch_label(ui, 8 + 2 * i, CM_ITEM_X + 14, iy, 224, CM_ITEM_H,
+                                       nm, fg, HALIGN_LEFT, 0.76f,
+                                       foc_chg, (cur.content_tab != c->content_tab));
+                    cmfast_patch_label(ui, 9 + 2 * i, CM_ITEM_X + 240, iy, 104, CM_ITEM_H,
+                                       vl, vf, HALIGN_RIGHT, 0.74f, foc_chg, 1);
+                } else {
+                    cmfast_patch_label(ui, 8 + 2 * i, CM_ITEM_X + 14, iy, 224, CM_ITEM_H,
+                                       0, fg, HALIGN_LEFT, 0.76f, 1, 0);
+                    cmfast_patch_label(ui, 9 + 2 * i, CM_ITEM_X + 240, iy, 104, CM_ITEM_H,
+                                       0, vf, HALIGN_RIGHT, 0.74f, 1, 0);
+                }
+            }
+        }
+
+        /* 4. Footer hint labels[16] */
+        const char *hint = cur.col0
+            ? "UP/DN: Tab   RIGHT/OK: Enter   TRASH/MENU: Close"
+            : "UP/DN: Item   OK: Toggle   LEFT: Tabs   TRASH: Close";
+        if (cur.col0 != c->col0 || !cmfast_cstr_eq(ui->label_cache[16], hint)) {
+            cmfast_patch_label(ui, 16, CM_X + 16, CM_Y + CM_H - 28, CM_W - 32, 22,
+                               hint, CINE_COL_TEXT_DIM, HALIGN_CENTER, 0.64f, 0, 1);
+        }
+
+        /* 5. Auto-DBL Live View Pill (panels[32..34] + labels[17]) */
+        uint8_t pm = cur.pill_mode;
+        uint8_t old_pm = c->pill_mode;
+        if (pm != 0u) {
+            char msg[56];
+            cmfast_format_pill_msg(app, msg);
+            if (old_pm == 0u) {
+                ui->used_panels = 32;
+                ui_rounded_pill(ui, 130, 44, 380, 34, CINE_COL_BG_GLASS);
+                if (pm == 2u) {
+                    ui_rounded_pill(ui, 140, 72, (int)cur.pill_fw, 4, CINE_COL_AMBER);
+                }
+                ui->used_labels = 17;
+                ui_text(ui, 136, 44, 368, 30, msg, CINE_COL_AMBER, HALIGN_CENTER, 0.70f);
+            } else {
+                if (pm == 2u) {
+                    if (old_pm == 1u) {
+                        ui->used_panels = 34;
+                        ui_rounded_pill(ui, 140, 72, (int)cur.pill_fw, 4, CINE_COL_AMBER);
+                    } else if (cur.pill_fw != c->pill_fw) {
+                        cmfast_patch_rect_w(ui, 34, 140, 72, (int)cur.pill_fw, 4, CINE_COL_AMBER);
+                    }
+                }
+                cmfast_patch_label(ui, 17, 136, 44, 368, 30, msg,
+                                   CINE_COL_AMBER, HALIGN_CENTER, 0.70f, 0, 1);
+            }
+        }
+
+        ui->used_panels = exp_panels;
+        ui->used_labels = exp_labels;
+        if (exp_panels != prev_panels || exp_labels != prev_labels) {
+            cmfast_sync_pool_tail(ui, prev_panels, prev_labels);
+        }
+
+        cur.valid = 1u;
+        cur.used_panels = (uint8_t)exp_panels;
+        cur.used_labels = (uint8_t)exp_labels;
+        cmfast_cache_copy(c, &cur);
+        ui_set_visible(ui, 1);
+        return;
+    }
+
+    cine_menu_render(app);
+    if (!abnormal && !font_corrupt &&
+        ui->used_panels == exp_panels &&
+        ui->used_labels == exp_labels) {
+        cur.valid = 1u;
+        cur.used_panels = (uint8_t)exp_panels;
+        cur.used_labels = (uint8_t)exp_labels;
+        cmfast_cache_copy(c, &cur);
+    } else {
+        cmfast_cache_zero(c);
+    }
+}
+#define cine_menu_render(app) cine_menu_render_fast(app)
 /* =========================================================================
  * Full-Screen Sony FX6 / VENICE "BIG 6 (Home) Screen" (640x480)
  * Top 3: CODEC/BR | ISO | SHUTTER
