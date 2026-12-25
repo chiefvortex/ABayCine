@@ -1084,15 +1084,705 @@ static void lp_draw_look_row(struct ui_ctx *ui, int ry, const char *name, int se
 /* =========================================================================
  * Render — Luxury Cinema Edition (max 59 panels / 33 labels)
  * ========================================================================= */
+#define LP_UI_HAS_SHADOW (sizeof(struct ui_ctx) >= 76800u)
+
+struct lp_ui_cache {
+    uint32_t rail_hash;
+    int32_t  rail_count;
+    int32_t  rail_scroll;
+    struct lp_slot_adj adj;
+    int16_t  knob_y;
+    int16_t  fill_y;
+    int16_t  fill_h;
+    int16_t  sb_thumb_y;
+    int16_t  sb_thumb_h;
+    uint8_t  valid;
+    uint8_t  used_panels;
+    uint8_t  used_labels;
+    uint8_t  in_sd;
+    int8_t   top_act;
+    uint8_t  done_focus;
+    uint8_t  empty_rail;
+    uint8_t  vis_rows;
+    int8_t   sel_row;
+    uint8_t  has_sb;
+    int8_t   vis_slot[LP_ROWS];
+    uint8_t  param;
+    uint8_t  bipolar;
+    uint8_t  has_fill;
+    uint8_t  tune_page;
+    int8_t   active_tile;
+    uint8_t  ab_orig;
+    uint8_t  toast_mode;
+    uint8_t  active_slot;
+    uint8_t  pad[6];
+};
+
+_Static_assert(sizeof(struct lp_ui_cache) <= 64,
+               "struct lp_ui_cache exceeds 64-byte lp_ui_cache budget");
+_Static_assert(sizeof(struct lp_ui_cache) <= sizeof(((struct cine_app *)0)->lp_ui_cache),
+               "app->lp_ui_cache too small for struct lp_ui_cache");
+
+static int lp_cstr_eq(const char *a, const char *b) {
+    while (*a && *b) {
+        if (*a != *b) return 0;
+        a++;
+        b++;
+    }
+    return *a == *b;
+}
+
+static int lp_adj_eq(const struct lp_slot_adj *a, const struct lp_slot_adj *b) {
+    return a->contrast == b->contrast &&
+           a->saturation == b->saturation &&
+           a->highlight == b->highlight &&
+           a->shadow == b->shadow &&
+           a->fade == b->fade &&
+           a->strength10 == b->strength10 &&
+           a->wb_ba == b->wb_ba &&
+           a->wb_gm == b->wb_gm &&
+           a->split_sh == b->split_sh &&
+           a->split_hi == b->split_hi;
+}
+
+static void lp_cache_zero(struct lp_ui_cache *dst) {
+    uint32_t *d = (uint32_t *)(void *)dst;
+    for (uint32_t i = 0u; i < (uint32_t)(sizeof(*dst) / 4u); i++) {
+        d[i] = 0u;
+        __asm__ volatile("" : "+r"(d));
+    }
+}
+
+static void lp_cache_copy(struct lp_ui_cache *dst, const struct lp_ui_cache *src) {
+    uint32_t *d = (uint32_t *)(void *)dst;
+    const uint32_t *s = (const uint32_t *)(const void *)src;
+    for (uint32_t i = 0u; i < (uint32_t)(sizeof(*dst) / 4u); i++) {
+        d[i] = s[i];
+        __asm__ volatile("" : "+r"(d));
+    }
+}
+
+static void lp_adj_copy(struct lp_slot_adj *dst, const struct lp_slot_adj *src) {
+    uint32_t *d = (uint32_t *)(void *)dst;
+    const uint32_t *s = (const uint32_t *)(const void *)src;
+    for (uint32_t i = 0u; i < (uint32_t)(sizeof(*dst) / 4u); i++) {
+        d[i] = s[i];
+        __asm__ volatile("" : "+r"(d));
+    }
+}
+
+static uint32_t lp_hash_cstr4(uint32_t h, const char *s, uint32_t max_words) {
+    if (((uintptr_t)s & 3u) == 0u) {
+        const uint32_t *w = (const uint32_t *)(const void *)s;
+        for (uint32_t i = 0u; i < max_words; i++) {
+            uint32_t v = w[i];
+            uint32_t z = (v - 0x01010101u) & ~v & 0x80808080u;
+            if (z != 0u) {
+                uint32_t lsb = z & (0u - z);
+                uint32_t tail = v & ((lsb - 1u) >> 7);
+                return (h ^ tail ^ lsb) * 0x9e3779b1u;
+            }
+            h = (h ^ v) * 0x9e3779b1u;
+        }
+        return h;
+    }
+    const uint8_t *p = (const uint8_t *)(const void *)s;
+    uint32_t lim = max_words << 2;
+    for (uint32_t i = 0u; i < lim; i += 4u) {
+        uint32_t v = 0u;
+        for (uint32_t b = 0u; b < 4u; b++) {
+            uint32_t ch = (uint32_t)p[i + b];
+            if (ch == 0u) {
+                uint32_t lsb = 0x80u << (b << 3);
+                return (h ^ v ^ lsb) * 0x9e3779b1u;
+            }
+            v |= (ch << (b << 3));
+        }
+        h = (h ^ v) * 0x9e3779b1u;
+    }
+    return h;
+}
+
+static uint32_t lp_calc_rail_hash(const struct cine_app *app, int in_sd,
+                                  int vis_rows, const int8_t vis_slot[LP_ROWS]) {
+    uint32_t h = 0x811c9dc5u ^ ((uint32_t)lp_ui_slot_count(app) << 8) ^ (uint32_t)in_sd;
+    if (((uintptr_t)app->look_cat & 3u) == 0u) {
+        const uint32_t *cw = (const uint32_t *)(const void *)app->look_cat;
+        for (uint32_t i = 0u; i < (uint32_t)(LP_MAX_SLOTS / 4); i++) {
+            h = (h ^ cw[i]) * 0x9e3779b1u;
+        }
+    } else {
+        for (uint32_t i = 0u; i < (uint32_t)LP_MAX_SLOTS; i += 4u) {
+            uint32_t w = (uint32_t)app->look_cat[i] |
+                         ((uint32_t)app->look_cat[i + 1u] << 8) |
+                         ((uint32_t)app->look_cat[i + 2u] << 16) |
+                         ((uint32_t)app->look_cat[i + 3u] << 24);
+            h = (h ^ w) * 0x9e3779b1u;
+        }
+    }
+    h = (h ^ (uint32_t)app->look_cat[LP_MAX_SLOTS]) * 0x9e3779b1u;
+
+    if (in_sd) {
+        h = lp_hash_cstr4(h, app->pack_banner, 9u);
+        const struct zvc_sd_ctx *sd = (const struct zvc_sd_ctx *)(const void *)app->sd_buf;
+        for (int r = 0; r < vis_rows; r++) {
+            int idx = (int)vis_slot[r];
+            h = (h ^ (uint32_t)(idx + 1)) * 0x85ebca6bu;
+            if (idx > 0 && (idx - 1) < ZVC_MAX_PACKS) {
+                h = lp_hash_cstr4(h, sd->packs[idx - 1].name,
+                                  (uint32_t)(ZVC_PACK_NAME_CAP / 4));
+            }
+        }
+    } else {
+        for (int r = 0; r < vis_rows; r++) {
+            int slot = (int)vis_slot[r];
+            h = (h ^ (uint32_t)(slot + 1)) * 0x85ebca6bu;
+            if (slot >= 0 && slot < LP_TOTAL_ITEMS) {
+                h = lp_hash_cstr4(h, app->look_names[slot], 8u);
+            }
+        }
+    }
+
+    h ^= h >> 16;
+    h *= 0x85ebca6bu;
+    h ^= h >> 13;
+    h *= 0xc2b2ae35u;
+    h ^= h >> 16;
+    return h;
+}
+
+static void lp_patch_pill_color(struct ui_ctx *ui, int idx,
+                                int x, int y, int w, int h,
+                                const unsigned char fill[4]) {
+    if (LP_UI_HAS_SHADOW) {
+        int saved = ui->used_panels;
+        ui->used_panels = idx;
+        ui_rounded_pill(ui, x, y, w, h, fill);
+        ui->used_panels = saved;
+    } else {
+        ((color_fn)FN_PANEL_SET_COLOR)(ui->panels[idx], fill);
+        ((color_fn)FN_PANEL_SET_COLOR)(ui->panels[idx + 1], fill);
+    }
+}
+
+static void lp_patch_pill_pos(struct ui_ctx *ui, int idx,
+                              int x, int y, int w, int h,
+                              const unsigned char fill[4]) {
+    if (LP_UI_HAS_SHADOW) {
+        int saved = ui->used_panels;
+        ui->used_panels = idx;
+        ui_rounded_pill(ui, x, y, w, h, fill);
+        ui->used_panels = saved;
+    } else {
+        const float p0[2] = { (float)(x + 2), (float)y };
+        const float p1[2] = { (float)x, (float)(y + 2) };
+        ((vec2_fn)FN_WIDGET_SET_POS)(ui->panels[idx], p0);
+        ((vec2_fn)FN_WIDGET_SET_POS)(ui->panels[idx + 1], p1);
+    }
+}
+
+static void lp_patch_rect_yh(struct ui_ctx *ui, int idx,
+                             int x, int y, int w, int h,
+                             const unsigned char fill[4],
+                             int old_y, int old_h) {
+    if (LP_UI_HAS_SHADOW) {
+        int saved = ui->used_panels;
+        ui->used_panels = idx;
+        ui_rect(ui, x, y, w, h, fill, 0, 0);
+        ui->used_panels = saved;
+    } else {
+        void *p = ui->panels[idx];
+        if (y != old_y) {
+            const float pos[2] = { (float)x, (float)y };
+            ((vec2_fn)FN_WIDGET_SET_POS)(p, pos);
+        }
+        if (h != old_h) {
+            ((size_fn)FN_PANEL_SET_SIZE)(p, (float)w, (float)h);
+        }
+    }
+}
+
+static void lp_patch_label(struct ui_ctx *ui, int idx,
+                           int x, int y, int w, int h,
+                           const char *txt, const unsigned char col[4],
+                           uint32_t halign, float scale,
+                           int upd_col, int upd_txt) {
+    if (!upd_col && !upd_txt) return;
+    if (LP_UI_HAS_SHADOW) {
+        int saved = ui->used_labels;
+        ui->used_labels = idx;
+        ui_text(ui, x, y, w, h, txt, col, halign, scale);
+        ui->used_labels = saved;
+    } else {
+        void *l = ui->labels[idx];
+        if (upd_col) {
+            ((color_fn)FN_WIDGET_SET_COLOR)(l, col);
+        }
+        if (upd_txt) {
+            if (!txt) txt = "";
+            if (!lp_cstr_eq(ui->label_cache[idx], txt)) {
+                (void)cine_utf8_copy(ui->label_cache[idx], 0, 56, txt, 55);
+                ((text_fn)FN_LABEL_SET_TEXT)(l, ui->label_cache[idx]);
+            }
+        }
+    }
+}
+
+static void lp_rebuild_tail_panels(struct ui_ctx *ui, int p3,
+                                   const struct lp_ui_cache *cur,
+                                   int include_zero_tick) {
+    if (include_zero_tick) {
+        ui->used_panels = p3 + 3;
+        if (cur->bipolar) {
+            int mid_y = SLD_TRK_Y + SLD_TRK_H / 2;
+            ui_rect(ui, SLD_ZERO_X, mid_y, SLD_ZERO_W, 1, kLuxZero, 0, 0);
+        }
+    } else {
+        ui->used_panels = p3 + 3 + (int)cur->bipolar;
+    }
+    if (cur->has_fill) {
+        ui_rect(ui, SLD_TRK_X, (int)cur->fill_y, SLD_TRK_W, (int)cur->fill_h, kLuxGold, 0, 0);
+    }
+    ui_rounded_pill(ui, SLD_KNOB_X, (int)cur->knob_y - SLD_KNOB_H / 2,
+                    SLD_KNOB_W, SLD_KNOB_H, kLuxTxtPure);
+    ui_rounded_pill(ui, SLD_PLUS_X, SLD_MINUS_Y, SLD_BTN_W, SLD_BTN_H, kLuxCardIdle);
+
+    ui_rounded_pill(ui, PAGE_X, BOT_Y, PAGE_W, BOT_H, kLuxGoldSoft);
+    for (int i = 0; i < TILE_COUNT; i++) {
+        int tx = TILE_X0 + i * TILE_STEP;
+        if (cur->tune_page == 0u || i < 4) {
+            int is_active = (i == (int)cur->active_tile);
+            ui_rounded_pill(ui, tx, BOT_Y, TILE_W, BOT_H,
+                            is_active ? kLuxCardElev : kLuxCardIdle);
+            if (is_active) {
+                ui_rect(ui, tx + TILE_ACCENT_DX, BOT_Y, TILE_ACCENT_W, 2, kLuxGold, 0, 0);
+            }
+        } else if (i == 4) {
+            ui_rounded_pill(ui, tx, BOT_Y, TILE_W, BOT_H, kLuxCardIdle);
+        } else {
+            ui_rounded_pill(ui, tx, BOT_Y, TILE_W, BOT_H,
+                            cur->ab_orig ? kLuxRed : kLuxCardIdle);
+        }
+    }
+    if (cur->toast_mode == 1u) {
+        ui_rounded_pill(ui, TOAST_X, TOAST_Y, TOAST_W, TOAST_H, kLuxRed);
+    } else if (cur->toast_mode == 2u) {
+        ui_rounded_pill(ui, TOAST_X, TOAST_Y, TOAST_W, TOAST_H, kLuxDock);
+    }
+}
+
+static void lp_sync_pool_tail(struct ui_ctx *ui, int prev_panels, int prev_labels) {
+    if (LP_UI_HAS_SHADOW) {
+        ui_end_frame(ui);
+        return;
+    }
+    const float off[2] = { -1000.0f, -1000.0f };
+    for (int i = ui->used_panels; i < prev_panels; i++) {
+        void *p = ui->panels[i];
+        ((vec2_fn)FN_WIDGET_SET_POS)(p, off);
+        ((size_fn)FN_PANEL_SET_SIZE)(p, 0.0f, 0.0f);
+    }
+    for (int i = ui->used_labels; i < prev_labels; i++) {
+        void *l = ui->labels[i];
+        ((vec2_fn)FN_WIDGET_SET_POS)(l, off);
+        if (ui->label_cache[i][0] != '\0') {
+            ui->label_cache[i][0] = '\0';
+            ((text_fn)FN_LABEL_SET_TEXT)(l, "");
+        }
+    }
+}
+
 void cine_lp_render(struct cine_app *app) {
     struct ui_ctx *ui = &app->ui;
-    ui_begin_frame(ui);
+    struct lp_ui_cache *c = (struct lp_ui_cache *)(void *)app->lp_ui_cache;
 
     int in_sd = (app->lp_tab == LP_TAB_IMPORT) ? 1 : 0;
+    int32_t slot_cnt = lp_ui_slot_count(app);
     int32_t active_slot = (app->lp_sel > 0) ? app->lp_sel : app->lp_last_sel;
-    if (active_slot < 1 || active_slot > lp_ui_slot_count(app)) active_slot = 1;
+    if (active_slot < 1 || active_slot > slot_cnt) active_slot = 1;
     int param = cine_clamp(app->lp_tune_idx, 0, LP_NUM_PARAMS - 1);
     const struct lp_slot_adj *adj = &app->slot_adj[active_slot];
+
+    struct lp_ui_cache cur;
+    lp_cache_zero(&cur);
+    for (int r = 0; r < LP_ROWS; r++) cur.vis_slot[r] = -1;
+
+    int abnormal = (app->lp_tune_scroll != 0 && app->lp_tune_scroll != 1);
+    int pack_cnt = APP_SD(app)->pack_count;
+    if (in_sd) {
+        if (pack_cnt < 0 || pack_cnt > ZVC_MAX_PACKS ||
+            app->lp_pack_scroll < 0 || app->lp_pack_scroll > ZVC_MAX_PACKS + 1) {
+            abnormal = 1;
+        }
+    } else if (app->lp_scroll < 0 || app->lp_scroll > LP_TOTAL_ITEMS) {
+        abnormal = 1;
+    }
+
+    int top_act = -1;
+    if (in_sd) {
+        top_act = 6;
+    } else if (app->lp_sel == 0) {
+        top_act = 0;
+    } else if (app->lp_sel > 0) {
+        for (int i = 1; i <= 5; i++) {
+            if (app->lp_filter == (int32_t)kTopTabFilter[i]) {
+                top_act = i;
+                break;
+            }
+        }
+    }
+
+    int32_t pval = lp_get_param(adj, param);
+    int32_t min_v = lp_param_min(param);
+    int32_t max_v = lp_param_max(param);
+    int bipolar = (min_v < 0) ? 1 : 0;
+    int32_t span = max_v - min_v;
+    int knob_y = SLD_TRK_Y + SLD_TRK_H - (int)(((pval - min_v) * SLD_TRK_H) / span);
+    int fill_y, fill_h;
+    if (bipolar) {
+        int mid_y = SLD_TRK_Y + SLD_TRK_H / 2; /* 243 */
+        fill_y = (knob_y < mid_y) ? knob_y : mid_y;
+        fill_h = (knob_y < mid_y) ? (mid_y - knob_y) : (knob_y - mid_y);
+    } else {
+        fill_y = knob_y;
+        fill_h = (SLD_TRK_Y + SLD_TRK_H) - knob_y;
+    }
+    int has_fill = (fill_h > 0) ? 1 : 0;
+
+    if (!abnormal) {
+        cur.in_sd = (uint8_t)in_sd;
+        cur.top_act = (int8_t)top_act;
+        cur.done_focus = (app->lp_focus_col == 2) ? 1u : 0u;
+        cur.sel_row = -1;
+        if (in_sd) {
+            cur.rail_count = 1 + pack_cnt;
+            cur.rail_scroll = app->lp_pack_scroll;
+            for (int r = 0; r < LP_ROWS; r++) {
+                int idx = app->lp_pack_scroll + r;
+                if (idx >= cur.rail_count) break;
+                cur.vis_slot[cur.vis_rows] = (int8_t)idx;
+                if (idx == app->lp_pack_cursor) cur.sel_row = (int8_t)cur.vis_rows;
+                cur.vis_rows++;
+            }
+        } else {
+            cur.rail_count = lp_filtered_count(app);
+            cur.rail_scroll = app->lp_scroll;
+            if (cur.rail_count <= 0) {
+                cur.empty_rail = 1u;
+            } else if (app->lp_filter <= LP_FILTER_ALL) {
+                for (int r = 0; r < LP_ROWS; r++) {
+                    int pos = app->lp_scroll + r;
+                    if (pos >= cur.rail_count) break;
+                    int32_t slot = pos + 1;
+                    cur.vis_slot[cur.vis_rows] = (int8_t)slot;
+                    if (slot == app->lp_sel) cur.sel_row = (int8_t)cur.vis_rows;
+                    cur.vis_rows++;
+                }
+            } else {
+                for (int r = 0; r < LP_ROWS; r++) {
+                    int32_t slot = lp_filtered_slot_at(app, app->lp_scroll + r);
+                    if (slot < 0) break;
+                    cur.vis_slot[cur.vis_rows] = (int8_t)slot;
+                    if (slot == app->lp_sel) cur.sel_row = (int8_t)cur.vis_rows;
+                    cur.vis_rows++;
+                }
+            }
+        }
+        if (cur.rail_count > LP_ROWS) {
+            int track_h = LP_ROWS * LIST_ROW_STEP - LIST_ROW_GAP;
+            int th = (track_h * LP_ROWS) / cur.rail_count;
+            if (th < 24) th = 24;
+            int max_s = cur.rail_count - LP_ROWS;
+            int sc = cine_clamp(cur.rail_scroll, 0, max_s);
+            cur.has_sb = 1u;
+            cur.sb_thumb_h = (int16_t)th;
+            cur.sb_thumb_y = (int16_t)(LIST_Y0 + ((track_h - th) * sc) / max_s);
+        }
+        cur.rail_hash = lp_calc_rail_hash(app, in_sd, (int)cur.vis_rows, cur.vis_slot);
+        lp_adj_copy(&cur.adj, adj);
+        cur.knob_y = (int16_t)knob_y;
+        cur.fill_y = (int16_t)fill_y;
+        cur.fill_h = (int16_t)fill_h;
+        cur.param = (uint8_t)param;
+        cur.bipolar = (uint8_t)bipolar;
+        cur.has_fill = (uint8_t)has_fill;
+        cur.tune_page = (uint8_t)app->lp_tune_scroll;
+        cur.active_tile = -1;
+        int n_ptiles = (cur.tune_page == 0u) ? TILE_COUNT : 4;
+        for (int i = 0; i < n_ptiles; i++) {
+            int pidx = (cur.tune_page == 0u) ? (int)kPage1Tiles[i] : (int)kPage2Tiles[i];
+            if (pidx == param) {
+                cur.active_tile = (int8_t)i;
+                break;
+            }
+        }
+        cur.ab_orig = (app->lp_ab_orig != 0) ? 1u : 0u;
+        cur.toast_mode = cur.ab_orig ? 1u : (in_sd ? 2u : 0u);
+        cur.active_slot = (uint8_t)active_slot;
+    }
+
+    int font_corrupt = (ui->attached != 0 &&
+                        *(const uint32_t *)(const void *)(ui->labels[0] + 0x2b4u) == 0u);
+    if (font_corrupt) {
+        for (int i = 0; i < UI_MAX_LABELS; i++) ui->label_cache[i][0] = '\0';
+        if (LP_UI_HAS_SHADOW) {
+            uint8_t *sh_beg = (uint8_t *)(void *)ui->label_cache + sizeof(ui->label_cache);
+            uint8_t *sh_end = (uint8_t *)(void *)ui + sizeof(*ui);
+            while (sh_beg < sh_end) {
+                *sh_beg++ = 0u;
+                __asm__ volatile("" : "+r"(sh_beg));
+            }
+        }
+    }
+
+    int ui_ok = !abnormal &&
+                !font_corrupt &&
+                (c->valid == 1u) &&
+                (!ui->attached || (ui->layer != 0 && ui->layer_visible != 0)) &&
+                (ui->used_panels == (int)c->used_panels) &&
+                (ui->used_labels == (int)c->used_labels) &&
+                lp_cstr_eq(ui->label_cache[0], "OFF") &&
+                lp_cstr_eq(ui->label_cache[7], "DONE");
+
+    if (ui_ok &&
+        cur.in_sd == c->in_sd &&
+        cur.top_act == c->top_act &&
+        cur.empty_rail == c->empty_rail &&
+        cur.vis_rows == c->vis_rows &&
+        ((cur.sel_row >= 0) ? 1 : 0) == ((c->sel_row >= 0) ? 1 : 0) &&
+        cur.has_sb == c->has_sb) {
+        int prev_panels = (int)c->used_panels;
+        int prev_labels = (int)c->used_labels;
+        int done_p = (cur.top_act >= 0) ? 16 : 15;
+        int rail_p = done_p + 2;
+        int sec2_p = cur.empty_rail
+                         ? 2
+                         : (2 * (int)cur.vis_rows + ((cur.sel_row >= 0) ? 1 : 0) +
+                            (cur.has_sb ? 2 : 0));
+        int sec2_l = cur.empty_rail ? 1 : (int)cur.vis_rows;
+        int p3 = rail_p + sec2_p;
+        int l3 = 8 + sec2_l;
+        int p4 = p3 + 7 + (int)cur.bipolar + (int)cur.has_fill;
+        int l4 = l3 + 4;
+        int toast_p = p4 + 14 + ((cur.active_tile >= 0) ? 1 : 0);
+        int toast_l = l4 + 14;
+        int exp_panels = toast_p + ((cur.toast_mode != 0u) ? 2 : 0);
+        int exp_labels = toast_l + ((cur.toast_mode != 0u) ? 1 : 0);
+
+        /* 1. Top DONE pill focus toggle (2 setter calls) */
+        if (cur.done_focus != c->done_focus) {
+            lp_patch_pill_color(ui, done_p, TOP_DONE_X, TOP_DONE_Y, TOP_DONE_W, TOP_DONE_H,
+                                cur.done_focus ? kLuxTxtPure : kLuxGold);
+        }
+
+        /* 2. Left Look Rail cards, labels & scrollbar */
+        if (!cur.empty_rail) {
+            if (cur.sel_row != c->sel_row) {
+                int r_lo = (cur.sel_row < c->sel_row) ? (int)cur.sel_row : (int)c->sel_row;
+                int r_hi = (cur.sel_row > c->sel_row) ? (int)cur.sel_row : (int)c->sel_row;
+                int saved_p = ui->used_panels;
+                ui->used_panels = rail_p + 2 * r_lo;
+                for (int r = r_lo; r <= r_hi; r++) {
+                    int ry = LIST_Y0 + r * LIST_ROW_STEP;
+                    int sel = (r == (int)cur.sel_row);
+                    ui_rounded_pill(ui, LIST_X, ry, LIST_W, LIST_ROW_H,
+                                    sel ? kLuxCardElev : kLuxCardIdle);
+                    if (sel) {
+                        ui_rect(ui, LIST_X, ry + 8, LIST_ACCENT_W, LIST_ROW_H - 16,
+                                kLuxGold, 0, 0);
+                    }
+                }
+                ui->used_panels = saved_p;
+            }
+
+            if (cur.sel_row != c->sel_row || cur.rail_hash != c->rail_hash ||
+                cur.rail_scroll != c->rail_scroll) {
+                for (int r = 0; r < (int)cur.vis_rows; r++) {
+                    int sel = (r == (int)cur.sel_row);
+                    int was_sel = (r == (int)c->sel_row);
+                    int upd_txt = (cur.rail_hash != c->rail_hash ||
+                                   cur.vis_slot[r] != c->vis_slot[r]);
+                    if (sel == was_sel && !upd_txt) continue;
+                    int ry = LIST_Y0 + r * LIST_ROW_STEP;
+                    const char *rname;
+                    if (in_sd) {
+                        int idx = (int)cur.vis_slot[r];
+                        rname = (idx == 0) ? "Built-in 56 (3D)"
+                                           : APP_SD(app)->packs[idx - 1].name;
+                    } else {
+                        rname = app->look_names[(int)cur.vis_slot[r]];
+                    }
+                    lp_patch_label(ui, 8 + r, LIST_X + 14, ry, LIST_W - 20, LIST_ROW_H,
+                                   rname, sel ? kLuxTxtPure : kLuxTxtSoft,
+                                   HALIGN_LEFT, 0.74f, sel != was_sel, upd_txt);
+                }
+            }
+
+            if (cur.has_sb &&
+                (cur.sb_thumb_y != c->sb_thumb_y || cur.sb_thumb_h != c->sb_thumb_h)) {
+                int sb_thumb_p = rail_p + 2 * (int)cur.vis_rows +
+                                 ((cur.sel_row >= 0) ? 1 : 0) + 1;
+                lp_patch_rect_yh(ui, sb_thumb_p, LIST_SB_X, (int)cur.sb_thumb_y,
+                                 LIST_SB_W, (int)cur.sb_thumb_h, kLuxGold,
+                                 (int)c->sb_thumb_y, (int)c->sb_thumb_h);
+            }
+        }
+
+        /* 3. Right Vertical Slider readout & tail panels */
+        int32_t old_slider_pval = lp_get_param(&c->adj, (int)c->param);
+        if (cur.param != c->param) {
+            lp_patch_label(ui, l3, SLD_HDR_X, SLD_HDR_Y, SLD_HDR_W, SLD_HDR_NAME_H,
+                           kParamShort[param], kLuxGold, HALIGN_CENTER, 0.66f, 0, 1);
+        }
+        if (cur.param != c->param || pval != old_slider_pval) {
+            char vbuf[16];
+            lp_format_param_val(vbuf, 16, param, pval);
+            lp_patch_label(ui, l3 + 1, SLD_HDR_X, SLD_HDR_VAL_Y, SLD_HDR_W, SLD_HDR_VAL_H,
+                           vbuf, kLuxTxtPure, HALIGN_CENTER, 0.78f, 0, 1);
+        }
+
+        int tail_rebuilt = 0;
+        if (cur.bipolar != c->bipolar || cur.has_fill != c->has_fill ||
+            cur.active_tile != c->active_tile) {
+            lp_rebuild_tail_panels(ui, p3, &cur, cur.bipolar != c->bipolar);
+            tail_rebuilt = 1;
+        } else {
+            int fill_p = p3 + 3 + (int)cur.bipolar;
+            int knob_p = fill_p + (int)cur.has_fill;
+            if (cur.has_fill &&
+                (cur.fill_y != c->fill_y || cur.fill_h != c->fill_h)) {
+                lp_patch_rect_yh(ui, fill_p, SLD_TRK_X, (int)cur.fill_y,
+                                 SLD_TRK_W, (int)cur.fill_h, kLuxGold,
+                                 (int)c->fill_y, (int)c->fill_h);
+            }
+            if (cur.knob_y != c->knob_y) {
+                lp_patch_pill_pos(ui, knob_p, SLD_KNOB_X,
+                                  (int)cur.knob_y - SLD_KNOB_H / 2,
+                                  SLD_KNOB_W, SLD_KNOB_H, kLuxTxtPure);
+            }
+            int old_t5_red = (c->tune_page == 1u && c->ab_orig != 0u) ? 1 : 0;
+            int new_t5_red = (cur.tune_page == 1u && cur.ab_orig != 0u) ? 1 : 0;
+            if (new_t5_red != old_t5_red) {
+                int t5_p = p4 + 2 + 10 +
+                           ((cur.active_tile >= 0 && 5 > (int)cur.active_tile) ? 1 : 0);
+                lp_patch_pill_color(ui, t5_p, TILE_X0 + 5 * TILE_STEP, BOT_Y,
+                                    TILE_W, BOT_H, new_t5_red ? kLuxRed : kLuxCardIdle);
+            }
+            if (cur.toast_mode != c->toast_mode && cur.toast_mode != 0u) {
+                const unsigned char *tcol = (cur.toast_mode == 1u) ? kLuxRed : kLuxDock;
+                if (c->toast_mode == 0u) {
+                    ui->used_panels = toast_p;
+                    ui_rounded_pill(ui, TOAST_X, TOAST_Y, TOAST_W, TOAST_H, tcol);
+                } else {
+                    lp_patch_pill_color(ui, toast_p, TOAST_X, TOAST_Y,
+                                        TOAST_W, TOAST_H, tcol);
+                }
+            }
+        }
+
+        /* 4. Bottom Tune Dock labels */
+        if (cur.tune_page != c->tune_page) {
+            lp_patch_label(ui, l4 + 1, PAGE_X, BOT_Y + 30, PAGE_W, 26,
+                           (cur.tune_page == 0u) ? "1 / 2" : "2 / 2",
+                           kLuxTxtPure, HALIGN_CENTER, 0.74f, 0, 1);
+        }
+
+        if (cur.tune_page != c->tune_page || cur.active_tile != c->active_tile ||
+            cur.ab_orig != c->ab_orig || !lp_adj_eq(&cur.adj, &c->adj)) {
+            int page_chg = (cur.tune_page != c->tune_page);
+            for (int i = 0; i < TILE_COUNT; i++) {
+                int tx = TILE_X0 + i * TILE_STEP;
+                int hl = l4 + 2 + 2 * i;
+                int vl = hl + 1;
+                if (cur.tune_page == 0u || i < 4) {
+                    int pidx = (cur.tune_page == 0u)
+                                   ? (int)kPage1Tiles[i]
+                                   : (int)kPage2Tiles[i];
+                    int is_act = (i == (int)cur.active_tile);
+                    int32_t v = lp_get_param(adj, pidx);
+                    int def_v = lp_param_default(pidx);
+                    const unsigned char *hcol = is_act ? kLuxGold : kLuxTxtDim;
+                    const unsigned char *vcol = is_act
+                                                    ? kLuxTxtPure
+                                                    : ((v != def_v) ? kLuxGold : kLuxTxtSoft);
+                    if (!page_chg) {
+                        int was_act = (i == (int)c->active_tile);
+                        int32_t old_v = lp_get_param(&c->adj, pidx);
+                        if (is_act == was_act && v == old_v) continue;
+                        const unsigned char *old_vcol =
+                            was_act ? kLuxTxtPure
+                                    : ((old_v != def_v) ? kLuxGold : kLuxTxtSoft);
+                        lp_patch_label(ui, hl, tx, BOT_Y + 8, TILE_W, 20,
+                                       kParamShort[pidx], hcol, HALIGN_CENTER, 0.62f,
+                                       is_act != was_act, 0);
+                        char tv[16];
+                        if (v != old_v || LP_UI_HAS_SHADOW) {
+                            lp_format_param_val(tv, 16, pidx, v);
+                        }
+                        lp_patch_label(ui, vl, tx, BOT_Y + 30, TILE_W, 26,
+                                       (v != old_v || LP_UI_HAS_SHADOW)
+                                           ? tv
+                                           : ui->label_cache[vl],
+                                       vcol, HALIGN_CENTER, 0.74f,
+                                       vcol != old_vcol, v != old_v);
+                    } else {
+                        char tv[16];
+                        lp_format_param_val(tv, 16, pidx, v);
+                        lp_patch_label(ui, hl, tx, BOT_Y + 8, TILE_W, 20,
+                                       kParamShort[pidx], hcol, HALIGN_CENTER, 0.62f, 1, 1);
+                        lp_patch_label(ui, vl, tx, BOT_Y + 30, TILE_W, 26,
+                                       tv, vcol, HALIGN_CENTER, 0.74f, 1, 1);
+                    }
+                } else if (i == 4) {
+                    if (page_chg) {
+                        lp_patch_label(ui, hl, tx, BOT_Y + 8, TILE_W, 20,
+                                       "RESET", kLuxTxtDim, HALIGN_CENTER, 0.62f, 1, 1);
+                        lp_patch_label(ui, vl, tx, BOT_Y + 30, TILE_W, 26,
+                                       "ZERO", kLuxTxtSoft, HALIGN_CENTER, 0.74f, 1, 1);
+                    }
+                } else if (page_chg || cur.ab_orig != c->ab_orig) {
+                    int ab = (int)cur.ab_orig;
+                    lp_patch_label(ui, hl, tx, BOT_Y + 8, TILE_W, 20,
+                                   "A/B", ab ? kLuxTxtPure : kLuxTxtDim,
+                                   HALIGN_CENTER, 0.62f, 1, page_chg);
+                    lp_patch_label(ui, vl, tx, BOT_Y + 30, TILE_W, 26,
+                                   ab ? "ORIG" : "LOOK", ab ? kLuxTxtPure : kLuxTxtSoft,
+                                   HALIGN_CENTER, 0.74f, 1, 1);
+                }
+            }
+        }
+
+        /* 5. Optional Center Status Toast label */
+        if (cur.toast_mode != c->toast_mode) {
+            if (cur.toast_mode == 1u) {
+                ui->used_labels = toast_l;
+                ui_text(ui, TOAST_X, TOAST_Y, TOAST_W, TOAST_H, "A/B · ORIGINAL",
+                        kLuxTxtPure, HALIGN_CENTER, 0.72f);
+            } else if (cur.toast_mode == 2u) {
+                ui->used_labels = toast_l;
+                ui_text(ui, TOAST_X, TOAST_Y, TOAST_W, TOAST_H, app->pack_banner,
+                        kLuxTxtSoft, HALIGN_CENTER, 0.70f);
+            }
+        } else if (cur.toast_mode == 2u && cur.rail_hash != c->rail_hash) {
+            lp_patch_label(ui, toast_l, TOAST_X, TOAST_Y, TOAST_W, TOAST_H,
+                           app->pack_banner, kLuxTxtSoft, HALIGN_CENTER, 0.70f, 0, 1);
+        }
+
+        ui->used_panels = exp_panels;
+        ui->used_labels = exp_labels;
+        if (exp_panels != prev_panels || exp_labels != prev_labels || tail_rebuilt) {
+            lp_sync_pool_tail(ui, prev_panels, prev_labels);
+        }
+
+        cur.valid = 1u;
+        cur.used_panels = (uint8_t)exp_panels;
+        cur.used_labels = (uint8_t)exp_labels;
+        lp_cache_copy(c, &cur);
+        ui_set_visible(ui, 1);
+        return;
+    }
+
+    ui_begin_frame(ui);
 
     /* ---------- 0. FOUR OBSIDIAN GLASS DOCKS (alpha=215) + 1px VIEWFINDER HAIRLINES (8 panels) ---------- */
     ui_rect(ui, 0, TOP_Y, 640, TOP_H, kLuxDock, 0, 0);                                 /* Top Dock (0,0,640,54) */
@@ -1146,6 +1836,19 @@ void cine_lp_render(struct cine_app *app) {
             lp_draw_look_row(ui, ry, pname, idx == app->lp_pack_cursor);
         }
         lp_draw_scrollbar(ui, total, app->lp_pack_scroll);
+    } else if (!abnormal) {
+        if (cur.empty_rail) {
+            ui_rounded_pill(ui, LIST_X, LIST_Y0, LIST_W, LIST_ROW_H, kLuxCardIdle);
+            ui_text(ui, LIST_X, LIST_Y0, LIST_W, LIST_ROW_H, "Empty filter",
+                    kLuxTxtDim, HALIGN_CENTER, 0.70f);
+        } else {
+            for (int r = 0; r < (int)cur.vis_rows; r++) {
+                int32_t slot = (int32_t)cur.vis_slot[r];
+                int ry = LIST_Y0 + r * LIST_ROW_STEP;
+                lp_draw_look_row(ui, ry, app->look_names[slot], slot == app->lp_sel);
+            }
+        }
+        lp_draw_scrollbar(ui, cur.rail_count, app->lp_scroll);
     } else {
         int fcount = lp_filtered_count(app);
         if (fcount <= 0) {
@@ -1164,11 +1867,6 @@ void cine_lp_render(struct cine_app *app) {
     }
 
     /* ---------- 3. RIGHT VERTICAL SLIDER: readout, slim track, pill thumb (9 panels, 4 labels) ---------- */
-    int32_t pval = lp_get_param(adj, param);
-    int32_t min_v = lp_param_min(param);
-    int32_t max_v = lp_param_max(param);
-    int bipolar = (min_v < 0);
-
     /* Top axis readout (554, 58, 76): axis name in gold + formatted value in crisp white */
     char vbuf[16];
     lp_format_param_val(vbuf, 16, param, pval);
@@ -1184,21 +1882,12 @@ void cine_lp_render(struct cine_app *app) {
 
     /* Sleek 4px vertical track (592, 156, 4, 174) + 1px zero tick + 4px gold fill + pill thumb */
     ui_rect(ui, SLD_TRK_X, SLD_TRK_Y, SLD_TRK_W, SLD_TRK_H, kLuxTrack, 0, 0);
-    int32_t span = max_v - min_v;
-    int knob_y = SLD_TRK_Y + SLD_TRK_H - (int)(((pval - min_v) * SLD_TRK_H) / span);
     if (bipolar) {
         int mid_y = SLD_TRK_Y + SLD_TRK_H / 2; /* 243 */
         ui_rect(ui, SLD_ZERO_X, mid_y, SLD_ZERO_W, 1, kLuxZero, 0, 0);
-        int fy = (knob_y < mid_y) ? knob_y : mid_y;
-        int fh = (knob_y < mid_y) ? (mid_y - knob_y) : (knob_y - mid_y);
-        if (fh > 0) {
-            ui_rect(ui, SLD_TRK_X, fy, SLD_TRK_W, fh, kLuxGold, 0, 0);
-        }
-    } else {
-        int fh = (SLD_TRK_Y + SLD_TRK_H) - knob_y;
-        if (fh > 0) {
-            ui_rect(ui, SLD_TRK_X, knob_y, SLD_TRK_W, fh, kLuxGold, 0, 0);
-        }
+    }
+    if (has_fill) {
+        ui_rect(ui, SLD_TRK_X, fill_y, SLD_TRK_W, fill_h, kLuxGold, 0, 0);
     }
     ui_rounded_pill(ui, SLD_KNOB_X, knob_y - SLD_KNOB_H / 2, SLD_KNOB_W, SLD_KNOB_H,
                     kLuxTxtPure);
@@ -1275,4 +1964,12 @@ void cine_lp_render(struct cine_app *app) {
 
     ui_end_frame(ui);
     ui_set_visible(ui, 1);
+    if (!abnormal) {
+        cur.valid = 1u;
+        cur.used_panels = (uint8_t)ui->used_panels;
+        cur.used_labels = (uint8_t)ui->used_labels;
+        lp_cache_copy(c, &cur);
+    } else {
+        c->valid = 0u;
+    }
 }
