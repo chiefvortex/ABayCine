@@ -1252,23 +1252,33 @@
       }
     }
 
+    let photoLoadSeq = 0;
+
     function onPhotoSelected(ev) {
       const file = ev.target.files && ev.target.files[0];
       if (!file) return;
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        const img = new Image();
-        img.onload = () => {
-          customPhotoImg = img;
-          document.getElementById('btnResetChart').style.display = 'inline-block';
-          renderPreview();
-        };
-        img.src = e.target.result;
+      const seq = ++photoLoadSeq;
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        try {
+          if (seq === photoLoadSeq) {
+            customPhotoImg = img;
+            document.getElementById('btnResetChart').style.display = 'inline-block';
+            renderPreview();
+          }
+        } finally {
+          URL.revokeObjectURL(url);
+        }
       };
-      reader.readAsDataURL(file);
+      img.onerror = () => {
+        URL.revokeObjectURL(url);
+      };
+      img.src = url;
     }
 
     function resetPreviewChart() {
+      photoLoadSeq++;
       customPhotoImg = null;
       document.getElementById('photoInput').value = '';
       document.getElementById('btnResetChart').style.display = 'none';
@@ -1569,6 +1579,8 @@
       return out;
     }
 
+    let sndWavePeaks = null;
+
     function drawSoundWave() {
       const c = document.getElementById('sndCanvas');
       if (!c) return;
@@ -1582,12 +1594,22 @@
       const x1 = Math.max(x0 + 2, Math.min(w, ((snd.startMs + snd.durMs) / totalMs) * w));
       ctx.fillStyle = 'rgba(232,132,76,0.18)'; ctx.fillRect(x0, 0, x1 - x0, h);
       ctx.strokeStyle = '#e8844c'; ctx.lineWidth = 1.5; ctx.strokeRect(x0, 0.5, x1 - x0, h - 1);
-      const step = Math.max(1, Math.floor(snd.mono.length / w));
+      if (!sndWavePeaks || sndWavePeaks.mono !== snd.mono || sndWavePeaks.w !== w) {
+        const mono = snd.mono, len = mono.length;
+        const mn = new Float32Array(w), mx = new Float32Array(w);
+        const step = Math.max(1, Math.floor(len / w));
+        for (let px = 0; px < w; px++) {
+          const i0 = Math.floor((px / w) * len), i1 = Math.min(len, i0 + step);
+          let lo = 0, hi = 0;
+          for (let k = i0; k < i1; k++) { const v = mono[k]; if (v < lo) lo = v; if (v > hi) hi = v; }
+          mn[px] = lo; mx[px] = hi;
+        }
+        sndWavePeaks = { mono, w, mn, mx };
+      }
+      const { mn: mnArr, mx: mxArr } = sndWavePeaks;
       ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 1; ctx.beginPath();
       for (let px = 0; px < w; px++) {
-        const i0 = Math.floor((px / w) * snd.mono.length), i1 = Math.min(snd.mono.length, i0 + step);
-        let mn = 0, mx = 0;
-        for (let k = i0; k < i1; k++) { const v = snd.mono[k]; if (v < mn) mn = v; if (v > mx) mx = v; }
+        const mn = mnArr[px], mx = mxArr[px];
         const yt = (1 - mx) * (h / 2), yb = (1 - mn) * (h / 2);
         ctx.moveTo(px + 0.5, yt); ctx.lineTo(px + 0.5, Math.max(yt + 1, yb));
       }
@@ -1630,19 +1652,27 @@
       document.getElementById('btnSaveSnd').disabled = over;
     }
 
+    let sndLoadSeq = 0;
+
     async function onSoundFileSelected(ev) {
       const file = ev.target.files && ev.target.files[0];
       if (!file) return;
+      const seq = ++sndLoadSeq;
       try {
         const ac = getSndCtx();
-        const decoded = await ac.decodeAudioData(await file.arrayBuffer());
-        const mono = new Float32Array(decoded.length);
-        for (let c = 0; c < decoded.numberOfChannels; c++) {
+        const buf = await file.arrayBuffer();
+        if (seq !== sndLoadSeq) return;
+        const decoded = await ac.decodeAudioData(buf);
+        if (seq !== sndLoadSeq) return;
+        const len = decoded.length, nCh = decoded.numberOfChannels;
+        const mono = new Float32Array(len);
+        for (let c = 0; c < nCh; c++) {
           const d = decoded.getChannelData(c);
-          for (let i = 0; i < decoded.length; i++) mono[i] += d[i] / decoded.numberOfChannels;
+          for (let i = 0; i < len; i++) mono[i] += d[i] / nCh;
         }
         snd.mono = mono;
         snd.rate = decoded.sampleRate;
+        sndWavePeaks = null;
         const totalMs = Math.max(1, Math.floor((mono.length * 1000) / snd.rate));
         let onset = 0;
         const thr = Math.pow(10, -50 / 20);
@@ -1662,6 +1692,7 @@
         document.getElementById('sndFileInfo').textContent = `${file.name} (${snd.rate} Hz · ${totalMs} ms)`;
         await rebuildSoundBin();
       } catch (e) {
+        if (seq !== sndLoadSeq) return;
         document.getElementById('sndStatus').textContent = 'Audio decode error: ' + e;
       }
     }
