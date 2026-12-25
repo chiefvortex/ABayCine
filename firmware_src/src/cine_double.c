@@ -41,9 +41,169 @@ struct dbl_work {
     uint16_t        out_h;
     uint16_t        cur_y;
     uint16_t        dct_fast; /* 1 = Direct 4:2:2 DCT-domain AVERAGE (~2s for 24MP!) */
+    uint16_t        prev_ok;
+    uint16_t        prev_dy;
+    uint32_t        prev_acc_n;
+    uint32_t        prev_acc_r[DB_BMP_W];
+    uint32_t        prev_acc_g[DB_BMP_W];
+    uint32_t        prev_acc_b[DB_BMP_W];
+    uint16_t        prev_x0[DB_BMP_W + 1];
+    uint8_t         dc_y[2][1024];
+    uint8_t         dc_cb[2][1024];
+    uint8_t         dc_cr[2][1024];
+    uint32_t        prev_rgba[DB_BMP_W * DB_BMP_H];
     uint8_t         strip_a[DBL_MAX_WIDTH * 16u * 3u];
     uint8_t         strip_b[DBL_MAX_WIDTH * 16u * 3u];
 };
+
+static int dbl_bmp_upload_rgba(struct cine_app *app, const uint32_t *rgba, int ghost_full);
+
+static void dbl_prev_init(struct dbl_work *w) {
+    w->prev_dy = 0u;
+    w->prev_acc_n = 0u;
+    if (w->out_w == 0u || w->out_h == 0u) {
+        w->prev_ok = 0u;
+        return;
+    }
+    if (w->dct_fast) {
+        int dc_w = (int)w->dec_a.mcus_x * (int)w->dec_a.comp[0].h;
+        int dc_h = (int)w->dec_a.mcus_y * (int)w->dec_a.comp[0].v;
+        if (dc_w <= 0 || dc_h <= 0) {
+            w->prev_ok = 0u;
+            return;
+        }
+    }
+    cine_memset(w->prev_acc_r, 0, sizeof(w->prev_acc_r));
+    cine_memset(w->prev_acc_g, 0, sizeof(w->prev_acc_g));
+    cine_memset(w->prev_acc_b, 0, sizeof(w->prev_acc_b));
+    for (int dx = 0; dx <= DB_BMP_W; dx++) {
+        w->prev_x0[dx] = (uint16_t)(((uint32_t)dx * (uint32_t)w->out_w) / (uint32_t)DB_BMP_W);
+    }
+    w->prev_ok = 1u;
+}
+
+/* Emit any preview scanlines covered by DCT MCU row `my` (exact dbl_decode_dc_rgba RGB math) */
+static void dbl_prev_emit_dct_row(struct dbl_work *w, uint16_t my) {
+    if (!w->prev_ok || (int)w->prev_dy >= DB_BMP_H) return;
+    int h0 = w->dec_a.comp[0].h, v0 = w->dec_a.comp[0].v;
+    int h1 = w->dec_a.comp[1].h, v1 = w->dec_a.comp[1].v;
+    int dc_w = (int)w->dec_a.mcus_x * h0;
+    int dc_h = (int)w->dec_a.mcus_y * v0;
+    int src_y0 = (int)my * v0;
+    int src_y1 = src_y0 + v0;
+    int sh_x = (h0 > h1) ? 1 : 0;
+    int sh_y = (v0 > v1) ? 1 : 0;
+
+    while ((int)w->prev_dy < DB_BMP_H) {
+        int sy = ((int)w->prev_dy * dc_h) / DB_BMP_H;
+        if (sy >= src_y1) break;
+        int ry = sy - src_y0;
+        if (ry < 0) ry = 0;
+        if (ry >= v0) ry = v0 - 1;
+        int cry = ry >> sh_y;
+        uint32_t *out_row = w->prev_rgba + (uint32_t)w->prev_dy * (uint32_t)DB_BMP_W;
+        for (int dx = 0; dx < DB_BMP_W; dx++) {
+            uint32_t fx = ((uint32_t)dx * (uint32_t)dc_w * 256u) / (uint32_t)DB_BMP_W;
+            int sx0 = (int)(fx >> 8);
+            int frac = (int)(fx & 255u);
+            if (sx0 >= dc_w) sx0 = dc_w - 1;
+            int sx1 = (sx0 + 1 < dc_w) ? (sx0 + 1) : sx0;
+            if (sx0 >= 1024) sx0 = 1023;
+            if (sx1 >= 1024) sx1 = 1023;
+            int Y  = ((int)w->dc_y[ry][sx0] * (256 - frac) + (int)w->dc_y[ry][sx1] * frac + 128) >> 8;
+            int c0 = sx0 >> sh_x, c1 = sx1 >> sh_x;
+            int Cb = (((int)w->dc_cb[cry][c0] * (256 - frac) + (int)w->dc_cb[cry][c1] * frac + 128) >> 8) - 128;
+            int Cr = (((int)w->dc_cr[cry][c0] * (256 - frac) + (int)w->dc_cr[cry][c1] * frac + 128) >> 8) - 128;
+            int R = Y + ((91881 * Cr + 32768) >> 16);
+            int G = Y - ((22554 * Cb + 46802 * Cr + 32768) >> 16);
+            int B = Y + ((116130 * Cb + 32768) >> 16);
+            uint32_t r8 = dbl_clamp8(R);
+            uint32_t g8 = dbl_clamp8(G);
+            uint32_t b8 = dbl_clamp8(B);
+            out_row[dx] = 255u | (b8 << 8) | (g8 << 16) | (r8 << 24);
+        }
+        w->prev_dy++;
+    }
+}
+
+/* Sample 1 RGB24 scanline horizontally into 240 pixels (area average if out_w>=240, bilinear if <240) */
+static void dbl_prev_accum_row_x(struct dbl_work *w, const uint8_t *row) {
+    if ((int)w->out_w >= DB_BMP_W) {
+        for (int dx = 0; dx < DB_BMP_W; dx++) {
+            uint32_t x0 = w->prev_x0[dx], x1 = w->prev_x0[dx + 1];
+            uint32_t sr = 0u, sg = 0u, sb = 0u;
+            const uint8_t *p = row + x0 * 3u;
+            for (uint32_t x = x0; x < x1; x++, p += 3) {
+                sr += p[0]; sg += p[1]; sb += p[2];
+            }
+            w->prev_acc_r[dx] += sr;
+            w->prev_acc_g[dx] += sg;
+            w->prev_acc_b[dx] += sb;
+        }
+    } else {
+        int ow = (int)w->out_w;
+        for (int dx = 0; dx < DB_BMP_W; dx++) {
+            uint32_t fx = ((uint32_t)dx * (uint32_t)ow * 256u) / (uint32_t)DB_BMP_W;
+            int sx0 = (int)(fx >> 8);
+            int frac = (int)(fx & 255u);
+            if (sx0 >= ow) sx0 = ow - 1;
+            int sx1 = (sx0 + 1 < ow) ? (sx0 + 1) : sx0;
+            const uint8_t *p0 = row + (uint32_t)sx0 * 3u;
+            const uint8_t *p1 = row + (uint32_t)sx1 * 3u;
+            w->prev_acc_r[dx] += (uint32_t)(((int)p0[0] * (256 - frac) + (int)p1[0] * frac + 128) >> 8);
+            w->prev_acc_g[dx] += (uint32_t)(((int)p0[1] * (256 - frac) + (int)p1[1] * frac + 128) >> 8);
+            w->prev_acc_b[dx] += (uint32_t)(((int)p0[2] * (256 - frac) + (int)p1[2] * frac + 128) >> 8);
+        }
+    }
+    w->prev_acc_n++;
+}
+
+static void dbl_prev_flush_row(struct dbl_work *w) {
+    uint32_t *out_row = w->prev_rgba + (uint32_t)w->prev_dy * (uint32_t)DB_BMP_W;
+    uint32_t yn = w->prev_acc_n ? w->prev_acc_n : 1u;
+    int box_x = ((int)w->out_w >= DB_BMP_W);
+    for (int dx = 0; dx < DB_BMP_W; dx++) {
+        uint32_t xw = box_x ? (uint32_t)(w->prev_x0[dx + 1] - w->prev_x0[dx]) : 1u;
+        uint32_t cnt = xw * yn;
+        uint32_t half = cnt >> 1;
+        uint32_t r8 = (w->prev_acc_r[dx] + half) / cnt;
+        uint32_t g8 = (w->prev_acc_g[dx] + half) / cnt;
+        uint32_t b8 = (w->prev_acc_b[dx] + half) / cnt;
+        out_row[dx] = 255u | ((b8 & 255u) << 8) | ((g8 & 255u) << 16) | ((r8 & 255u) << 24);
+        w->prev_acc_r[dx] = 0u;
+        w->prev_acc_g[dx] = 0u;
+        w->prev_acc_b[dx] = 0u;
+    }
+    w->prev_acc_n = 0u;
+    w->prev_dy++;
+}
+
+/* Downsample blended 16-row RGB24 strip (`w->strip_a`) inline into `w->prev_rgba` */
+static void dbl_prev_feed_strip(struct dbl_work *w, int valid_rows) {
+    if (!w->prev_ok || (int)w->prev_dy >= DB_BMP_H) return;
+    uint32_t stride = (uint32_t)w->out_w * 3u;
+    if ((int)w->out_h >= DB_BMP_H) {
+        uint32_t sy1 = (((uint32_t)w->prev_dy + 1u) * (uint32_t)w->out_h) / (uint32_t)DB_BMP_H;
+        for (int r = 0; r < valid_rows && (int)w->prev_dy < DB_BMP_H; r++) {
+            uint32_t sy = (uint32_t)w->cur_y + (uint32_t)r;
+            dbl_prev_accum_row_x(w, w->strip_a + (uint32_t)r * stride);
+            if (sy + 1u >= sy1) {
+                dbl_prev_flush_row(w);
+                sy1 = (((uint32_t)w->prev_dy + 1u) * (uint32_t)w->out_h) / (uint32_t)DB_BMP_H;
+            }
+        }
+    } else {
+        int y_end = (int)w->cur_y + valid_rows;
+        while ((int)w->prev_dy < DB_BMP_H) {
+            int sy = ((int)w->prev_dy * (int)w->out_h) / DB_BMP_H;
+            if (sy >= y_end) break;
+            int r = sy - (int)w->cur_y;
+            if (r < 0) r = 0;
+            dbl_prev_accum_row_x(w, w->strip_a + (uint32_t)r * stride);
+            dbl_prev_flush_row(w);
+        }
+    }
+}
 
 static inline long dbl_sc6(long nr, long a0, long a1, long a2, long a3, long a4, long a5) {
     register long r7 __asm__("r7") = nr;
@@ -175,22 +335,28 @@ static int dbl_bmp_show_jpg(struct cine_app *app, const char *path, uint8_t alph
         return -2;
     }
 
-    /* 2. Now ensure GPU widget and copy pixels in < 0.5ms with zero I/O inside GPU lock */
+    int urc = dbl_bmp_upload_rgba(app, rgba, ghost_full);
+    zsd_munmap_anon(rgba, tmp_bytes);
+    return urc;
+}
+
+/* 2. Ensure GPU widget and upload 240x160 RGBA32 pixels in < 0.5ms with zero I/O inside GPU lock */
+static int dbl_bmp_upload_rgba(struct cine_app *app, const uint32_t *rgba, int ghost_full) {
+    if (!rgba) return -1;
     if (dbl_bmp_ensure(app) != 0) {
-        zsd_munmap_anon(rgba, tmp_bytes);
         return -3;
     }
     void *img_data = (void *)(app->dbl_bmp_wgt + 0x15cu);
     void *sprite   = (void *)(app->dbl_bmp_wgt + 0x164u);
     void *gfx_img  = ((ptr_unary_fn)FN_IMGDATA_GET_GFX)(img_data);
-    if (!gfx_img) { zsd_munmap_anon(rgba, tmp_bytes); return -4; }
+    if (!gfx_img) return -4;
     void *grm_bmp  = ((ptr_unary_fn)FN_GFX_GET_INTERNAL)(gfx_img);
-    if (!grm_bmp) { zsd_munmap_anon(rgba, tmp_bytes); return -5; }
+    if (!grm_bmp) return -5;
 
     /* Create temporary LINEAR (sortingOrder=0) bitmap, copy pixels, then hardware-blit to tiled grm_bmp */
     void *arena = *(void *const *)((const uint8_t *)grm_bmp + 12u);
     const uint8_t *info = *(const uint8_t *const *)((const uint8_t *)grm_bmp + 4u);
-    if (!arena || !info) { zsd_munmap_anon(rgba, tmp_bytes); return -7; }
+    if (!arena || !info) return -7;
     int32_t fmt = *(const int32_t *)(info + 28u);
     int32_t yuv = *(const int32_t *)(info + 32u);
 
@@ -198,7 +364,6 @@ static int dbl_bmp_show_jpg(struct cine_app *app, const char *path, uint8_t alph
     if (((grm_create_fn)FN_GRM_CREATE)(arena, (int16_t)DB_BMP_W, (int16_t)DB_BMP_H,
                                        fmt, yuv, (int16_t)DB_BMP_W, (int16_t)DB_BMP_H,
                                        &src_bmp, 0 /* LINEAR */, 0) != 0 || !src_bmp) {
-        zsd_munmap_anon(rgba, tmp_bytes);
         return -8;
     }
 
@@ -210,7 +375,6 @@ static int dbl_bmp_show_jpg(struct cine_app *app, const char *path, uint8_t alph
     void *px = (void *)0;
     if (((grm_lock_fn)FN_GRM_LOCK_WRITE)(src_bmp, -1, &px) != 0 || !px) {
         (void)((grm_destroy_fn)FN_GRM_DESTROY)(src_bmp);
-        zsd_munmap_anon(rgba, tmp_bytes);
         return -6;
     }
 
@@ -221,7 +385,6 @@ static int dbl_bmp_show_jpg(struct cine_app *app, const char *path, uint8_t alph
         for (int x = 0; x < DB_BMP_W; x++) drow[x] = srow[x];
     }
     (void)((grm_unlock_fn)FN_GRM_UNLOCK_WRITE)(src_bmp);
-    zsd_munmap_anon(rgba, tmp_bytes);
 
     /* Hardware GPU blit (linear src_bmp -> tiled grm_bmp, synchronous) */
     ((cimg_blit_fn)FN_CIMG_BLIT)(app->dbl_bmp_wgt, src_bmp, grm_bmp, 0);
@@ -430,6 +593,7 @@ static void dbl_start_blend(struct cine_app *app) {
     w->out_h = w->dec_a.height;
     w->cur_y = 0u;
     w->dct_fast = (uint16_t)can_dct;
+    dbl_prev_init(w);
     app->dbl_busy = 1;
     app->dbl_pct = 1;
     dbl_set_status(app, can_dct ? "Fast DCT 24MP 4:2:2..." : "Blending 24MP... Please wait");
@@ -466,8 +630,15 @@ void cine_dbl_tick(struct cine_app *app) {
 
         if (w->dct_fast) {
             /* Ultra-fast 4:2:2 DCT-domain AVERAGE: 24 MCU rows/tick -> ~2 seconds for 24MP! */
+            int v0 = w->dec_a.comp[0].v;
+            int dc_h = (int)w->dec_a.mcus_y * v0;
             for (int step = 0; step < 24 && w->dec_a.cur_mcu_y < w->dec_a.mcus_y; step++) {
-                if (dbl_dct_blend_mcu_row(&w->dec_a, &w->dec_b, &w->enc, alpha256) != 0) {
+                uint16_t my = w->dec_a.cur_mcu_y;
+                int need_dc = (w->prev_ok && (int)w->prev_dy < DB_BMP_H &&
+                               (((int)w->prev_dy * dc_h) / DB_BMP_H) < ((int)(my + 1u) * v0));
+                if (dbl_dct_blend_mcu_row_dc(&w->dec_a, &w->dec_b, &w->enc, alpha256,
+                                             need_dc ? w->dc_y : (uint8_t (*)[1024])0,
+                                             w->dc_cb, w->dc_cr) != 0) {
                     dbl_abort_job(app, "DCT blend error");
                     return;
                 }
@@ -475,6 +646,7 @@ void cine_dbl_tick(struct cine_app *app) {
                     dbl_abort_job(app, "SD write error (Card full?)");
                     return;
                 }
+                if (need_dc) dbl_prev_emit_dct_row(w, my);
                 uint32_t y_done = (uint32_t)w->dec_a.cur_mcu_y * (uint32_t)w->dec_a.mcu_h;
                 w->cur_y = (y_done >= w->out_h) ? w->out_h : (uint16_t)y_done;
             }
@@ -495,6 +667,7 @@ void cine_dbl_tick(struct cine_app *app) {
                     dbl_abort_job(app, "SD write error (Card full?)");
                     return;
                 }
+                dbl_prev_feed_strip(w, valid_rows);
                 w->cur_y = (uint16_t)(w->cur_y + (uint16_t)valid_rows);
             }
         }
@@ -510,6 +683,9 @@ void cine_dbl_tick(struct cine_app *app) {
             jdec_close(&w->dec_a);
             jdec_close(&w->dec_b);
             int enc_rc = jenc_close(&w->enc);
+            int fast_prev_ok = (enc_rc == 0 && w->prev_ok && (int)w->prev_dy == DB_BMP_H &&
+                                !w->dec_a.err && !w->dec_b.err &&
+                                dbl_bmp_upload_rgba(app, w->prev_rgba, 0) == 0);
             dbl_munmap_work(w, (uint32_t)sizeof(*w));
             app->dbl_work = (void *)0;
             app->dbl_busy = 0;
@@ -522,7 +698,12 @@ void cine_dbl_tick(struct cine_app *app) {
                 if (app->dbl_auto_stage > 0) {
                     app->dbl_auto_stage = 1; /* Ready for next 2-shot pair after preview */
                 }
-                dbl_open_preview(app, app->dbl_out_path);
+                if (fast_prev_ok) {
+                    app->active_view = CINE_VIEW_DBL_PREV;
+                    app->dirty = 1u;
+                } else {
+                    dbl_open_preview(app, app->dbl_out_path);
+                }
                 return;
             } else {
                 dbl_set_status(app, "Failed to finalize output JPG");
