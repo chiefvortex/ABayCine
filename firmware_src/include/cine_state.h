@@ -296,6 +296,7 @@ struct cine_app {
 
     /* ---------------- Open Gate 3:2 libmpr.so tkhd File Tag Hook ---------------- */
     int32_t   og_tkhd_hooked;   /* 1 if libmpr.so tkhd serializer hooked */
+    uint8_t   dbl_ui_cache[32] __attribute__((aligned(4)));
     uintptr_t og_tkhd_site;     /* live VA in libmpr.so */
     uintptr_t og_tkhd_tramp;    /* mmap2 RWX replay trampoline */
 };
