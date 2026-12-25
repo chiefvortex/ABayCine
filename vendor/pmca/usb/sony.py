@@ -358,21 +358,58 @@ class SonyExtCmdCamera(object):
 
  def getLiveStreamingServiceInfo(self):
   """Returns the live streaming ustream configuration"""
-  data = BytesIO(self._sendCommand(self.SONY_CMD_NetworkServiceInfo_GetLiveStreamingServiceInfo))
-  data.read(4)
-  for i in range(parse32le(data.read(4))):
-   info1 = self.LiveStreamingServiceInfo1.unpack(data.read(self.LiveStreamingServiceInfo1.size))
-   channels = [parse32le(data.read(4)) for j in range(parse32le(data.read(4)))]
-   info2 = self.LiveStreamingServiceInfo2.unpack(data.read(self.LiveStreamingServiceInfo2.size))
-   supportedFormats = [parse32le(data.read(4)) for j in range(parse32le(data.read(4)))]
-   info3 = self.LiveStreamingServiceInfo3.unpack(data.read(self.LiveStreamingServiceInfo3.size))
-   yield OrderedDict(e for d in [
-    info1._asdict(),
-    {'channels': channels},
-    info2._asdict(),
-    {'supportedFormats': supportedFormats},
-    info3._asdict(),
-   ] for e in d.items())
+  raw = self._sendCommand(self.SONY_CMD_NetworkServiceInfo_GetLiveStreamingServiceInfo)
+  u32Unpack = self._SVC_U32_STRUCT.unpack_from
+  info1Unpack = self._SVC_INFO1_STRUCT.unpack_from
+  info1Size = self._SVC_INFO1_STRUCT.size
+  info2Unpack = self._SVC_INFO2_STRUCT.unpack_from
+  info2Size = self._SVC_INFO2_STRUCT.size
+  info3Unpack = self._SVC_INFO3_STRUCT.unpack_from
+  info3Size = self._SVC_INFO3_STRUCT.size
+  count = u32Unpack(raw, 4)[0]
+  pos = 8
+  for _ in range(count):
+   service, enabled, macId, macSecret, macIssueTime, unknown = info1Unpack(raw, pos)
+   pos += info1Size
+   nChannels = u32Unpack(raw, pos)[0]
+   pos += 4
+   if nChannels:
+    channels = list(struct.unpack_from('<%dI' % nChannels, raw, pos))
+    pos += 4 * nChannels
+   else:
+    channels = []
+   shortURL, videoFormat = info2Unpack(raw, pos)
+   pos += info2Size
+   nFormats = u32Unpack(raw, pos)[0]
+   pos += 4
+   if nFormats:
+    supportedFormats = list(struct.unpack_from('<%dI' % nFormats, raw, pos))
+    pos += 4 * nFormats
+   else:
+    supportedFormats = []
+   enableRecordMode, videoTitle, videoDescription, videoTag = info3Unpack(raw, pos)
+   pos += info3Size
+   yield OrderedDict([
+    ('service', service),
+    ('enabled', enabled),
+    ('macId', macId),
+    ('macSecret', macSecret),
+    ('macIssueTime', macIssueTime),
+    ('unknown', unknown),
+    ('channels', channels),
+    ('shortURL', shortURL),
+    ('videoFormat', videoFormat),
+    ('supportedFormats', supportedFormats),
+    ('enableRecordMode', enableRecordMode),
+    ('videoTitle', videoTitle),
+    ('videoDescription', videoDescription),
+    ('videoTag', videoTag),
+   ])
+
+ _SVC_U32_STRUCT = struct.Struct('<I')
+ _SVC_INFO1_STRUCT = struct.Struct(LiveStreamingServiceInfo1.format)
+ _SVC_INFO2_STRUCT = struct.Struct(LiveStreamingServiceInfo2.format)
+ _SVC_INFO3_STRUCT = struct.Struct(LiveStreamingServiceInfo3.format)
 
  def setLiveStreamingServiceInfo(self, data):
   """Sets the live streaming ustream configuration"""

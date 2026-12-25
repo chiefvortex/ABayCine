@@ -37,9 +37,8 @@ class BackupTweak(BaseTweak):
   try:
    data = self.read()
    if self._checkValue:
-    return data in [self.onValue(), self.offValue()]
-   else:
-    return True
+    return data == self.onValue() or data == self.offValue()
+   return True
   except:
    return False
 
@@ -59,46 +58,59 @@ class BackupTweak(BaseTweak):
 
 
 class BooleanBackupTweak(BackupTweak):
+ _OFF_VALUE = b'\x00'
+ _ON_VALUE = b'\x01'
+
  def __init__(self, backend, name):
   super(BooleanBackupTweak, self).__init__(backend, name, True)
 
  def offValue(self):
-  return b'\x00'
+  return self._OFF_VALUE
 
  def onValue(self):
-  return b'\x01'
+  return self._ON_VALUE
 
 
 class RecLimitTweak(BackupTweak):
+ _OFF_BYTES = b'\x00\x1d\x32' # 29m50s
+ _ON_BYTES = b'\x0d\x01\x00' # 13h01m00s
+
  def __init__(self, backend):
   super(RecLimitTweak, self).__init__(backend, 'recLimit', False)
 
  def offValue(self):
-  return bytearray([0, 29, 50]) # 29m50s
+  return bytearray(self._OFF_BYTES)
 
  def onValue(self):
-  return bytearray([13, 1, 0]) # 13h01m00s
+  return bytearray(self._ON_BYTES)
+
+ def enabled(self):
+  if type(self) is RecLimitTweak:
+   return self.read() == self._ON_BYTES
+  return super(RecLimitTweak, self).enabled()
 
  def strValue(self):
-  hours, minutes, seconds = bytearray(self.read())
+  hours, minutes, seconds = self.read()
   return '%dh %02dm %02ds' % (hours, minutes, seconds)
 
 
 class RecLimit4kTweak(BackupTweak):
+ _OFF_VALUE = dump16le(5 * 60) # 5m00s
+ _ON_VALUE = dump16le(0x7fff) # 9h06m07s
+
  def __init__(self, backend):
   super(RecLimit4kTweak, self).__init__(backend, 'recLimit4k', False)
 
  def offValue(self):
-  return dump16le(5 * 60) # 5m00s
+  return self._OFF_VALUE
 
  def onValue(self):
-  return dump16le(0x7fff) # 9h06m07s
+  return self._ON_VALUE
 
  def strValue(self):
   limit = parse16le(self.read())
-  hours = limit // 3600
-  minutes = (limit - (hours * 3600)) // 60
-  seconds = limit % 60
+  minutes, seconds = divmod(limit, 60)
+  hours, minutes = divmod(minutes, 60)
   return '%dh %02dm %02ds' % (hours, minutes, seconds)
 
 
@@ -108,31 +120,54 @@ class LanguageTweak(BackupTweak):
 
  def __init__(self, backend):
   super(LanguageTweak, self).__init__(backend, 'language', False)
+  self._onLangs = None
+  self._offRegion = None
+  self._offLangs = None
 
  def available(self):
   try:
    val = self.read()
-   for v in bytearray(self.read()):
-    if v not in [self.BACKUP_LANG_ENABLED, self.BACKUP_LANG_DISABLED]:
+   valid = (self.BACKUP_LANG_ENABLED, self.BACKUP_LANG_DISABLED)
+   for v in val:
+    if v not in valid:
      return False
-   self.offValue()
+   self._getOffBytes()
    return True
   except:
    return False
 
  def _getLangs(self, region):
-  return bytearray([self.BACKUP_LANG_ENABLED if l else self.BACKUP_LANG_DISABLED for l in self._backup.getDefaultLanguages(region)])
+  en = self.BACKUP_LANG_ENABLED
+  dis = self.BACKUP_LANG_DISABLED
+  return bytearray([en if l else dis for l in self._backup.getDefaultLanguages(region)])
+
+ def _getOffBytes(self):
+  region = self._backup.getRegion()
+  if region != self._offRegion or self._offLangs is None:
+   self._offLangs = bytes(self._getLangs(region[region.index('_') + 1:]))
+   self._offRegion = region
+  return self._offLangs
+
+ def _getOnBytes(self):
+  if self._onLangs is None:
+   self._onLangs = bytes(self._getLangs('ALLLANG'))
+  return self._onLangs
 
  def offValue(self):
-  region = self._backup.getRegion()
-  return self._getLangs(region[region.index('_')+1:])
+  return bytearray(self._getOffBytes())
 
  def onValue(self):
-  return self._getLangs('ALLLANG')
+  return bytearray(self._getOnBytes())
+
+ def enabled(self):
+  if type(self) is LanguageTweak:
+   return self.read() == self._getOnBytes()
+  return super(LanguageTweak, self).enabled()
 
  def strValue(self):
-  val = bytearray(self.read())
-  return '%d / %d languages activated' % (sum(1 if l == self.BACKUP_LANG_ENABLED else 0 for l in val), len(val))
+  val = self.read()
+  count = val.count(self.BACKUP_LANG_ENABLED) if hasattr(val, 'count') else bytearray(val).count(self.BACKUP_LANG_ENABLED)
+  return '%d / %d languages activated' % (count, len(val))
 
 
 class TweakInterface:
