@@ -45,33 +45,60 @@ from pmca.usb.driver.generic import GenericUsbDriver
 from pmca.usb.driver.generic.libusb import UsbBackend
 from pmca.usb.sony import SonySenserAuthDevice, SonySenserDevice
 
+SONY_VID = 0x054c
 MSC_PID = 0x0D29
 SVC_PID = 0x0336
 
+_BACKEND = None
+
 
 def libusb_backend():
-    return usb.backend.libusb1.get_backend(find_library=libusb_package.find_library)
+    global _BACKEND
+    if _BACKEND is None:
+        _BACKEND = usb.backend.libusb1.get_backend(
+            find_library=libusb_package.find_library
+        )
+    return _BACKEND
 
 
 def find(pid):
-    devs = list(usb.core.find(find_all=True, idVendor=0x054c, idProduct=pid,
-                              backend=libusb_backend()))
+    devs = list(usb.core.find(find_all=True, idVendor=SONY_VID, idProduct=pid,
+                              backend=libusb_backend()) or ())
     return devs[0] if devs else None
 
 
-def wait_for(pid, timeout):
+def wait_for(pid_or_pids, timeout, interval=0.05):
+    single = isinstance(pid_or_pids, int)
+    if not single:
+        pids = tuple(pid_or_pids)
+        pid_set = set(pids)
     t0 = time.time()
     while time.time() - t0 < timeout:
-        d = find(pid)
-        if d is not None:
-            return d
-        time.sleep(0.5)
+        if single:
+            d = find(pid_or_pids)
+            if d is not None:
+                return d
+        else:
+            by_pid = {}
+            for dev in (usb.core.find(find_all=True, idVendor=SONY_VID,
+                                      backend=libusb_backend()) or ()):
+                if dev.idProduct in pid_set and dev.idProduct not in by_pid:
+                    by_pid[dev.idProduct] = dev
+            for p in pids:
+                if p in by_pid:
+                    return by_pid[p]
+        time.sleep(interval)
     return None
 
 
 def present():
     """ PID """
-    return [pid for pid in (MSC_PID, SVC_PID) if find(pid) is not None]
+    seen = {
+        d.idProduct
+        for d in (usb.core.find(find_all=True, idVendor=SONY_VID,
+                                backend=libusb_backend()) or ())
+    }
+    return [pid for pid in (MSC_PID, SVC_PID) if pid in seen]
 
 
 def reset_devices(settle=2.5, verbose=False):
@@ -249,8 +276,8 @@ MODE_HINT = {
 
 def scan_sony():
     """ 054C  PID"""
-    devs = list(usb.core.find(find_all=True, idVendor=0x054c,
-                              backend=libusb_backend()))
+    devs = list(usb.core.find(find_all=True, idVendor=SONY_VID,
+                              backend=libusb_backend()) or ())
     return [d.idProduct for d in devs]
 
 
@@ -272,8 +299,12 @@ def probe_usb_state(pid=None):
                USBSTOR  Zadig  libusbK/WinUSB
     absent   : 
     """
-    pid = pid or (SVC_PID if find(SVC_PID) is not None else MSC_PID)
-    d = find(pid)
+    if pid is None:
+        d = find(SVC_PID)
+        if d is None:
+            d = find(MSC_PID)
+    else:
+        d = find(pid)
     if d is None:
         return 'absent'
     try:
@@ -291,6 +322,11 @@ def probe_usb_state(pid=None):
         return 'hung'
     except Exception:
         return 'hung'
+    finally:
+        try:
+            usb.util.dispose_resources(d)
+        except Exception:
+            pass
 
 
 def connect_hardened(attempts=4, timeout=60, verbose=True, verify=True):
@@ -321,7 +357,7 @@ def connect_hardened(attempts=4, timeout=60, verbose=True, verify=True):
                 if verbose:
                     print('  ' + LAST_ERROR)
                 return None
-            if wait_for(MSC_PID, 15) is None:
+            if wait_for((SVC_PID, MSC_PID), 15) is None:
                 LAST_ERROR = '0x0D29 / 0x0336 '
                 continue
             pids = present()
