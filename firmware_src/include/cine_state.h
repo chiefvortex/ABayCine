@@ -268,6 +268,7 @@ struct cine_app {
     int32_t  dbl_pair_ok;      /* 1 if 2 newest JPGs found */
     int32_t  dbl_auto_stage;   /* 0=OFF, 1=WAIT_SHOT1, 2=WAIT_SHOT2 (Canon/Fuji Auto 2-Shot!) */
     uint32_t dbl_last_poll_ms; /* throttle SD poll to ~700ms in Auto 2-Shot mode */
+    uint32_t fsys_lib_base;    /* cached verified libInfraFsys.so base VA */
     uint32_t dbl_saved_until_ms; /* show brief SAVED toast on Live View */
     void    *dbl_work;         /* temporary mmap2 workspace (freed on finish/abort) */
     char     dbl_baseline[32]; /* newest JPG filename when Auto 2-Shot started */
@@ -289,6 +290,8 @@ struct cine_app {
     /* ---------------- Hardware LCD False Color (VPH 0xF3445000) ---------------- */
     int32_t   fc_mode;          /* 0=OFF, 1=Rec.709, 2=S-Log3, 3=Atomos, 4=Skin */
     int32_t   fc_bak_valid;     /* 1 if stock LCD chroma + LUT backed up */
+    uint8_t   dbl_bmp_alpha;    /* resident VRAM bitmap alpha (255=preview, 140=ghost) */
+    char      dbl_bmp_path[96]; /* resident VRAM preview JPEG path (empty if invalid) */
     uintptr_t fc_panel_va;      /* mmap2 VA of 0xF3445000 */
     uint32_t  fc_last_ms;       /* watcher tick throttle */
     uint32_t  fc_bak_yc[4];     /* backup of 0xF344512C..0xF3445138 */

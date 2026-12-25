@@ -768,6 +768,33 @@ static int zsd_fsys_resolve(struct zvc_fsys_api *api) {
     }
     zsd_zero(api, sizeof(*api));
 
+#ifdef CINE_APP
+    uint32_t cached = CINE_APP->fsys_lib_base;
+    if (cached) {
+        static const uint8_t kSigGetMounts[8] = {0x26, 0x49, 0x01, 0x20, 0xf8, 0xb5, 0x79, 0x44};
+        static const uint8_t kSigClose[8]     = {0x2c, 0x49, 0xf0, 0xb5, 0x04, 0x46, 0x83, 0xb0};
+        static const uint8_t kSigRead[8]      = {0x2d, 0xe9, 0xf0, 0x4f, 0x0e, 0x46, 0x7f, 0x49};
+        static const uint8_t kSigFindFirst[8] = {0x2d, 0xe9, 0xf0, 0x43, 0x88, 0x46, 0xad, 0xf5};
+        static const uint8_t kSigFindNext[8]  = {0x54, 0x49, 0x2d, 0xe9, 0xf8, 0x43, 0x04, 0x46};
+        static const uint8_t kSigOpen[8]      = {0x2d, 0xe9, 0xf0, 0x43, 0x0d, 0x46, 0x39, 0x49};
+        if (zsd_same_code(cached + ZSD_FSYS_OFF_GET_MOUNTS, kSigGetMounts, 8u) &&
+            zsd_same_code(cached + ZSD_FSYS_OFF_CLOSE,      kSigClose,     8u) &&
+            zsd_same_code(cached + ZSD_FSYS_OFF_READ,       kSigRead,      8u) &&
+            zsd_same_code(cached + ZSD_FSYS_OFF_FIND_FIRST, kSigFindFirst, 8u) &&
+            zsd_same_code(cached + ZSD_FSYS_OFF_FIND_NEXT,  kSigFindNext,  8u) &&
+            zsd_same_code(cached + ZSD_FSYS_OFF_OPEN,       kSigOpen,      8u)) {
+            api->base       = cached;
+            api->get_mounts = (zsd_fsys_get_mounts_fn)(uintptr_t)((cached + ZSD_FSYS_OFF_GET_MOUNTS) | 1u);
+            api->close      = (zsd_fsys_close_fn)     (uintptr_t)((cached + ZSD_FSYS_OFF_CLOSE)      | 1u);
+            api->read       = (zsd_fsys_read_fn)      (uintptr_t)((cached + ZSD_FSYS_OFF_READ)       | 1u);
+            api->find_first = (zsd_fsys_find_first_fn)(uintptr_t)((cached + ZSD_FSYS_OFF_FIND_FIRST) | 1u);
+            api->find_next  = (zsd_fsys_find_next_fn) (uintptr_t)((cached + ZSD_FSYS_OFF_FIND_NEXT)  | 1u);
+            api->open       = (zsd_fsys_open_fn)      (uintptr_t)((cached + ZSD_FSYS_OFF_OPEN)       | 1u);
+            return 0;
+        }
+        CINE_APP->fsys_lib_base = 0u;
+    }
+#endif
     uint8_t *page = (uint8_t *)zsd_mmap_anon(4096u);
     if (!page) return -5;
 
@@ -811,6 +838,9 @@ static int zsd_fsys_resolve(struct zvc_fsys_api *api) {
         !zsd_same_code(base + ZSD_FSYS_OFF_OPEN,       SIG_OPEN,       8u)) {
         return -4;
     }
+#ifdef CINE_APP
+    CINE_APP->fsys_lib_base = base;
+#endif
 
     api->base       = base;
     api->get_mounts = (zsd_fsys_get_mounts_fn)(uintptr_t)((base + ZSD_FSYS_OFF_GET_MOUNTS) | 1u);
