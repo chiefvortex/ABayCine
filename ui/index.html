@@ -1539,6 +1539,7 @@
               if (rec < -32768) rec = -32768; else if (rec > 32767) rec = 32767;
               const d = target - rec;
               err += d * d;
+              if (err >= bestErr) break; // already no better than the best candidate
               cand[1 + j] = q & 0xff;
               p = rec;
             }
@@ -1594,7 +1595,22 @@
       ctx.stroke();
     }
 
-    async function rebuildSoundBin() {
+    // Sliders fire faster than an encode finishes: run one at a time, then once more
+    // with the latest settings if anything changed meanwhile.
+    let sndRebuild = null, sndDirty = false;
+    function rebuildSoundBin() {
+      sndDirty = true;
+      if (!sndRebuild) {
+        sndRebuild = (async () => {
+          try {
+            while (sndDirty) { sndDirty = false; await rebuildSoundBinNow(); }
+          } finally { sndRebuild = null; }
+        })();
+      }
+      return sndRebuild;
+    }
+
+    async function rebuildSoundBinNow() {
       drawSoundWave();
       if (!snd.mono || !snd.mono.length) return;
       const s0 = Math.min(snd.mono.length - 1, Math.floor((snd.startMs * snd.rate) / 1000));
