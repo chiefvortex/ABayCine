@@ -6,6 +6,7 @@ import sys
 import time
 import struct
 import zipfile
+import zlib
 
 import config
 from ..apk import *
@@ -114,15 +115,31 @@ class UsbDriverList(contextlib.AbstractContextManager):
  def __init__(self, *contexts):
   self._contexts = contexts
   self._drivers = []
+  self._entered = False
+  self._borrowed = False
 
  def __enter__(self):
-  self._drivers = [context.__enter__() for context in self._contexts]
+  if not self._borrowed:
+   self._drivers = [context.__enter__() for context in self._contexts]
+   self._entered = True
   return self
 
  def __exit__(self, *ex):
-  for context in self._contexts:
-   context.__exit__(*ex)
-  self._drivers = []
+  if not self._borrowed:
+   try:
+    for context in self._contexts:
+     context.__exit__(*ex)
+   finally:
+    self._drivers = []
+    self._entered = False
+
+ def filterByClass(self, classType):
+  if self._entered or self._drivers or self._borrowed:
+   filtered = UsbDriverList()
+   filtered._drivers = [d for d in self._drivers if getattr(d, 'classType', None) == classType]
+   filtered._borrowed = True
+   return filtered
+  return UsbDriverList(*(c for c in self._contexts if getattr(c, 'classType', None) == classType))
 
  def listDevices(self, vendor):
   for driver in self._drivers:
@@ -286,10 +303,11 @@ def installCommand(driverName=None, apkFile=None, appPackage=None, outFile=None)
    device = None
 
    print('Waiting for camera to switch...')
-   for i in range(10):
-    time.sleep(.5)
+   ptpDriver = driver.filterByClass(USB_CLASS_PTP) if hasattr(driver, 'filterByClass') else driver
+   for i in range(50):
+    time.sleep(.1)
     try:
-     devices = list(listDevices(driver, True))
+     devices = list(listDevices(ptpDriver, True))
      if len(devices) == 1 and isinstance(devices[0], SonyAppInstallDevice):
       device = devices[0]
       break
@@ -400,10 +418,11 @@ def firmwareUpdateCommandInternal(driver, device, file, offset, size, complete=N
   print('')
   print('Waiting for camera to switch...')
   print('Please follow the instructions on the camera screen.')
-  for i in range(60):
-   time.sleep(.5)
+  mscDriver = driver.filterByClass(USB_CLASS_MSC) if hasattr(driver, 'filterByClass') else driver
+  for i in range(300):
+   time.sleep(.1)
    try:
-    devices = list(listDevices(driver, True))
+    devices = list(listDevices(mscDriver, True))
     if len(devices) == 1 and isinstance(devices[0], SonyUpdaterDevice):
      device = devices[0]
      break
@@ -441,15 +460,17 @@ def guessFirmwareCommand(file, driverName=None):
     infos = zip.infolist()
     print('Trying %d firmware images' % len(infos))
     for info in infos:
-     data = zip.read(info)
-     try:
-      dev.init()
-      dev.checkGuard(io.BytesIO(data), len(data))
-      break
-     except Exception as e:
-      if 'Invalid model' not in str(e):
-       print(e)
+     with zip.open(info) as zf:
+      try:
+       dev.init()
+       dev.checkGuard(zf, info.file_size)
        break
+      except (zipfile.BadZipFile, zlib.error, EOFError):
+       raise
+      except Exception as e:
+       if 'Invalid model' not in str(e):
+        print(e)
+        break
     else:
      print('Fail: No matching file found')
      return
@@ -673,10 +694,11 @@ def senserShellCommand(driverName=None, complete=None):
    device = None
    print('')
    print('Waiting for camera to switch...')
-   for i in range(10):
-    time.sleep(.5)
+   senserDriver = driver.filterByClass(USB_CLASS_VENDOR_SPECIFIC) if hasattr(driver, 'filterByClass') else driver
+   for i in range(50):
+    time.sleep(.1)
     try:
-     devices = list(listDevices(driver, True))
+     devices = list(listDevices(senserDriver, True))
      if len(devices) == 1 and isinstance(devices[0], SonySenserDevice):
       device = devices[0]
       break

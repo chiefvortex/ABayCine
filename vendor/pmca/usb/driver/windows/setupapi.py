@@ -68,9 +68,10 @@ SPDRP_SERVICE = 4
 
 INVALID_HANDLE_VALUE = 0x100 ** sizeof(HANDLE) - 1
 
-def _getDeviceProperty(handle, devInfoData, prop):
- buf = create_unicode_buffer(512)
- if not SetupDiGetDeviceRegistryProperty(handle, byref(devInfoData), prop, None, buf, len(buf), None):
+def _getDeviceProperty(handle, devInfoData, prop, buf=None):
+ if buf is None:
+  buf = create_unicode_buffer(512)
+ if not SetupDiGetDeviceRegistryProperty(handle, byref(devInfoData), prop, None, buf, sizeof(buf), None):
   return ''
  return buf.value
 
@@ -96,16 +97,18 @@ def listDeviceClass(guid=None, enumerator=None, service=None):
  if handle == INVALID_HANDLE_VALUE:
   raise Exception('SetupDiGetClassDevs failed')
 
- devInfoData = SP_DEVINFO_DATA()
- devInfoData.cbSize = sizeof(SP_DEVINFO_DATA)
- i = 0
- while SetupDiEnumDeviceInfo(handle, i, byref(devInfoData)):
-  if service is None or _getDeviceProperty(handle, devInfoData, SPDRP_SERVICE) == service:
-   yield devInfoData.DevInst, (_getDeviceProperty(handle, devInfoData, SPDRP_HARDWAREID), list(_listDeviceInterfaces(handle, devInfoData, guid)) if guid else [])
-  i += 1
-
- if not SetupDiDestroyDeviceInfoList(handle):
-  raise Exception('SetupDiDestroyDeviceInfoList failed')
+ try:
+  devInfoData = SP_DEVINFO_DATA()
+  devInfoData.cbSize = sizeof(SP_DEVINFO_DATA)
+  propBuf = create_unicode_buffer(512)
+  i = 0
+  while SetupDiEnumDeviceInfo(handle, i, byref(devInfoData)):
+   if service is None or _getDeviceProperty(handle, devInfoData, SPDRP_SERVICE, propBuf) == service:
+    yield devInfoData.DevInst, (_getDeviceProperty(handle, devInfoData, SPDRP_HARDWAREID, propBuf), list(_listDeviceInterfaces(handle, devInfoData, guid)) if guid else [])
+   i += 1
+ finally:
+  if not SetupDiDestroyDeviceInfoList(handle):
+   raise Exception('SetupDiDestroyDeviceInfoList failed')
 
 def listDeviceChildren(inst):
  child = DWORD(inst)

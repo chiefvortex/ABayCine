@@ -59,15 +59,18 @@ class UsbPlatformBackend(ShellPlatformBackend, FilePlatformBackend, MemoryPlatfo
    raise Exception(errorStrings.get(r.result - 0x100000000, 'Unknown error'))
   return r.result
 
+ _START_RETRY_DELAYS = (0.05, 0.10, 0.15, 0.20) + (0.25,) * 16
+
  def start(self):
-  for i in range(10):
+  for delay in self._START_RETRY_DELAYS:
    try:
     self._req(b'TEST')
-    break
+    return
    except (InvalidCommandException, UnknownMscException):
-    pass
-   time.sleep(.5)
-  else:
+    time.sleep(delay)
+  try:
+   self._req(b'TEST')
+  except (InvalidCommandException, UnknownMscException):
    raise Exception('Shell not connected')
 
  def interactiveShell(self, conn):

@@ -1,50 +1,78 @@
 import re
 
+_WS_PLUS_RE = re.compile(r'\s+')
+_WS_CHAR_RE = re.compile(r'\s')
+_SINGLE_QUOTED_RE = re.compile(r"'(([^'\\]|\\.)*)'")
+_DOUBLE_QUOTED_RE = re.compile(r'"(([^"\\]|\\.)*)"')
+_UNQUOTED_RE = re.compile(r'([^\s"\'\\]|\\[^\s])*(\\(?=(\s|$)))?')
+_UNESCAPE_RE = re.compile(r'\\([\\"\'])')
+
+
 class ArgParser:
  def __init__(self, str):
   self.str = str
+  self.pos = 0
   self._consumeWhitespace()
 
  def _match(self, r):
-  return re.match(r, self.str)
+  if isinstance(r, str):
+   r = re.compile(r)
+  return r.match(self.str, self.pos)
 
  def _consume(self, r):
   m = self._match(r)
   if m:
-   self.str = self.str[len(m.group(0)):]
+   self.pos = m.end()
    return m
 
  def _consumeWhitespace(self):
-  m = self._consume('\s+')
+  m = _WS_PLUS_RE.match(self.str, self.pos)
   if m:
+   self.pos = m.end()
    return m.group(0)
 
  def _consumeEscaped(self, char):
-  m = self._consume('%c(([^%c\\\\]|\\\\.)*)%c' % (3 * (char,)))
+  if char == "'":
+   r = _SINGLE_QUOTED_RE
+  elif char == '"':
+   r = _DOUBLE_QUOTED_RE
+  else:
+   r = re.compile('%c(([^%c\\\\]|\\\\.)*)%c' % (3 * (char,)))
+  m = r.match(self.str, self.pos)
   if m:
+   self.pos = m.end()
    return m.group(1)
 
  def _consumeSingleQuoted(self):
-  return self._consumeEscaped('\'')
+  m = _SINGLE_QUOTED_RE.match(self.str, self.pos)
+  if m:
+   self.pos = m.end()
+   return m.group(1)
 
  def _consumeDoubleQuoted(self):
-  return self._consumeEscaped('"')
+  m = _DOUBLE_QUOTED_RE.match(self.str, self.pos)
+  if m:
+   self.pos = m.end()
+   return m.group(1)
 
  def _consumeUnquoted(self):
-  m = self._consume('([^\s"\'\\\\]|\\\\[^\s])*(\\\\(?=(\s|$)))?')
-  if m and m.group(0) != '':
+  m = _UNQUOTED_RE.match(self.str, self.pos)
+  if m and m.end() > self.pos:
+   self.pos = m.end()
    return m.group(0)
 
  def _unescape(self, str):
-  return re.sub('\\\\([\\\\"\'])', '\\1', str)
+  if '\\' not in str:
+   return str
+  return _UNESCAPE_RE.sub(r'\1', str)
 
  def available(self):
-  return self.str != ''
+  return self.pos < len(self.str)
 
  def _consumeArg(self):
   arg = ''
-  while self.available() and not self._match('\s'):
-   for f in [self._consumeSingleQuoted, self._consumeDoubleQuoted, self._consumeUnquoted]:
+  while self.pos < len(self.str) and not _WS_CHAR_RE.match(self.str, self.pos):
+   for f in (self._consumeSingleQuoted, self._consumeDoubleQuoted, self._consumeUnquoted):
     a = f()
     if a is not None:
      arg += self._unescape(a)
@@ -70,4 +98,4 @@ class ArgParser:
   return args
 
  def getResidue(self):
-  return self.str
+  return self.str[self.pos:]

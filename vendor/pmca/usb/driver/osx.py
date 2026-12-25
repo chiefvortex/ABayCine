@@ -26,6 +26,9 @@ iokit.IOServiceMatching.restype = c_void_p
 iokit.IOServiceGetMatchingServices.argtypes = [c_void_p, c_void_p, c_void_p]
 iokit.IOServiceGetMatchingServices.restype = c_void_p
 
+iokit.IOIteratorNext.argtypes = [c_void_p]
+iokit.IOIteratorNext.restype = c_void_p
+
 iokit.IORegistryEntryGetParentEntry.argtypes = [c_void_p, c_char_p, c_void_p]
 iokit.IORegistryEntryGetParentEntry.restype = c_uint
 
@@ -99,7 +102,7 @@ class MscContext(BaseUsbContext):
 
 
 def isMscDriverAvailable():
- return _isKextLoaded() or _isKextInstalled()
+ return _isKextInstalled() and _isKextLoaded()
 
 
 def _isKextInstalled():
@@ -109,16 +112,22 @@ def _isKextInstalled():
  return False
 
 def _isKextLoaded():
- loaded = False
  infos = iokit.KextManagerCopyLoadedKextInfo(0, 0)
+ if not infos:
+  return False
 
- for name in kextNames.values():
-  key = cf.CFStringCreateWithCString(0, name, 0)
-  if cf.CFDictionaryContainsKey(infos, key):
-   loaded = True
-  cf.CFRelease(key)
-
- cf.CFRelease(infos)
+ loaded = False
+ try:
+  for name in kextNames.values():
+   key = cf.CFStringCreateWithCString(0, name, 0)
+   if key:
+    try:
+     if cf.CFDictionaryContainsKey(infos, key):
+      loaded = True
+    finally:
+     cf.CFRelease(key)
+ finally:
+  cf.CFRelease(infos)
  return loaded
 
 def _getParent(device, parentType):
@@ -145,20 +154,26 @@ def _listDevices(vendor):
  itr = c_void_p()
  iokit.IOServiceGetMatchingServices(kIOMasterPortDefault, iokit.IOServiceMatching(b'IOBlockStorageServices'), byref(itr))
  devices = set()
- while True:
-  service = iokit.IOIteratorNext(itr)
-  if not service:
-   break
-  device = _getParent(service, b'IOUSBDevice')
-  for kextName in kextNames.values():
-   driver = _getParent(service, kextName.replace(b'.', b'_'))
-   if device and driver and device.value not in devices:
-    devices.add(device.value)
-    vid = _getProperty(device, b'idVendor')
-    pid = _getProperty(device, b'idProduct')
-    if vid == vendor:
-     yield UsbDeviceHandle(driver, vid, pid)
- iokit.IOObjectRelease(itr)
+ try:
+  while True:
+   service = iokit.IOIteratorNext(itr)
+   if not service:
+    break
+   device = _getParent(service, b'IOUSBDevice')
+   devKey = device.value if hasattr(device, 'value') else device
+   if not devKey or devKey in devices:
+    continue
+   for kextName in kextNames.values():
+    driver = _getParent(service, kextName.replace(b'.', b'_'))
+    if driver:
+     devices.add(devKey)
+     vid = _getProperty(device, b'idVendor')
+     pid = _getProperty(device, b'idProduct')
+     if vid == vendor:
+      yield UsbDeviceHandle(driver, vid, pid)
+     break
+ finally:
+  iokit.IOObjectRelease(itr)
 
 
 class _MscDriver(BaseMscDriver):
@@ -172,8 +187,9 @@ class _MscDriver(BaseMscDriver):
    raise Exception('OpenUserClient failed')
 
  def __del__(self):
-  iokit.IOConnectCallScalarMethod(self.dev, kextCloseUserClient, 0, 0, 0, 0)
-  iokit.IOServiceClose(self.dev)
+  if getattr(self, 'dev', None):
+   iokit.IOConnectCallScalarMethod(self.dev, kextCloseUserClient, 0, 0, 0, 0)
+   iokit.IOServiceClose(self.dev)
 
  def _send(self, cbd, direction, buffer):
   desc = SCSI_COMMAND_DESC_MEMORYBLOCK(
@@ -208,4 +224,4 @@ class _MscDriver(BaseMscDriver):
  def sendReadCommand(self, command, size):
   buffer = (c_ubyte * size)()
   sense = self._send(command, kSCSIDataTransfer_FromTargetToInitiator, buffer)
-  return sense, bytes(bytearray(buffer))
+  return sense, (string_at(buffer, size) if size else b'')
