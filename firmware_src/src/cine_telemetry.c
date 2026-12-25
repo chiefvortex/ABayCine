@@ -231,8 +231,10 @@ static int tel_audio_to_segs(int raw) {
 
 void cine_tel_init(struct cine_app *app) {
     app->vu2_base = tel_find_vu2_base();
+    app->vu2_retry_ms = 0u;
     app->tel_last_ms = 0u;
     app->tel_slow_last_ms = 0u;
+    app->tel_batt_last_ms = 0u;
     app->tel_rec_start_ms = 0u;
     app->tel_is_rec = 0;
     app->tel_rec_sec = 0;
@@ -274,7 +276,10 @@ void cine_tel_tick(struct cine_app *app) {
     app->tel_last_ms = now;
 
     if (!app->vu2_base) {
-        app->vu2_base = tel_find_vu2_base();
+        if (app->vu2_retry_ms == 0u || (now - app->vu2_retry_ms) >= 2000u) {
+            app->vu2_retry_ms = now;
+            app->vu2_base = tel_find_vu2_base();
+        }
     }
 
     int changed = 0;
@@ -402,11 +407,15 @@ void cine_tel_tick(struct cine_app *app) {
             }
         }
 
-        /* Battery % (Model 7 Info 1 -> key 0x10c = exact 0..100%) */
-        int batt = tel_read_battery_pct();
-        if (batt >= 0 && batt <= 100 && batt != app->tel_batt) {
-            app->tel_batt = batt;
-            changed = 1;
+        /* Battery % (Model 7 Info 1 -> key 0x10c = exact 0..100%, throttled to 5s) */
+        if (app->tel_batt < 0 || app->tel_batt_last_ms == 0u ||
+            (now - app->tel_batt_last_ms) >= 5000u) {
+            app->tel_batt_last_ms = now;
+            int batt = tel_read_battery_pct();
+            if (batt >= 0 && batt <= 100 && batt != app->tel_batt) {
+                app->tel_batt = batt;
+                changed = 1;
+            }
         }
 
         /* Live Movie File Format (4K/HD/AVCHD), FPS, Bitrate & NTSC/PAL

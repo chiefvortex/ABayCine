@@ -86,28 +86,59 @@ static int dbl_fsys_open_write(struct dbl_fsys *fs, const char *path, uint32_t *
     return rc;
 }
 
+static void dbl_zero_dta(uint8_t *dta) {
+    uint32_t n = ZSD_FSYS_DTA_BYTES;
+    while (((uintptr_t)dta & 3u) != 0u && n > 0u) {
+        *dta++ = 0u;
+        n--;
+    }
+    uint32_t *dw = (uint32_t *)(void *)dta;
+    uint32_t z = 0u;
+    __asm__ volatile("" : "+r"(z));
+    while (n >= 16u) {
+        dw[0] = z;
+        dw[1] = z;
+        dw[2] = z;
+        dw[3] = z;
+        dw += 4;
+        n -= 16u;
+    }
+    while (n >= 4u) {
+        *dw++ = z;
+        n -= 4u;
+    }
+    dta = (uint8_t *)(void *)dw;
+    while (n > 0u) {
+        *dta++ = 0u;
+        n--;
+    }
+}
+
 static const char *dbl_dta_name(const uint8_t *dta) {
     uint32_t disp_addr = zsd_le32(dta + 0x00u);
     const char *s83 = (const char *)(dta + 0x4a2u);
     uint32_t dta_base = (uint32_t)(uintptr_t)dta;
-    if (disp_addr >= dta_base && disp_addr < dta_base + ZSD_FSYS_DTA_BYTES) {
-        const char *cand = (const char *)(uintptr_t)disp_addr;
+    if (disp_addr != 0u && disp_addr >= dta_base &&
+        (disp_addr - dta_base) < ZSD_FSYS_DTA_BYTES) {
+        const char *cand = (const char *)(dta + (disp_addr - dta_base));
         if (cand[0]) return cand;
     }
     return s83;
 }
 
-/* Find the 2 newest .JPG files in <A|B>:/DCIM/<newest_folder>/ */
-static int dbl_find_latest_two_jpgs(struct dbl_fsys *fs,
-                                    char *path_a, char *name_a,
-                                    char *path_b, char *name_b,
-                                    uint32_t *out_diag) {
+/* Find the 2 newest .JPG files in <A|B>:/DCIM/<newest_folder>/ (optional caller DTA buffer) */
+static int dbl_find_latest_two_jpgs_buf(struct dbl_fsys *fs,
+                                        uint8_t *dta_buf,
+                                        char *path_a, char *name_a,
+                                        char *path_b, char *name_b,
+                                        uint32_t *out_diag) {
     if (out_diag) *out_diag = 0u;
     if (dbl_fsys_init(fs) != 0) return -1;
     uint32_t mask = fs->base.get_mounts();
     if ((mask & 0x03u) == 0u) return -2; /* No SD drive mounted */
 
-    uint8_t *dta = (uint8_t *)zsd_mmap_anon(4096u);
+    int own_dta = (dta_buf == (uint8_t *)0);
+    uint8_t *dta = own_dta ? (uint8_t *)zsd_mmap_anon(4096u) : dta_buf;
     if (!dta) return -1;
 
     uint32_t diag_rc = 0u;
@@ -121,7 +152,7 @@ static int dbl_find_latest_two_jpgs(struct dbl_fsys *fs,
         char dcim_pat[24];
         dcim_pat[0] = drv; dcim_pat[1] = ':'; dcim_pat[2] = '/';
         int dp = dbl_str_cat(dcim_pat, 3, sizeof(dcim_pat), "DCIM/*");
-        for (int i = 0; i < (int)ZSD_FSYS_DTA_BYTES; i++) dta[i] = 0;
+        dbl_zero_dta(dta);
         int rc = fs->base.find_first(dcim_pat, 0x80u, dta);
         if (rc != 0) {
             dcim_pat[dp] = '.'; dcim_pat[dp + 1] = '*'; dcim_pat[dp + 2] = '\0';
@@ -154,7 +185,7 @@ static int dbl_find_latest_two_jpgs(struct dbl_fsys *fs,
         top1[0] = '\0';
         top2[0] = '\0';
 
-        for (int i = 0; i < (int)ZSD_FSYS_DTA_BYTES; i++) dta[i] = 0;
+        dbl_zero_dta(dta);
         rc = fs->base.find_first(pat, 0x80u, dta);
         if (rc != 0) {
             pat[p_star] = '.'; pat[p_star + 1] = '*'; pat[p_star + 2] = '\0';
@@ -177,7 +208,7 @@ static int dbl_find_latest_two_jpgs(struct dbl_fsys *fs,
             rc = fs->base.find_next(dta);
         }
         if (top1[0] && top2[0]) {
-            zsd_munmap_anon(dta, 4096u);
+            if (own_dta) zsd_munmap_anon(dta, 4096u);
             dbl_str_copy(name_a, 32, top2);
             dbl_str_copy(name_b, 32, top1);
 
@@ -195,9 +226,18 @@ static int dbl_find_latest_two_jpgs(struct dbl_fsys *fs,
             return 0;
         }
     }
-    zsd_munmap_anon(dta, 4096u);
+    if (own_dta) zsd_munmap_anon(dta, 4096u);
     if (out_diag) *out_diag = diag_rc;
     return -4; /* Need at least 2 JPEGs */
+}
+
+/* Find the 2 newest .JPG files in <A|B>:/DCIM/<newest_folder>/ */
+static inline int dbl_find_latest_two_jpgs(struct dbl_fsys *fs,
+                                           char *path_a, char *name_a,
+                                           char *path_b, char *name_b,
+                                           uint32_t *out_diag) {
+    return dbl_find_latest_two_jpgs_buf(fs, (uint8_t *)0,
+                                        path_a, name_a, path_b, name_b, out_diag);
 }
 
 /* Create <drv>:/DOUBLE and choose next available <drv>:/DOUBLE/DBL_XXXX.JPG */
@@ -250,11 +290,13 @@ static int dbl_next_output_path(struct dbl_fsys *fs, char drv, char *out_path, c
     return 0;
 }
 
-/* Find newest existing /DOUBLE/DBL_XXXX.JPG for in-camera preview */
-static int dbl_find_latest_double(struct dbl_fsys *fs, char *out_path, char *out_short) {
+/* Find newest existing /DOUBLE/DBL_XXXX.JPG for in-camera preview (optional caller DTA buffer) */
+static int dbl_find_latest_double_buf(struct dbl_fsys *fs, uint8_t *dta_buf,
+                                      char *out_path, char *out_short) {
     if (dbl_fsys_init(fs) != 0) return -1;
     uint32_t mask = fs->base.get_mounts();
-    uint8_t *dta = (uint8_t *)zsd_mmap_anon(4096u);
+    int own_dta = (dta_buf == (uint8_t *)0);
+    uint8_t *dta = own_dta ? (uint8_t *)zsd_mmap_anon(4096u) : dta_buf;
     if (!dta) return -1;
 
     char best[32];
@@ -266,7 +308,7 @@ static int dbl_find_latest_double(struct dbl_fsys *fs, char *out_path, char *out
         char pat[20];
         pat[0] = drv; pat[1] = ':'; pat[2] = '/';
         (void)dbl_str_cat(pat, 3, sizeof(pat), "DOUBLE/*");
-        for (int i = 0; i < (int)ZSD_FSYS_DTA_BYTES; i++) dta[i] = 0;
+        dbl_zero_dta(dta);
         int rc = fs->base.find_first(pat, 0x80u, dta);
         int iters = 0;
         while (rc == 0 && iters < 2048) {
@@ -281,13 +323,18 @@ static int dbl_find_latest_double(struct dbl_fsys *fs, char *out_path, char *out
             rc = fs->base.find_next(dta);
         }
     }
-    zsd_munmap_anon(dta, 4096u);
+    if (own_dta) zsd_munmap_anon(dta, 4096u);
     if (!best[0]) return -2;
     dbl_str_copy(out_short, 20, best);
     out_path[0] = best_drv; out_path[1] = ':'; out_path[2] = '/';
     int p = dbl_str_cat(out_path, 3, 64, "DOUBLE/");
     (void)dbl_str_cat(out_path, p, 64, best);
     return 0;
+}
+
+/* Find newest existing /DOUBLE/DBL_XXXX.JPG for in-camera preview */
+static inline int dbl_find_latest_double(struct dbl_fsys *fs, char *out_path, char *out_short) {
+    return dbl_find_latest_double_buf(fs, (uint8_t *)0, out_path, out_short);
 }
 
 #endif /* DBL_FSYS_H */

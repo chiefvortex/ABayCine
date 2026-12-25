@@ -212,13 +212,113 @@ static inline uint32_t cine_tid(void) {
 
 static inline void cine_memset(void *dst, uint8_t val, uint32_t n) {
     uint8_t *p = (uint8_t *)dst;
-    for (uint32_t i = 0; i < n; i++) p[i] = val;
+    if (n >= 8u) {
+        uint32_t w = (uint32_t)val;
+        w |= (w << 8);
+        w |= (w << 16);
+        while (((uintptr_t)p & 3u) != 0u) {
+            *p++ = val;
+            n--;
+        }
+        __asm__ volatile("" : "+r"(w));
+        uint32_t *pw = (uint32_t *)(void *)p;
+        while (n >= 16u) {
+            pw[0] = w;
+            pw[1] = w;
+            pw[2] = w;
+            pw[3] = w;
+            pw += 4;
+            n -= 16u;
+        }
+        while (n >= 4u) {
+            *pw++ = w;
+            n -= 4u;
+        }
+        p = (uint8_t *)(void *)pw;
+    }
+    while (n > 0u) {
+        *p++ = val;
+        __asm__ volatile("" : "+r"(p));
+        n--;
+    }
 }
 
 static inline void cine_memcpy(void *dst, const void *src, uint32_t n) {
     uint8_t *d = (uint8_t *)dst;
     const uint8_t *s = (const uint8_t *)src;
-    for (uint32_t i = 0; i < n; i++) d[i] = s[i];
+    if (d == s || n == 0u) return;
+
+    /* Backward overlap safety (dst inside (src, src + n)) */
+    if ((uintptr_t)d > (uintptr_t)s &&
+        ((uintptr_t)d - (uintptr_t)s) < (uintptr_t)n) {
+        while (n > 0u) {
+            n--;
+            d[n] = s[n];
+            __asm__ volatile("" : "+r"(d));
+        }
+        return;
+    }
+
+    /* Small-distance forward overlap fallback */
+    if ((uintptr_t)s > (uintptr_t)d &&
+        ((uintptr_t)s - (uintptr_t)d) < 4u) {
+        while (n > 0u) {
+            *d++ = *s++;
+            __asm__ volatile("" : "+r"(d));
+            n--;
+        }
+        return;
+    }
+
+    if (n >= 8u) {
+        while (((uintptr_t)d & 3u) != 0u) {
+            *d++ = *s++;
+            n--;
+        }
+        uint32_t *dw = (uint32_t *)(void *)d;
+        uint32_t sh = (uint32_t)((uintptr_t)s & 3u);
+        if (sh == 0u) {
+            const uint32_t *sw = (const uint32_t *)(const void *)s;
+            __asm__ volatile("" : "+r"(dw), "+r"(sw));
+            while (n >= 16u) {
+                uint32_t w0 = sw[0];
+                uint32_t w1 = sw[1];
+                uint32_t w2 = sw[2];
+                uint32_t w3 = sw[3];
+                dw[0] = w0;
+                dw[1] = w1;
+                dw[2] = w2;
+                dw[3] = w3;
+                sw += 4;
+                dw += 4;
+                n -= 16u;
+            }
+            while (n >= 4u) {
+                *dw++ = *sw++;
+                n -= 4u;
+            }
+            s = (const uint8_t *)(const void *)sw;
+        } else {
+            const uint32_t *sw = (const uint32_t *)(const void *)(s - sh);
+            uint32_t rsh = sh * 8u;
+            uint32_t lsh = 32u - rsh;
+            uint32_t w0 = *sw++;
+            while (n >= 4u) {
+                uint32_t w1 = *sw++;
+                *dw++ = (w0 >> rsh) | (w1 << lsh);
+                w0 = w1;
+                n -= 4u;
+            }
+            s = ((const uint8_t *)(const void *)(sw - 1)) + sh;
+        }
+        d = (uint8_t *)(void *)dw;
+    }
+
+    while (n > 0u) {
+        *d++ = *s++;
+        __asm__ volatile("" : "+r"(d));
+        n--;
+    }
 }
 
 static inline int32_t cine_clamp(int32_t v, int32_t lo, int32_t hi) {

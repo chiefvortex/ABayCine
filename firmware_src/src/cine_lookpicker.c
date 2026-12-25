@@ -367,15 +367,38 @@ static int32_t lp_ensure_catalog(struct cine_app *app) {
     return rc;
 }
 
-static int32_t lp_write_proc_lut(const uint8_t *pkt2048) {
-    int32_t fd = (int32_t)cine_sc3(5 /* __NR_open */, (long)"/proc/cine_lut", 1 /* O_WRONLY */, 0);
-    if (fd < 0) return fd;
+static int32_t lp_write_proc_lut(struct cine_app *app, const uint8_t *pkt2048) {
+    int32_t fd = app->lut_proc_fd;
+    if (fd < 0) {
+        fd = (int32_t)cine_sc3(5 /* __NR_open */, (long)"/proc/cine_lut", 1 /* O_WRONLY */, 0);
+        if (fd < 0) return fd;
+        app->lut_proc_fd = fd;
+    }
     int32_t wr = (int32_t)cine_sc3(4 /* __NR_write */, (long)fd, (long)pkt2048, (long)ZVC_PKT_BYTES);
-    (void)cine_sc3(6 /* __NR_close */, (long)fd, 0, 0);
+    if (wr < 0) {
+        (void)cine_sc3(6 /* __NR_close */, (long)fd, 0, 0);
+        app->lut_proc_fd = -1;
+        fd = (int32_t)cine_sc3(5 /* __NR_open */, (long)"/proc/cine_lut", 1 /* O_WRONLY */, 0);
+        if (fd < 0) return fd;
+        app->lut_proc_fd = fd;
+        wr = (int32_t)cine_sc3(4 /* __NR_write */, (long)fd, (long)pkt2048, (long)ZVC_PKT_BYTES);
+        if (wr < 0) {
+            (void)cine_sc3(6 /* __NR_close */, (long)fd, 0, 0);
+            app->lut_proc_fd = -1;
+            return wr;
+        }
+    }
     return (wr == (int32_t)ZVC_PKT_BYTES) ? 0 : -5;
 }
 
 int32_t cine_lp_apply_slot(struct cine_app *app, int32_t slot) {
+    if (app->lp_in_batch) {
+        app->lp_batch_dirty = 1u;
+        app->lp_batch_slot = (int16_t)slot;
+        app->lp_last_rc = 0;
+        return 0;
+    }
+
     int32_t max_slot = lp_ui_slot_count(app);
     int32_t target = cine_clamp(slot, 0, max_slot);
     if (!app->lp_catalog_ready) (void)lp_ensure_catalog(app);
@@ -395,7 +418,7 @@ int32_t cine_lp_apply_slot(struct cine_app *app, int32_t slot) {
     cine_memcpy(app->pkt_buf, base, ZVC_PKT_BYTES);
     const struct lp_slot_adj *a = &app->slot_adj[target];
     cine_lut_apply_ext_pkt(app->pkt_buf, a->wb_ba, a->wb_gm, a->split_sh, a->split_hi);
-    (void)lp_write_proc_lut(app->pkt_buf);
+    (void)lp_write_proc_lut(app, app->pkt_buf);
 
     /* Alternate Slot 1 <-> Slot 2 so zvc_fl4 publish() ALWAYS increments grid_gen */
     app->lp_nav_dir = (app->lp_nav_dir == 1) ? 2 : 1;
@@ -404,7 +427,7 @@ int32_t cine_lp_apply_slot(struct cine_app *app, int32_t slot) {
     int32_t rc = zvc_write_reg(ZVC_FD_APPLY, word, zslot);
     if (rc == -22) {
         (void)lp_ensure_catalog(app);
-        (void)lp_write_proc_lut(app->pkt_buf);
+        (void)lp_write_proc_lut(app, app->pkt_buf);
         rc = zvc_write_reg(ZVC_FD_APPLY, word, zslot);
     }
     app->lp_last_rc = rc;
@@ -794,6 +817,10 @@ void cine_lp_init(struct cine_app *app) {
     app->lp_active_count = (int32_t)CINE_LUT56_COUNT;
     app->lp_catalog_ready = 0;
     app->lp_cur_digest = ZVC_CATALOG_DIGEST;
+    app->lut_proc_fd = -1;
+    app->lp_in_batch = 0u;
+    app->lp_batch_dirty = 0u;
+    app->lp_batch_slot = 0;
     app->lp_tab = LP_TAB_LOOKS;
     app->lp_focus_col = 0; /* Zone 1 default */
     app->lp_cursor = 0;

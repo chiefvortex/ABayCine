@@ -196,8 +196,10 @@ struct cine_app {
 
     /* ---------------- Live Telemetry & REC Auto-Lock (Wave 2 Big 6) ---------------- */
     uintptr_t vu2_base;        /* runtime r-xp base of /usr/lib/viewUnified2.so */
+    uint32_t  vu2_retry_ms;    /* throttle missing-vu2 /proc/self/maps retries to 2s */
     uint32_t  tel_last_ms;     /* fast tick (~33ms in BIG 6 for 30fps Audio VU) */
     uint32_t  tel_slow_last_ms;/* slow tick (~200ms for ISO/WB/Shutter/Batt) */
+    uint32_t  tel_batt_last_ms;/* battery % poll throttle (5s) */
     uint32_t  tel_rec_start_ms;
     int32_t   tel_is_rec;      /* 0=STBY, 1=REC */
     int32_t   tel_rec_sec;     /* elapsed seconds while recording */
@@ -250,6 +252,10 @@ struct cine_app {
     int32_t  lp_active_count;  /* 1..LP_MAX_SLOTS */
     int32_t  lp_custom_pack;   /* 0 = Built-in, 1 = SD Pack */
     uint32_t lp_cur_digest;
+    int32_t  lut_proc_fd;      /* persistent /proc/cine_lut O_WRONLY fd (-1 = closed) */
+    uint8_t  lp_in_batch;      /* 1 while draining input queue to coalesce wheel bursts */
+    uint8_t  lp_batch_dirty;   /* 1 if deferred LUT commit is pending at end of queue drain */
+    int16_t  lp_batch_slot;    /* pending LUT slot to commit after queue drain */
     uint8_t *lp_sd_pkts;       /* mmap2 buffer, up to 18 x 2048 B SD pack packets */
 
     struct lp_slot_adj slot_adj[LP_TOTAL_ITEMS];
@@ -278,6 +284,8 @@ struct cine_app {
     char     dbl_out_name[20];
     char     dbl_out_path[64];
     char     dbl_status[64];
+    uint8_t  dbl_fs_cache[12 * sizeof(void *)] __attribute__((aligned(8)));
+    uint8_t  dbl_dta[2088] __attribute__((aligned(8)));
 
     /* GPU Bitmap Layer (GEN_CacheInsImg 480x320) for Ghost Overlay & Preview */
     void    *dbl_bmp_layer;
@@ -303,6 +311,8 @@ struct cine_app {
 /* Global BSS state (linker places __smod_bss right after .text) */
 extern uint8_t __smod_bss[] __attribute__((visibility("hidden")));
 #define CINE_APP ((struct cine_app *)(void *)__smod_bss)
+_Static_assert(__builtin_offsetof(struct cine_app, status_magic) == 0,
+               "status_magic must stay at offset 0 of struct cine_app");
 _Static_assert(sizeof(struct cine_app) <= 98304, "struct cine_app exceeds 98304-byte SMOD BSS budget");
 
 /* Module APIs */

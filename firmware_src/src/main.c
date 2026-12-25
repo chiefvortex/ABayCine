@@ -36,8 +36,10 @@ static void cine_tick(void *self) {
 
     uint32_t now = cine_now_ms();
 
-    /* 1. Drain thread-safe key event queue */
+    /* 1. Drain thread-safe key event queue (coalesce wheel-burst LUT commits) */
     uint32_t key = 0u;
+    app->lp_in_batch = 1u;
+    app->lp_batch_dirty = 0u;
     while (inq_pop(app, &key)) {
         if (app->active_view == CINE_VIEW_MENU) {
             cine_menu_handle_key(app, key);
@@ -48,6 +50,11 @@ static void cine_tick(void *self) {
         } else if (app->active_view == CINE_VIEW_BIG6) {
             cine_big6_handle_key(app, key);
         }
+    }
+    app->lp_in_batch = 0u;
+    if (app->lp_batch_dirty) {
+        app->lp_batch_dirty = 0u;
+        (void)cine_lp_apply_slot(app, (int32_t)app->lp_batch_slot);
     }
 
     /* Rate-limit polling to ~100Hz (10ms) */
@@ -359,7 +366,13 @@ int cine_life(int on) {
             cine_tel_release_locks(app);
             cine_dbl_teardown(app);
             teardown_runtime(app);
+            app->lp_in_batch = 0u;
+            app->lp_batch_dirty = 0u;
             (void)cine_lp_apply_slot(app, 0);
+            if (app->lut_proc_fd >= 0) {
+                (void)cine_sc3(6 /* __NR_close */, (long)app->lut_proc_fd, 0, 0);
+                app->lut_proc_fd = -1;
+            }
             app->status_magic = 0u;
             app->magic = 0u;
         }
