@@ -776,7 +776,7 @@
             <div style="flex:1"></div>
             <div class="sd-row">
               <select id="sdSelectSound" class="sd-sel"><option value="">Scanning SD...</option></select>
-              <button class="sd-ref" onclick="refreshSD()" title="Refresh SD">↻</button>
+              <button class="sd-ref" onclick="refreshSD(true)" title="Refresh SD">↻</button>
             </div>
             <button id="btnPushSnd" class="btn-push" disabled onclick="pushSoundToSD()">⬆ Push to /SOUNDS/</button>
             <button id="btnSaveSnd" class="btn-pack" disabled onclick="exportSoundBin()">⟳ Convert &amp; Save As (.BIN)</button>
@@ -838,7 +838,7 @@
             <div id="lutList" class="lut-list"></div>
             <div class="sd-row">
               <select id="sdSelect" class="sd-sel"><option value="">Đang quét thẻ SD...</option></select>
-              <button class="sd-ref" onclick="refreshSD()" title="Quét lại thẻ SD">↻</button>
+              <button class="sd-ref" onclick="refreshSD(true)" title="Quét lại thẻ SD">↻</button>
             </div>
             <button class="btn-push" onclick="pushToSD()">⬆ Push to /ZVC/ABAYCINE.BIN</button>
             <button class="btn-pack" onclick="exportBin()">⟳ Convert &amp; Save As (.BIN)</button>
@@ -1135,14 +1135,80 @@
       document.getElementById('modeHint').textContent = m === 'ram' ? I18N[lang].hintRam : I18N[lang].hintAuto;
     }
 
-    function addLog(msg, cls = '') {
+    const LOG_MAX_LINES = 500;
+    let logQueue = [];
+    let logFlushPending = false;
+
+    function fmtLogTimestamp() {
+      const d = new Date();
+      const h = d.getHours(), m = d.getMinutes(), s = d.getSeconds();
+      return `[${h < 10 ? '0' + h : h}:${m < 10 ? '0' + m : m}:${s < 10 ? '0' + s : s}]`;
+    }
+
+    function flushLogs() {
+      logFlushPending = false;
+      if (!logQueue.length) return;
       const box = document.getElementById('logBox');
-      const div = document.createElement('div');
-      if (cls) div.className = cls;
-      div.textContent = `[${new Date().toLocaleTimeString()}] ${msg}`;
-      box.appendChild(div);
+      if (!box) {
+        logQueue.length = 0;
+        return;
+      }
+      const items = logQueue.length > LOG_MAX_LINES ? logQueue.slice(-LOG_MAX_LINES) : logQueue;
+      if (items.length >= LOG_MAX_LINES) {
+        box.textContent = '';
+      } else {
+        let excess = box.childElementCount + items.length - LOG_MAX_LINES;
+        while (excess-- > 0 && box.firstElementChild) {
+          box.removeChild(box.firstElementChild);
+        }
+      }
+      const frag = document.createDocumentFragment();
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        const div = document.createElement('div');
+        div.className = it.cls ? `log-line ${it.cls}` : 'log-line';
+        div.textContent = `${it.ts} ${it.msg}`;
+        frag.appendChild(div);
+      }
+      logQueue.length = 0;
+      box.appendChild(frag);
       box.scrollTop = box.scrollHeight;
     }
+
+    function scheduleLogFlush() {
+      if (logFlushPending) return;
+      logFlushPending = true;
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(flushLogs);
+      } else {
+        setTimeout(flushLogs, 0);
+      }
+    }
+
+    function addLog(msg, cls = '') {
+      logQueue.push({ ts: fmtLogTimestamp(), msg: String(msg), cls });
+      scheduleLogFlush();
+    }
+
+    function addLogs(entries, cls = '') {
+      if (!entries || !entries.length) return;
+      const ts = fmtLogTimestamp();
+      for (let i = 0; i < entries.length; i++) {
+        const entry = entries[i];
+        if (entry && typeof entry === 'object') {
+          logQueue.push({
+            ts: entry.ts || ts,
+            msg: String(entry.msg ?? ''),
+            cls: entry.cls ?? cls,
+          });
+        } else {
+          logQueue.push({ ts, msg: String(entry), cls });
+        }
+      }
+      scheduleLogFlush();
+    }
+    window.addLogs = addLogs;
+    window.flushLogs = flushLogs;
 
     function setBusy(b) {
       busy = b;
@@ -1241,14 +1307,12 @@
         return;
       }
       if (res.looks && res.looks.length) {
-        for (const lk of res.looks) {
-          if (looks.length >= 18) looks.shift();
-          looks.push(lk);
-        }
+        const total = res.total_count ?? res.looks.length;
+        looks = looks.concat(res.looks).slice(-18);
         selectedIdx = looks.length - 1;
         renderLutList();
         renderPreview();
-        document.getElementById('lutStatus').textContent = `Loaded +${res.looks.length} LUT(s) (${looks.length}/18 slots).`;
+        document.getElementById('lutStatus').textContent = `Loaded +${total} LUT(s) (${looks.length}/18 slots).`;
       }
     }
 
@@ -1277,48 +1341,99 @@
 
     async function refreshSD() {
       if (!window.pywebview || !window.pywebview.api) return;
-      const drives = await window.pywebview.api.list_sd_drives();
+      const force = Boolean(arguments[0]);
+      if (sdRefreshPromise) return sdRefreshPromise;
+      if (!force && sdCacheDrives !== null && (Date.now() - sdCacheAt) < SD_CACHE_TTL_MS) {
+        applySdDrives(sdCacheDrives);
+        return sdCacheDrives;
+      }
+      sdRefreshPromise = (async () => {
+        try {
+          const drives = (await window.pywebview.api.list_sd_drives()) || [];
+          sdCacheDrives = drives;
+          sdCacheAt = Date.now();
+          applySdDrives(drives);
+          return drives;
+        } finally {
+          sdRefreshPromise = null;
+        }
+      })();
+      return sdRefreshPromise;
+    }
+
+    const SD_CACHE_TTL_MS = 2500;
+    let sdRefreshPromise = null;
+    let sdCacheDrives = null;
+    let sdCacheAt = 0;
+    let sdBusy = false;
+
+    function applySdDrives(drives) {
       for (const id of ['sdSelect', 'sdSelectSound']) {
         const sel = document.getElementById(id);
         if (!sel) continue;
+        const prev = sel.value;
         sel.innerHTML = '';
         if (!drives || !drives.length) {
-          sel.innerHTML = `<option value="">${I18N[lang].noSd}</option>`;
+          const opt = document.createElement('option');
+          opt.value = '';
+          opt.textContent = I18N[lang].noSd;
+          sel.appendChild(opt);
           continue;
         }
+        let hasPrev = false;
         for (const d of drives) {
           const opt = document.createElement('option');
           opt.value = d.drive;
           opt.textContent = d.label;
           sel.appendChild(opt);
+          if (d.drive === prev) hasPrev = true;
         }
+        if (hasPrev) sel.value = prev;
       }
     }
 
+    function setSdBusy(b) {
+      sdBusy = b;
+      const pushBtn = document.querySelector('#tabColor .btn-push');
+      const packsBtn = document.getElementById('btnInstall56Packs');
+      if (pushBtn) pushBtn.disabled = b;
+      if (packsBtn) packsBtn.disabled = b;
+    }
+
     async function pushToSD() {
-      if (!window.pywebview || !window.pywebview.api) return;
-      const drive = document.getElementById('sdSelect').value;
-      const res = await window.pywebview.api.push_luts_to_sd(looks, drive, 'ABAYCINE.BIN');
-      if (res.ok) {
-        document.getElementById('lutStatus').textContent = `✓ Đã chép ${res.count} LUT (${res.bytes}B) -> ${res.path}`;
-      } else {
-        document.getElementById('lutStatus').textContent = 'Lỗi: ' + res.error;
+      if (sdBusy || !window.pywebview || !window.pywebview.api) return;
+      setSdBusy(true);
+      try {
+        const drive = document.getElementById('sdSelect').value;
+        const res = await window.pywebview.api.push_luts_to_sd(looks, drive, 'ABAYCINE.BIN');
+        if (res.ok) {
+          document.getElementById('lutStatus').textContent = `✓ Đã chép ${res.count} LUT (${res.bytes}B) -> ${res.path}`;
+        } else {
+          document.getElementById('lutStatus').textContent = 'Lỗi: ' + res.error;
+        }
+      } finally {
+        setSdBusy(false);
       }
     }
 
     async function install56PacksToSD() {
-      if (!window.pywebview || !window.pywebview.api) return;
+      if (sdBusy || !window.pywebview || !window.pywebview.api) return;
       const drive = document.getElementById('sdSelect').value;
       if (!drive) {
         document.getElementById('lutStatus').textContent = I18N[lang].packs56NeedSd;
         return;
       }
-      document.getElementById('lutStatus').textContent = '...';
-      const res = await window.pywebview.api.install_56_packs_to_sd(drive);
-      if (res.ok) {
-        document.getElementById('lutStatus').textContent = I18N[lang].packs56Done(res.count, res.bytes, res.path);
-      } else {
-        document.getElementById('lutStatus').textContent = 'Error: ' + res.error;
+      setSdBusy(true);
+      try {
+        document.getElementById('lutStatus').textContent = '...';
+        const res = await window.pywebview.api.install_56_packs_to_sd(drive);
+        if (res.ok) {
+          document.getElementById('lutStatus').textContent = I18N[lang].packs56Done(res.count, res.bytes, res.path);
+        } else {
+          document.getElementById('lutStatus').textContent = 'Error: ' + res.error;
+        }
+      } finally {
+        setSdBusy(false);
       }
     }
 
@@ -1726,7 +1841,7 @@
         renderLutList();
         renderPreview();
         pollUsb();
-        refreshSD();
+        if (!document.getElementById('tabMod').classList.contains('active')) refreshSD();
       }
     }
 

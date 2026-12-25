@@ -75,21 +75,40 @@ def _make_s_curve(contrast: float = 1.0, lift: float = 0.0, gain: float = 1.0) -
     return out
 
 
+_BUILTIN_PRESETS_CACHE: tuple[tuple[Any, ...], ...] | None = None
+
+
 def get_builtin_presets() -> list[dict[str, Any]]:
-    from builtin_18_looks import BUILTIN_18_LOOKS
+    global _BUILTIN_PRESETS_CACHE
+    if _BUILTIN_PRESETS_CACHE is None:
+        from builtin_18_looks import BUILTIN_18_LOOKS
+        _BUILTIN_PRESETS_CACHE = tuple(
+            (
+                p["id"],
+                p["name"],
+                p["color"],
+                p["source"],
+                list(p["matrix"]),
+                list(p["chroma"]),
+                list(p["gamma"]),
+                p["has_grid"],
+                list(p["grid"]),
+            )
+            for p in BUILTIN_18_LOOKS
+        )
     return [
         {
-            "id": p["id"],
-            "name": p["name"],
-            "color": p["color"],
-            "source": p["source"],
-            "matrix": list(p["matrix"]),
-            "chroma": list(p["chroma"]),
-            "gamma": list(p["gamma"]),
-            "has_grid": p["has_grid"],
-            "grid": list(p["grid"]),
+            "id": lid,
+            "name": name,
+            "color": color,
+            "source": source,
+            "matrix": matrix[:],
+            "chroma": chroma[:],
+            "gamma": gamma[:],
+            "has_grid": has_grid,
+            "grid": grid[:],
         }
-        for p in BUILTIN_18_LOOKS
+        for lid, name, color, source, matrix, chroma, gamma, has_grid, grid in _BUILTIN_PRESETS_CACHE
     ]
 
 
@@ -412,20 +431,254 @@ def list_sd_drives() -> list[dict[str, Any]]:
     if os.name != "nt":
         return drives
     kernel32 = ctypes.windll.kernel32  # type: ignore[attr-defined]
-    mask = kernel32.GetLogicalDrives()
-    for i in range(26):
-        if not (mask & (1 << i)):
-            continue
-        letter = f"{chr(65 + i)}:\\"
-        dtype = kernel32.GetDriveTypeW(letter)
-        if dtype != 2:  # DRIVE_REMOVABLE
-            continue
-        p = Path(letter)
-        is_sony = (p / "PRIVATE" / "M4ROOT").exists() or (p / "DCIM").exists() or (p / "ZVC").exists()
-        drives.append({
-            "drive": letter,
-            "label": f"{letter} {'(Sony SD)' if is_sony else '(Removable)'}",
-            "is_sony": is_sony,
-        })
+    sem_fail_crit = 0x0001  # SEM_FAILCRITICALERRORS
+    restore_mode = None
+    set_thread_mode = getattr(kernel32, "SetThreadErrorMode", None)
+    if set_thread_mode is not None:
+        old_mode = ctypes.c_uint(0)
+        if set_thread_mode(sem_fail_crit, ctypes.byref(old_mode)):
+            prev_thread_mode = old_mode.value
+            restore_mode = lambda: set_thread_mode(prev_thread_mode, None)
+    if restore_mode is None:
+        set_err_mode = getattr(kernel32, "SetErrorMode", None)
+        if set_err_mode is not None:
+            prev_proc_mode = set_err_mode(sem_fail_crit)
+            restore_mode = lambda: set_err_mode(prev_proc_mode)
+
+    try:
+        mask = kernel32.GetLogicalDrives()
+        get_vol_info = getattr(kernel32, "GetVolumeInformationW", None)
+        for i in range(26):
+            if not (mask & (1 << i)):
+                continue
+            letter = f"{chr(65 + i)}:\\"
+            dtype = kernel32.GetDriveTypeW(letter)
+            if dtype != 2:  # DRIVE_REMOVABLE
+                continue
+            if get_vol_info is not None and not get_vol_info(
+                letter, None, 0, None, None, None, None, 0
+            ):
+                continue
+            p = Path(letter)
+            is_sony = (
+                (p / "DCIM").exists()
+                or (p / "ZVC").exists()
+                or (p / "PRIVATE" / "M4ROOT").exists()
+            )
+            drives.append({
+                "drive": letter,
+                "label": f"{letter} {'(Sony SD)' if is_sony else '(Removable)'}",
+                "is_sony": is_sony,
+            })
+    finally:
+        if restore_mode is not None:
+            restore_mode()
+
     drives.sort(key=lambda d: (not d["is_sony"], d["drive"]))
     return drives
+
+
+_CUBE_SKIP_KEYS = frozenset(("DOMAIN_MIN", "DOMAIN_MAX", "LUT_1D_INPUT_RANGE", "LUT_3D_INPUT_RANGE"))
+
+
+def _scan_cube_full_file(p: Path) -> int:
+    """Count valid .cube header sizes and numeric rows without fitting LUT curves/grids."""
+    size_3d = 0
+    size_1d = 0
+    valid_rows = 0
+    has_nonfinite = False
+    with p.open("r", encoding="utf-8", errors="ignore") as f:
+        for raw_ln in f:
+            ln = raw_ln.strip()
+            if not ln or ln.startswith("#"):
+                continue
+            parts = ln.split()
+            key = parts[0].upper()
+            if key == "TITLE":
+                continue
+            elif key == "LUT_3D_SIZE" and len(parts) >= 2:
+                size_3d = int(parts[1])
+            elif key == "LUT_1D_SIZE" and len(parts) >= 2:
+                size_1d = int(parts[1])
+            elif key in _CUBE_SKIP_KEYS:
+                continue
+            elif len(parts) >= 3:
+                try:
+                    r0, g0, b0 = float(parts[0]), float(parts[1]), float(parts[2])
+                except ValueError:
+                    continue
+                if not (math.isfinite(r0) and math.isfinite(g0) and math.isfinite(b0)):
+                    has_nonfinite = True
+                valid_rows += 1
+
+    if has_nonfinite:
+        parse_cube_file(str(p))
+        return 1
+    if (size_3d > 1 and valid_rows >= size_3d ** 3) or (size_1d > 1 and valid_rows >= size_1d):
+        return 1
+    raise ValueError(f"Không nhận diện được bảng LUT hợp lệ trong {p.name}")
+
+
+def validate_lut_file_quick(path: str | Path) -> int:
+    """Fast validation returning look count (1 for .cube, 1..18 for .bin) without full 3D grid fitting."""
+    p = Path(path)
+    low = p.name.lower()
+    if low.endswith(".bin"):
+        buf = p.read_bytes()
+        if len(buf) < 20 + ZVC_REC_BYTES + 4 or buf[:8] != ZVC_HDR_MAGIC:
+            raise ValueError(f"{p.name} không phải gói ZVLOOK01 .BIN hợp lệ")
+        ver, cnt, rsz = struct.unpack_from("<III", buf, 8)
+        if ver != 1 or cnt < 1 or cnt > ZVC_MAX_SLOTS or rsz != ZVC_REC_BYTES:
+            raise ValueError(f"Header ZVLOOK01 không hợp lệ (ver={ver}, cnt={cnt})")
+        expected_len = 20 + cnt * ZVC_REC_BYTES + 4
+        if len(buf) < 20 + cnt * ZVC_REC_BYTES:
+            raise ValueError(f"{p.name} không phải gói ZVLOOK01 .BIN hợp lệ")
+        if len(buf) == expected_len:
+            fcrc = struct.unpack_from("<I", buf, expected_len - 4)[0]
+            if (zlib.crc32(memoryview(buf)[: expected_len - 4]) & 0xFFFFFFFF) != fcrc:
+                raise ValueError(f"CRC32 ZVLOOK01 không hợp lệ trong {p.name}")
+        elif len(buf) > expected_len:
+            raise ValueError(f"{p.name} không phải gói ZVLOOK01 .BIN hợp lệ")
+        return int(cnt)
+
+    if not low.endswith(".cube"):
+        return 0
+
+    with p.open("rb") as fh:
+        file_size = os.fstat(fh.fileno()).st_size
+        if file_size == 0:
+            raise ValueError(f"Không nhận diện được bảng LUT hợp lệ trong {p.name}")
+        if file_size <= 65536:
+            need_full_scan = True
+        else:
+            need_full_scan = False
+            size_3d = 0
+            size_1d = 0
+            valid_rows = 0
+            min_row_bytes = 1 << 30
+            data_start_offset = -1
+            consumed = 0
+            carry = b""
+            eof_reached = False
+
+            while not ((size_3d > 1 or size_1d > 1) and valid_rows >= 32):
+                chunk = fh.read(8192)
+                if not chunk:
+                    eof_reached = True
+                    buf = carry
+                    carry = b""
+                else:
+                    raw = carry + chunk
+                    last_nl = max(raw.rfind(b"\n"), raw.rfind(b"\r"))
+                    if last_nl == -1:
+                        if len(raw) > 65536:
+                            need_full_scan = True
+                            break
+                        carry = raw
+                        continue
+                    if raw[last_nl : last_nl + 1] == b"\r" and last_nl == len(raw) - 1:
+                        # Avoid splitting CRLF across chunk boundary
+                        prev_nl = max(raw.rfind(b"\n", 0, last_nl), raw.rfind(b"\r", 0, last_nl))
+                        if prev_nl == -1:
+                            carry = raw
+                            continue
+                        last_nl = prev_nl
+                    buf = raw[: last_nl + 1]
+                    carry = raw[last_nl + 1 :]
+
+                pos = 0
+                for raw_line in buf.splitlines(keepends=True):
+                    line_len = len(raw_line)
+                    ln = raw_line.decode("utf-8", errors="ignore").strip()
+                    if not ln or ln.startswith("#"):
+                        pos += line_len
+                        continue
+                    parts = ln.split()
+                    key = parts[0].upper()
+                    if key == "TITLE":
+                        pass
+                    elif key == "LUT_3D_SIZE" and len(parts) >= 2:
+                        size_3d = int(parts[1])
+                    elif key == "LUT_1D_SIZE" and len(parts) >= 2:
+                        size_1d = int(parts[1])
+                    elif key in _CUBE_SKIP_KEYS:
+                        pass
+                    elif len(parts) >= 3:
+                        try:
+                            r0, g0, b0 = float(parts[0]), float(parts[1]), float(parts[2])
+                        except ValueError:
+                            need_full_scan = True
+                            break
+                        if not (math.isfinite(r0) and math.isfinite(g0) and math.isfinite(b0)):
+                            need_full_scan = True
+                            break
+                        if data_start_offset < 0:
+                            data_start_offset = consumed + pos
+                        if line_len < min_row_bytes:
+                            min_row_bytes = line_len
+                        valid_rows += 1
+                    else:
+                        need_full_scan = True
+                        break
+                    pos += line_len
+
+                consumed += len(buf)
+                if need_full_scan or eof_reached:
+                    break
+
+            if not need_full_scan:
+                if eof_reached:
+                    if (size_3d > 1 and valid_rows >= size_3d ** 3) or (
+                        size_1d > 1 and valid_rows >= size_1d
+                    ):
+                        return 1
+                    raise ValueError(f"Không nhận diện được bảng LUT hợp lệ trong {p.name}")
+
+                candidates = []
+                if size_3d > 1:
+                    candidates.append(size_3d ** 3)
+                if size_1d > 1:
+                    candidates.append(size_1d)
+                needed_rows = min(candidates)
+                remaining_bytes = file_size - data_start_offset
+                # Every 3-float ASCII row requires at least 6 bytes ("0 0 0\n"), minus 1 at EOF
+                if remaining_bytes < needed_rows * 6 - 1:
+                    raise ValueError(f"Không nhận diện được bảng LUT hợp lệ trong {p.name}")
+
+                # Verify tail 4 KB has clean numeric rows and file size matches observed row width
+                tail_pos = max(data_start_offset, file_size - 4096)
+                fh.seek(tail_pos)
+                tail_raw = fh.read(4096)
+                if tail_pos > data_start_offset:
+                    nl_idx = tail_raw.find(b"\n")
+                    if nl_idx == -1:
+                        nl_idx = tail_raw.find(b"\r")
+                    tail_raw = tail_raw[nl_idx + 1 :] if nl_idx != -1 else b""
+
+                tail_valid = 0
+                for raw_line in tail_raw.splitlines(keepends=True):
+                    ln = raw_line.decode("utf-8", errors="ignore").strip()
+                    if not ln or ln.startswith("#"):
+                        continue
+                    parts = ln.split()
+                    if len(parts) < 3:
+                        need_full_scan = True
+                        break
+                    try:
+                        r0, g0, b0 = float(parts[0]), float(parts[1]), float(parts[2])
+                    except ValueError:
+                        need_full_scan = True
+                        break
+                    if not (math.isfinite(r0) and math.isfinite(g0) and math.isfinite(b0)):
+                        need_full_scan = True
+                        break
+                    if raw_line.endswith((b"\n", b"\r")) and len(raw_line) < min_row_bytes:
+                        min_row_bytes = len(raw_line)
+                    tail_valid += 1
+
+                if tail_valid == 0 or remaining_bytes < needed_rows * max(6, min_row_bytes - 3) - 2:
+                    need_full_scan = True
+
+    if need_full_scan:
+        return _scan_cube_full_file(p)
+    return 1
