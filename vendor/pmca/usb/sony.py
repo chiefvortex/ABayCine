@@ -89,17 +89,26 @@ class _BaseSonyMscExtCmdDevice(MscDevice):
  def sendSonyExtCommand(self, cmd, data, bufferSize):
   command = dump8(self.MSC_OC_ExtCmd) + dump32le(cmd) + 7*b'\0'
 
+  import time
+  delay = 0.001
   response = self.MSC_SENSE_DeviceBusy
   while response == self.MSC_SENSE_DeviceBusy:
    response = self.driver.sendWriteCommand(command, data)
+   if response == self.MSC_SENSE_DeviceBusy:
+    time.sleep(delay)
+    delay = min(delay * 2, 0.010)
   self._checkResponse(response)
 
   if bufferSize == 0:
    return b''
 
+  delay = 0.001
   response = self.MSC_SENSE_DeviceBusy
   while response == self.MSC_SENSE_DeviceBusy:
    response, data = self.driver.sendReadCommand(command, bufferSize)
+   if response == self.MSC_SENSE_DeviceBusy:
+    time.sleep(delay)
+    delay = min(delay * 2, 0.010)
   self._checkResponse(response)
   return data
 
@@ -125,16 +134,25 @@ class SonyMtpExtCmdDevice(MtpDevice, SonyExtCmdDevice):
 
  def sendSonyExtCommand(self, cmd, data, bufferSize):
   response = self.PTP_RC_DeviceBusy
+  import time
+  delay = 0.001
   while response == self.PTP_RC_DeviceBusy:
    response = self.driver.sendWriteCommand(self.PTP_OC_SonyDiExtCmd_write, [cmd], data)
+   if response == self.PTP_RC_DeviceBusy:
+    time.sleep(delay)
+    delay = min(delay * 2, 0.010)
   self._checkResponse(response)
 
   if bufferSize == 0:
    return b''
 
+  delay = 0.001
   response = self.PTP_RC_DeviceBusy
   while response == self.PTP_RC_DeviceBusy:
    response, data = self.driver.sendReadCommand(self.PTP_OC_SonyDiExtCmd_read, [cmd])
+   if response == self.PTP_RC_DeviceBusy:
+    time.sleep(delay)
+    delay = min(delay * 2, 0.010)
   self._checkResponse(response)
   return data
 
@@ -324,6 +342,8 @@ class SonyExtCmdCamera(object):
   while remaining > 0:
    sequence += 1
    data = file.read(0x10000 - self.ExtCmdHeader.size - self.DataTransferHeader.size)
+   if not data:
+    raise GenericUsbException('Unexpected EOF in GPS data')
    remaining -= len(data)
    response = self._sendCommand(self.SONY_CMD_GpsAssist_WriteGps, self.DataTransferHeader.pack(
     sequence = sequence,
@@ -495,15 +515,19 @@ class SonyUpdaterCamera(object):
  def __init__(self, dev):
   self.dev = dev
 
- def _sendCommand(self, command, data=b'', bufferSize=BUFFER_SIZE):
-  commandHeader = self.PacketHeader.pack(
-   bodySize = len(data),
-   protocolVersion = self.protocolVersion,
-   commandId = command,
-   responseId = 0,
-   sequenceNumber = 0,
-  )
-  response = self.dev.sendSonyExtCommand(self.SONY_CMD_Updater, commandHeader + data, bufferSize)
+ def _sendCommand(self, command, data=b'', bufferSize=BUFFER_SIZE, _rawFrame=None):
+  if _rawFrame is None:
+   commandHeader = self.PacketHeader.pack(
+    bodySize = len(data),
+    protocolVersion = self.protocolVersion,
+    commandId = command,
+    responseId = 0,
+    sequenceNumber = 0,
+   )
+   payload = commandHeader + data if data else commandHeader
+  else:
+   payload = _rawFrame
+  response = self.dev.sendSonyExtCommand(self.SONY_CMD_Updater, payload, bufferSize)
 
   if bufferSize == 0:
    return b''
@@ -515,23 +539,58 @@ class SonyUpdaterCamera(object):
   return response[self.PacketHeader.size:self.PacketHeader.size+responseHeader.bodySize]
 
  def _sendWriteCommands(self, command, file, size, complete=None):
+  import struct, time
   i = 0
   written = 0
   windowSize = 0
   completeCalled = False
+  hdrFmt = self.PacketHeader.format
+  hdrSize = self.PacketHeader.size
+  paramFmt = self.WriteParam.format
+  paramSize = self.WriteParam.size
+  prefixSize = hdrSize + paramSize
+  frame = bytearray(prefixSize)
+  mv = memoryview(frame)
+  hasReadinto = hasattr(file, 'readinto')
+  busyDelay = 0.002
   while True:
    i += 1
-   data = file.read(min(windowSize, size-written))
-   written += len(data)
-   writeParam = self.WriteParam.pack(dataNumber=i, remainingSize=size-written)
-   windowSize, status = self._parseWriteResponse(self._sendCommand(command, writeParam + data))
+   toRead = min(windowSize, size - written)
+   if toRead > 0:
+    needed = prefixSize + toRead
+    if len(frame) < needed:
+     mv.release()
+     frame = bytearray(needed)
+     mv = memoryview(frame)
+    if hasReadinto:
+     n = file.readinto(mv[prefixSize:needed]) or 0
+    else:
+     chunk = file.read(toRead)
+     n = len(chunk)
+     mv[prefixSize:prefixSize + n] = chunk
+    if n == 0:
+     mv.release()
+     raise GenericUsbException('Unexpected EOF while reading firmware data')
+    written += n
+   else:
+    n = 0
+   struct.pack_into(hdrFmt, frame, 0, paramSize + n, self.protocolVersion, command, 0, 0)
+   struct.pack_into(paramFmt, frame, hdrSize, i, size - written)
+   windowSize, status = self._parseWriteResponse(self._sendCommand(command, _rawFrame=bytes(mv[:prefixSize + n])))
    if complete and written == size and not completeCalled:
     complete(self.dev)
     completeCalled = True
    if status == [self.STAT_OK]:
+    mv.release()
     break
    elif status != [self.STAT_BUSY]:
+    mv.release()
     raise Exception('Firmware update error: ' + ', '.join([self._statusToStr(s) for s in status if s != self.STAT_OK]))
+   if n > 0:
+    busyDelay = 0.002
+   if written == size or windowSize == 0:
+    time.sleep(busyDelay)
+    busyDelay = min(busyDelay * 2, 0.025)
 
  def _parseWriteResponse(self, data):
   response = self.WriteResponse.unpack(data)
@@ -620,15 +679,24 @@ class SonyMtpAppInstallDevice(MtpDevice, SonyAppInstallDevice):
 
  def _write(self, data):
   info = self.InfoMsgHeader.pack(magic=self.InfoMsgHeaderMagic, dataSize=len(data))
+  import time
 
+  delay = 0.001
   response = self.PTP_RC_SonyDeviceBusy
   while response == self.PTP_RC_SonyDeviceBusy:
    response = self.driver.sendWriteCommand(self.PTP_OC_SendProxyMessageInfo, [], info)
+   if response == self.PTP_RC_SonyDeviceBusy:
+    time.sleep(delay)
+    delay = min(delay * 2, 0.010)
   self._checkResponse(response)
 
+  delay = 0.001
   response = self.PTP_RC_SonyDeviceBusy
   while response == self.PTP_RC_SonyDeviceBusy:
    response = self.driver.sendWriteCommand(self.PTP_OC_SendProxyMessage, [], data)
+   if response == self.PTP_RC_SonyDeviceBusy:
+    time.sleep(delay)
+    delay = min(delay * 2, 0.010)
   self._checkResponse(response)
 
  def _read(self):

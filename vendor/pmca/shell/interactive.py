@@ -70,10 +70,13 @@ def console_loop(addr, port, readyFlag=None, stdin=True, stdout=True):
 
 
 def stdin_loop(sock, stoppedFlag):
- while not stoppedFlag.isSet():
+ while not stoppedFlag.is_set():
+  line = sys.stdin.readline()
+  if not line:
+   break
   try:
-   sock.send(sys.stdin.readline().encode('latin1', 'replace'))
-  except ConnectionError:
+   sock.sendall(line.encode('latin1', 'replace'))
+  except (ConnectionError, OSError):
    break
 
 

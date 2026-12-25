@@ -5,6 +5,12 @@ import yaml
 from .github import GithubApi
 from ..util import http
 
+
+def _yaml_load_all(stream):
+ loader = getattr(yaml, 'CSafeLoader', None) or yaml.SafeLoader
+ return yaml.load_all(stream, Loader=loader)
+
+
 class AppStore(object):
  def __init__(self, repo, branch='master', filename='apps.yaml'):
   self.repo = repo
@@ -19,8 +25,8 @@ class AppStore(object):
   return self._apps
 
  def _loadApps(self):
-  for doc in yaml.safe_load_all(self.repo.getFile(self.branch, self.filename)):
-   if 'package' in doc and 'name' in doc:
+  for doc in _yaml_load_all(self.repo.getFile(self.branch, self.filename)):
+   if doc and 'package' in doc and 'name' in doc:
     yield doc
 
  def _createAppInstance(self, dict):
@@ -57,8 +63,8 @@ class App(object):
       'url': asset,
      }
   elif release.get('type') == 'yaml' and 'url' in release:
-   for dict in yaml.safe_load_all(http.get(release['url']).data):
-    if 'version' in dict and 'url' in dict:
+   for dict in _yaml_load_all(http.get(release['url']).data):
+    if dict and 'version' in dict and 'url' in dict:
      return dict
   elif 'version' in release and 'url' in release:
    return release
@@ -76,6 +82,7 @@ class Release(object):
  def __init__(self, package, dict):
   self.package = package
   self.dict = dict
+  self._asset = None
 
  def __getattr__(self, name):
   if name in ['version', 'date', 'desc', 'url']:
@@ -84,7 +91,9 @@ class Release(object):
 
  @property
  def asset(self):
-  return self._loadAsset()
+  if getattr(self, '_asset', None) is None:
+   self._asset = self._loadAsset()
+  return self._asset
 
  def _loadAsset(self):
   return http.get(self.url).raw_data
