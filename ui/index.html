@@ -1358,31 +1358,51 @@
       // Sky gradient + sun glow
       const sky = ctx.createLinearGradient(0, 0, 0, h * 0.62);
       sky.addColorStop(0, '#1f64a8');
+      if (drawBaseScene._cv && drawBaseScene._w === w && drawBaseScene._h === h) {
+        ctx.drawImage(drawBaseScene._cv, 0, 0);
+        return;
+      }
+      let oc = null, octx = null;
+      if ((w | 0) === w && (h | 0) === h && w > 0 && h > 0) {
+        oc = drawBaseScene._cv || (
+          (ctx && ctx.canvas && ctx.canvas.ownerDocument && ctx.canvas.ownerDocument.createElement)
+            ? ctx.canvas.ownerDocument.createElement('canvas')
+            : (typeof document !== 'undefined' && document && document.createElement)
+              ? document.createElement('canvas')
+              : (typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(w, h) : null)
+        );
+        if (oc) {
+          oc.width = w;
+          oc.height = h;
+          octx = oc.getContext && oc.getContext('2d');
+        }
+      }
+      const tctx = octx || ctx;
       sky.addColorStop(0.55, '#68a6d8');
       sky.addColorStop(1, '#f3d9a4');
-      ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, w, h * 0.62);
+      tctx.fillStyle = sky;
+      tctx.fillRect(0, 0, w, h * 0.62);
 
-      const sun = ctx.createRadialGradient(w * 0.78, h * 0.36, 4, w * 0.78, h * 0.36, 95);
+      const sun = tctx.createRadialGradient(w * 0.78, h * 0.36, 4, w * 0.78, h * 0.36, 95);
       sun.addColorStop(0, '#fff9db');
       sun.addColorStop(0.35, 'rgba(255,232,163,0.65)');
       sun.addColorStop(1, 'rgba(255,232,163,0)');
-      ctx.fillStyle = sun;
-      ctx.fillRect(0, 0, w, h * 0.65);
+      tctx.fillStyle = sun;
+      tctx.fillRect(0, 0, w, h * 0.65);
 
       // Green hills
-      const grass = ctx.createLinearGradient(0, h * 0.52, 0, h);
+      const grass = tctx.createLinearGradient(0, h * 0.52, 0, h);
       grass.addColorStop(0, '#3a6b35');
       grass.addColorStop(1, '#182b18');
-      ctx.fillStyle = grass;
-      ctx.beginPath();
-      ctx.moveTo(0, h * 0.56);
-      ctx.quadraticCurveTo(w * 0.25, h * 0.45, w * 0.52, h * 0.56);
-      ctx.quadraticCurveTo(w * 0.78, h * 0.64, w, h * 0.52);
-      ctx.lineTo(w, h);
-      ctx.lineTo(0, h);
-      ctx.closePath();
-      ctx.fill();
+      tctx.fillStyle = grass;
+      tctx.beginPath();
+      tctx.moveTo(0, h * 0.56);
+      tctx.quadraticCurveTo(w * 0.25, h * 0.45, w * 0.52, h * 0.56);
+      tctx.quadraticCurveTo(w * 0.78, h * 0.64, w, h * 0.52);
+      tctx.lineTo(w, h);
+      tctx.lineTo(0, h);
+      tctx.closePath();
+      tctx.fill();
 
       // 3 Skin-tone spheres
       const skins = [
@@ -1391,14 +1411,14 @@
         [w * 0.53, h * 0.45, '#9d6847', '#5a3622', '#1d100a'],
       ];
       for (const [cx, cy, c0, c1, c2] of skins) {
-        const g = ctx.createRadialGradient(cx - 10, cy - 10, 4, cx, cy, 30);
+        const g = tctx.createRadialGradient(cx - 10, cy - 10, 4, cx, cy, 30);
         g.addColorStop(0, c0);
         g.addColorStop(0.65, c1);
         g.addColorStop(1, c2);
-        ctx.fillStyle = g;
-        ctx.beginPath();
-        ctx.arc(cx, cy, 29, 0, Math.PI * 2);
-        ctx.fill();
+        tctx.fillStyle = g;
+        tctx.beginPath();
+        tctx.arc(cx, cy, 29, 0, Math.PI * 2);
+        tctx.fill();
       }
 
       // 18-patch ColorChecker strip
@@ -1408,11 +1428,23 @@
         '#383d96','#469449','#af363c','#e7c71f','#bb5695','#0885a1'
       ];
       const pw = (w - 32) / patches.length;
-      patches.forEach((col, i) => {
-        ctx.fillStyle = col;
-        ctx.fillRect(16 + i * pw + 1, h - 46, pw - 2, 22);
-      });
+      for (let i = 0; i < patches.length; i++) {
+        tctx.fillStyle = patches[i];
+        tctx.fillRect(16 + i * pw + 1, h - 46, pw - 2, 22);
+      }
       // Grayscale ramp
+      if (octx) {
+        const ogr = octx.createLinearGradient(16, 0, w - 16, 0);
+        ogr.addColorStop(0, '#0a0a0a');
+        ogr.addColorStop(1, '#f5f5f5');
+        octx.fillStyle = ogr;
+        octx.fillRect(16, h - 18, w - 32, 10);
+        drawBaseScene._cv = oc;
+        drawBaseScene._w = w;
+        drawBaseScene._h = h;
+        ctx.drawImage(oc, 0, 0);
+        return;
+      }
       const gr = ctx.createLinearGradient(16, 0, w - 16, 0);
       gr.addColorStop(0, '#0a0a0a');
       gr.addColorStop(1, '#f5f5f5');
