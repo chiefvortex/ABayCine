@@ -4,6 +4,8 @@ Pure Python stdlib (zero numpy/scipy dependency) for fast PyInstaller bundling.
 """
 from __future__ import annotations
 
+from bisect import bisect_right
+from collections.abc import Sequence
 import ctypes
 import math
 import os
@@ -93,7 +95,7 @@ def get_builtin_presets() -> list[dict[str, Any]]:
     ]
 
 
-def _trilinear(table: list[tuple[float, float, float]], size: int, r: float, g: float, b: float) -> tuple[float, float, float]:
+def _trilinear(table: Sequence[tuple[float, float, float]], size: int, r: float, g: float, b: float) -> tuple[float, float, float]:
     r = max(0.0, min(1.0, r)) * (size - 1)
     g = max(0.0, min(1.0, g)) * (size - 1)
     b = max(0.0, min(1.0, b)) * (size - 1)
@@ -141,7 +143,7 @@ def _ycbcr709_to_rgb(y: float, cb: float, cr: float) -> tuple[float, float, floa
 
 
 def _build_residual_grid(
-    table: list[tuple[float, float, float]],
+    table: Sequence[tuple[float, float, float]],
     size: int,
     matrix: list[int],
 ) -> list[int]:
@@ -224,16 +226,145 @@ def _fit_color_matrix(samples_in: list[tuple[float, float, float]],
     return mat
 
 
+_CUBE_CHUNK_BYTES = 1 << 16
+_CUBE_HEADER_CHUNK_BYTES = 2048
+# float() validity over ASCII numeric characters depends only on character class:
+# digits 0-9 are interchangeable and '+' is interchangeable with '-'.
+_CUBE_CLS = bytes.maketrans(b"0123456789+", b"0000000000-")
+
+
+def _is_clean_cls_row(pat: bytes) -> bool:
+    """Return True iff a character-class-mapped line is a plain ASCII >=3-float row."""
+    if pat.endswith(b"\r"):
+        pat = pat[:-1]
+    if pat.strip(b"0-.eE \t"):
+        return False
+    fields = pat.split()
+    if len(fields) < 3:
+        return False
+    try:
+        float(fields[0])
+        float(fields[1])
+        float(fields[2])
+    except ValueError:
+        return False
+    return True
+
+
+def _validate_clean_chunk(chunk: bytes) -> tuple[int, int] | None:
+    """Return (row_count, fixed_line_width_or_0) if chunk is pure numeric rows, else None."""
+    cls = chunk.translate(_CUBE_CLS)
+    w = cls.index(b"\n") + 1
+    n, rem = divmod(len(cls), w)
+    first = cls[:w]
+    if not rem and cls == first * n:
+        return (n, w) if _is_clean_cls_row(first[:-1]) else None
+    if cls.strip(b"0-.eE \t\r\n"):
+        return None
+    pats = cls.split(b"\n")
+    pats.pop()
+    for p in set(pats):
+        if not _is_clean_cls_row(p):
+            return None
+    return len(pats), 0
+
+
+class _LazyRows:
+    """Indexable view over validated byte blocks and fallback parsed rows."""
+
+    def __init__(self, data: bytes) -> None:
+        self.data = data
+        self.starts: list[int] = []
+        self.blocks: list[Any] = []
+        self.widths: list[int] = []
+        self.n = 0
+        self.cache: dict[int, tuple[float, float, float]] = {}
+
+    def add_clean(self, pos: int, cut: int, count: int, width: int) -> None:
+        if count:
+            self.starts.append(self.n)
+            self.blocks.append(pos if width > 0 else (pos, cut))
+            self.widths.append(width)
+            self.n += count
+
+    def add_parsed(self, parsed: list[tuple[float, float, float]]) -> None:
+        if parsed:
+            self.starts.append(self.n)
+            self.blocks.append(parsed)
+            self.widths.append(-1)
+            self.n += len(parsed)
+
+    def __len__(self) -> int:
+        return self.n
+
+    def __getitem__(self, i: int) -> tuple[float, float, float]:
+        if i < 0:
+            i += self.n
+        if i < 0 or i >= self.n:
+            raise IndexError(i)
+        v = self.cache.get(i)
+        if v is None:
+            k = bisect_right(self.starts, i) - 1
+            j = i - self.starts[k]
+            w = self.widths[k]
+            blk = self.blocks[k]
+            if w > 0:
+                off = blk + j * w
+                a = self.data[off : off + w].split()
+                v = (float(a[0]), float(a[1]), float(a[2]))
+            elif w == 0:
+                if isinstance(blk, tuple):
+                    pos, cut = blk
+                    blk = self.blocks[k] = self.data[pos:cut].split(b"\n")
+                a = blk[j].split()
+                v = (float(a[0]), float(a[1]), float(a[2]))
+            else:
+                v = blk[j]
+            self.cache[i] = v
+        return v
+
+
 def parse_cube_file(path: str) -> dict[str, Any]:
     """Parse a .CUBE (1D or 3D) file into a BIONZ X hardware Look dict."""
     p = Path(path)
     title = p.stem[:24]
     size_3d = 0
     size_1d = 0
-    rows: list[tuple[float, float, float]] = []
 
-    with p.open("r", encoding="utf-8", errors="ignore") as f:
-        for raw_ln in f:
+    with p.open("rb") as f:
+        data = f.read()
+
+    rows = _LazyRows(data)
+    pos, end = 0, len(data)
+    step = _CUBE_HEADER_CHUNK_BYTES
+    while pos < end:
+        cut = data.rfind(b"\n", pos, pos + step) + 1
+        if cut <= 0:
+            cr = data.rfind(b"\r", pos, pos + step)
+            if cr >= 0:
+                cut = cr + 2 if (cr + 1 < end and data[cr + 1] == 0x0A) else cr + 1
+            else:
+                nl = data.find(b"\n", pos + step)
+                cr = data.find(b"\r", pos + step)
+                if cr >= 0 and (nl < 0 or cr < nl):
+                    cut = cr + 2 if (cr + 1 < end and data[cr + 1] == 0x0A) else cr + 1
+                elif nl >= 0:
+                    cut = nl + 1
+                else:
+                    cut = end
+        chunk = data[pos:cut]
+        step = _CUBE_CHUNK_BYTES
+        clean = _validate_clean_chunk(chunk) if chunk.endswith(b"\n") else None
+        if clean is not None:
+            rows.add_clean(pos, cut, clean[0], clean[1])
+            pos = cut
+            continue
+
+        text = chunk.decode("utf-8", errors="ignore")
+        if "\r" in text:
+            text = text.replace("\r\n", "\n").replace("\r", "\n")
+        parsed: list[tuple[float, float, float]] = []
+        for raw_ln in text.split("\n"):
             ln = raw_ln.strip()
             if not ln or ln.startswith("#"):
                 continue
@@ -251,12 +382,14 @@ def parse_cube_file(path: str) -> dict[str, Any]:
                 continue
             elif len(parts) >= 3:
                 try:
-                    rows.append((float(parts[0]), float(parts[1]), float(parts[2])))
+                    parsed.append((float(parts[0]), float(parts[1]), float(parts[2])))
                 except ValueError:
                     continue
+        rows.add_parsed(parsed)
+        pos = cut
 
     if size_3d > 1 and len(rows) >= size_3d ** 3:
-        table = rows[: size_3d ** 3]
+        table: Sequence[tuple[float, float, float]] = rows
         # 1. Extract 96-point neutral tone curve (luma of gray ramp)
         gamma: list[int] = []
         for i in range(96):
@@ -277,7 +410,7 @@ def parse_cube_file(path: str) -> dict[str, Any]:
         grid = _build_residual_grid(table, size_3d, matrix)
         has_grid = 1 if any(grid) else 0
     elif size_1d > 1 and len(rows) >= size_1d:
-        table = rows[:size_1d]
+        table = rows
         gamma = []
         for i in range(96):
             pos = (i / 95.0) * (size_1d - 1)
