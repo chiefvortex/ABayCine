@@ -271,36 +271,64 @@ static int lp_filter_match(const struct cine_app *app, int32_t slot) {
            (int32_t)cat == app->lp_filter;
 }
 
+static void lp_rebuild_filter_idx(const struct cine_app *capp, int total) {
+    struct cine_app *app = (struct cine_app *)(uintptr_t)capp;
+    uint8_t cnt = 0u;
+    app->lp_filt_pos[0] = (int8_t)(-total);
+    for (int i = 1; i < total; i++) {
+        if (lp_filter_match(app, i)) {
+            app->lp_filt_slots[cnt] = (uint8_t)i;
+            app->lp_filt_pos[i] = (int8_t)cnt++;
+        } else {
+            app->lp_filt_pos[i] = -1;
+        }
+    }
+    app->lp_filt_cnt = cnt;
+    app->lp_filt_cat = (int8_t)app->lp_filter;
+}
+
 static int lp_filtered_count(const struct cine_app *app) {
     int total = lp_total_items(app);
-    int n = 0;
-    for (int i = 1; i < total; i++) {
-        if (lp_filter_match(app, i)) n++;
+    if (app->lp_filter <= LP_FILTER_ALL) {
+        if (app->lp_filt_cat) ((struct cine_app *)(uintptr_t)app)->lp_filt_cat = 0;
+        return total - 1;
     }
-    return n;
+    if (app->lp_filter > LP_FILTER_FILM) return 0;
+    if ((int32_t)app->lp_filt_cat != app->lp_filter ||
+        app->lp_filt_pos[0] != (int8_t)(-total)) {
+        lp_rebuild_filter_idx(app, total);
+    }
+    return (int)app->lp_filt_cnt;
 }
 
 static int lp_filtered_pos(const struct cine_app *app, int32_t slot) {
     int total = lp_total_items(app);
-    int pos = 0;
-    for (int i = 1; i < total; i++) {
-        if (!lp_filter_match(app, i)) continue;
-        if (i == slot) return pos;
-        pos++;
+    if (slot <= 0 || slot >= total) return -1;
+    if (app->lp_filter <= LP_FILTER_ALL) {
+        if (app->lp_filt_cat) ((struct cine_app *)(uintptr_t)app)->lp_filt_cat = 0;
+        return (int)(slot - 1);
     }
-    return -1;
+    if (app->lp_filter > LP_FILTER_FILM) return -1;
+    if ((int32_t)app->lp_filt_cat != app->lp_filter ||
+        app->lp_filt_pos[0] != (int8_t)(-total)) {
+        lp_rebuild_filter_idx(app, total);
+    }
+    return (int)app->lp_filt_pos[slot];
 }
 
 static int32_t lp_filtered_slot_at(const struct cine_app *app, int target_pos) {
     if (target_pos < 0) return -1;
     int total = lp_total_items(app);
-    int pos = 0;
-    for (int i = 1; i < total; i++) {
-        if (!lp_filter_match(app, i)) continue;
-        if (pos == target_pos) return i;
-        pos++;
+    if (app->lp_filter <= LP_FILTER_ALL) {
+        if (app->lp_filt_cat) ((struct cine_app *)(uintptr_t)app)->lp_filt_cat = 0;
+        return (target_pos < total - 1) ? (int32_t)(target_pos + 1) : -1;
     }
-    return -1;
+    if (app->lp_filter > LP_FILTER_FILM) return -1;
+    if ((int32_t)app->lp_filt_cat != app->lp_filter ||
+        app->lp_filt_pos[0] != (int8_t)(-total)) {
+        lp_rebuild_filter_idx(app, total);
+    }
+    return (target_pos < (int)app->lp_filt_cnt) ? (int32_t)app->lp_filt_slots[target_pos] : -1;
 }
 
 static int lp_adj_is_toned(const struct lp_slot_adj *a) {
@@ -454,6 +482,7 @@ static void lp_set_filter(struct cine_app *app, int32_t filter) {
     app->lp_tab = LP_TAB_LOOKS;
     app->lp_focus_col = 0; /* Zone 1: Brand & Look browsing */
     app->lp_filter = filter;
+    app->lp_filt_cat = 0;
     app->lp_scroll = 0;
     if (lp_filtered_pos(app, app->lp_cursor) < 0) {
         int32_t first = lp_filtered_slot_at(app, 0);
@@ -521,11 +550,13 @@ static void lp_set_param(struct cine_app *app, int idx, int32_t val) {
     if (idx < 0 || idx >= LP_NUM_PARAMS) return;
     int32_t slot = (app->lp_sel > 0) ? app->lp_sel : app->lp_last_sel;
     if (slot < 1 || slot > lp_ui_slot_count(app)) slot = 1;
+    struct lp_slot_adj *a = &app->slot_adj[slot];
+    int32_t v = cine_clamp(val, lp_param_min(idx), lp_param_max(idx));
+    if (app->lp_sel == slot && app->lp_cursor == slot &&
+        !app->lp_ab_orig && lp_get_param(a, idx) == v) return;
     app->lp_sel = slot;
     app->lp_cursor = slot;
     app->lp_ab_orig = 0;
-    struct lp_slot_adj *a = &app->slot_adj[slot];
-    int32_t v = cine_clamp(val, lp_param_min(idx), lp_param_max(idx));
     if (idx == PAR_CONTRAST)        a->contrast   = (int8_t)v;
     else if (idx == PAR_HIGHLIGHT)  a->highlight  = (int8_t)v;
     else if (idx == PAR_SHADOW)     a->shadow     = (int8_t)v;
@@ -590,7 +621,9 @@ static void lp_enter_zone2(struct cine_app *app) {
         lp_select_slot(app, slot);
         lp_reveal_cursor(app);
     }
-    lp_sync_tune_page(app);
+    int32_t page = lp_param_page(app->lp_tune_idx);
+    if (app->lp_focus_col == 1 && app->lp_tune_scroll == page) return;
+    app->lp_tune_scroll = page;
     app->lp_focus_col = 1;
     app->dirty = 1u;
 }
@@ -607,9 +640,12 @@ static void lp_adjust_tune(struct cine_app *app, int delta) {
 /* Select a Tune axis (touch tile) and focus Zone 2 */
 static void lp_select_tune(struct cine_app *app, int32_t param) {
     param = cine_clamp(param, 0, LP_NUM_PARAMS - 1);
-    lp_enter_zone2(app);
+    int32_t page = lp_param_page(param);
+    if (app->lp_sel > 0 && app->lp_focus_col == 1 &&
+        app->lp_tune_idx == param && app->lp_tune_scroll == page) return;
     app->lp_tune_idx = param;
-    lp_sync_tune_page(app);
+    lp_enter_zone2(app);
+    app->lp_tune_scroll = page;
     app->dirty = 1u;
 }
 
@@ -826,7 +862,7 @@ void cine_lp_open(struct cine_app *app) {
     }
     lp_sync_tune_page(app);
     lp_reveal_cursor(app);
-    (void)lp_ensure_catalog(app);
+    if (!app->lp_catalog_ready) (void)lp_ensure_catalog(app);
     app->dirty = 1u;
 }
 
@@ -949,9 +985,17 @@ void cine_lp_handle_touch(struct cine_app *app, int x, int y, int pressed) {
                           : (kTopX[i] + kTopW[i] + kTopX[i + 1]) / 2;
             if (x < hx0 || x >= hx1) continue;
             if (i == 0) {
-                app->lp_tab = LP_TAB_LOOKS;
-                app->lp_focus_col = 0;
-                lp_select_slot(app, 0); /* Stock OFF */
+                if (app->lp_tab != LP_TAB_LOOKS || app->lp_focus_col != 0 ||
+                    app->lp_sel != 0 || app->lp_cursor != 0 || app->lp_ab_orig) {
+                    app->lp_tab = LP_TAB_LOOKS;
+                    app->lp_focus_col = 0;
+                    if (app->lp_sel != 0 || app->lp_cursor != 0 || app->lp_ab_orig) {
+                        lp_select_slot(app, 0); /* Stock OFF */
+                    } else {
+                        lp_sync_scroll(app);
+                        app->dirty = 1u;
+                    }
+                }
             } else if (i >= 1 && i <= 5) {
                 lp_set_filter(app, (int32_t)kTopTabFilter[i]); /* ALL..FILM (sets Zone 1) */
             } else if (i == 6) {
@@ -1021,8 +1065,13 @@ void cine_lp_handle_touch(struct cine_app *app, int x, int y, int pressed) {
             } else {
                 int32_t slot = lp_filtered_slot_at(app, app->lp_scroll + r);
                 if (slot > 0) {
-                    app->lp_focus_col = 0;
-                    lp_select_slot(app, slot);
+                    if (app->lp_sel != slot || app->lp_cursor != slot || app->lp_ab_orig) {
+                        app->lp_focus_col = 0;
+                        lp_select_slot(app, slot);
+                    } else if (app->lp_focus_col != 0) {
+                        app->lp_focus_col = 0;
+                        app->dirty = 1u;
+                    }
                 }
             }
             return;

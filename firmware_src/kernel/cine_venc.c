@@ -81,6 +81,9 @@ static const uint32_t kTableAFhd120[2] = {
 #define VENC_OFF_C2         0x40u /* HRD CPB shift:     04=52M, 05=104M, 06=208M */
 
 #define VENC_WH_4K          0x08700f00u /* 3840x2160 */
+static int g_cur_br = -1, g_cur_c422 = -1, g_cur_og = -1;
+static uint32_t read_og_unit(const og_unit_t *u);
+static inline uint32_t venc_peek_u32(uint32_t va) { og_unit_t u = { va, 0u, 0u, 4u }; return read_og_unit(&u); }
 
 /* Camera-verified HRD rate tuples (br, c1, c2) */
 #define VENC_BR_50M         0x000bebc1u /*  50.0 Mbps (Stock HD 50M) */
@@ -289,11 +292,44 @@ static long cine_venc_write(void *file, const char *ubuf, unsigned long count, l
     if (g_copy_from_user(cmd, ubuf, n) != 0) return -14 /* -EFAULT */;
 
     if (cmd[0] == 'B') {
-        if (cmd[1] >= '0' && cmd[1] <= '2') apply_bitrate(cmd[1] - '0');
+        if (cmd[1] >= '0' && cmd[1] <= '2') {
+            int m = cmd[1] - '0';
+            uint32_t eb4k = (m == 1) ? VENC_BR_150M : ((m == 2) ? VENC_BR_200M : VENC_BR_100M);
+            uint32_t ebfh = (m == 1) ? VENC_BR_100M : ((m == 2) ? VENC_BR_194M : VENC_BR_50M);
+            if (!(g_cur_br == m && verify_avcam_live() &&
+                  venc_peek_u32(kVenc4k100m[0] + VENC_OFF_BR) == eb4k &&
+                  venc_peek_u32(kVencFhd50[0] + VENC_OFF_BR) == ebfh)) {
+                apply_bitrate(m);
+                g_cur_br = verify_avcam_live() ? m : -1;
+            }
+        }
     } else if (cmd[0] == 'C') {
-        if (cmd[1] >= '0' && cmd[1] <= '2') apply_chroma_422(cmd[1] - '0');
+        if (cmd[1] >= '0' && cmd[1] <= '2') {
+            int m = cmd[1] - '0';
+            uint32_t efhd = (m >= 1) ? 0x00060401u : 0x00070500u;
+            uint32_t ef4k = (m >= 2) ? 0x00060401u : 0x00070500u;
+            if (!(g_cur_c422 == m && verify_avcam_live() &&
+                  venc_peek_u32(kVencFhd50[0] + VENC_OFF_FLG) == efhd &&
+                  venc_peek_u32(kVenc4k100m[0] + VENC_OFF_FLG) == ef4k)) {
+                apply_chroma_422(m);
+                g_cur_c422 = verify_avcam_live() ? m : -1;
+            }
+        }
     } else if (cmd[0] == 'G') {
-        if (cmd[1] == '0' || cmd[1] == '1') apply_opengate_r726(cmd[1] - '0');
+        if (cmd[1] == '0' || cmd[1] == '1') {
+            int m = cmd[1] - '0';
+            uint32_t exp0 = m ? kOgR726Units[0].target : kOgR726Units[0].stock;
+            uint32_t expn = m ? kOgR726Units[OG_R726_N_UNITS - 1u].target
+                              : kOgR726Units[OG_R726_N_UNITS - 1u].stock;
+            if (!(g_cur_og == m && verify_avcam_live() &&
+                  read_og_unit(&kOgR726Units[0]) == exp0 &&
+                  read_og_unit(&kOgR726Units[OG_R726_N_UNITS - 1u]) == expn)) {
+                apply_opengate_r726(m);
+                g_cur_og = (verify_avcam_live() &&
+                            read_og_unit(&kOgR726Units[0]) == exp0 &&
+                            read_og_unit(&kOgR726Units[OG_R726_N_UNITS - 1u]) == expn) ? m : -1;
+            }
+        }
     }
     return (long)count;
 }
@@ -392,7 +428,20 @@ int init_module(void) {
     if (!pcd("cine_lut", 0666, 0, &g_lut_fops, 0)) {
         printk("cine_venc: /proc/cine_lut create failed\n");
     }
-
+    g_cur_br = -1; g_cur_c422 = -1; g_cur_og = -1;
+    if (verify_avcam_live()) {
+        uint32_t b4k = venc_peek_u32(kVenc4k100m[0] + VENC_OFF_BR), bfh = venc_peek_u32(kVencFhd50[0] + VENC_OFF_BR);
+        if (b4k == VENC_BR_100M && bfh == VENC_BR_50M) g_cur_br = 0;
+        else if (b4k == VENC_BR_150M && bfh == VENC_BR_100M) g_cur_br = 1;
+        else if (b4k == VENC_BR_200M && bfh == VENC_BR_194M) g_cur_br = 2;
+        uint32_t fhd = venc_peek_u32(kVencFhd50[0] + VENC_OFF_FLG), f4k = venc_peek_u32(kVenc4k100m[0] + VENC_OFF_FLG);
+        if (fhd == 0x00070500u && f4k == 0x00070500u) g_cur_c422 = 0;
+        else if (fhd == 0x00060401u && f4k == 0x00070500u) g_cur_c422 = 1;
+        else if (fhd == 0x00060401u && f4k == 0x00060401u) g_cur_c422 = 2;
+        uint32_t u0 = read_og_unit(&kOgR726Units[0]), un = read_og_unit(&kOgR726Units[OG_R726_N_UNITS - 1u]);
+        if (u0 == kOgR726Units[0].stock && un == kOgR726Units[OG_R726_N_UNITS - 1u].stock) g_cur_og = 0;
+        else if (u0 == kOgR726Units[0].target && un == kOgR726Units[OG_R726_N_UNITS - 1u].target) g_cur_og = 1;
+    }
     printk("cine_venc: ready (/proc/cine_venc + /proc/cine_lut) for A7C FW 2.03\n");
     return 0;
 }

@@ -236,6 +236,10 @@ struct cine_app {
     int32_t  lp_scroll;        /* rolling 5-row window (index inside active category filter) */
     int32_t  lp_sel;           /* currently applied LUT slot (0..64) */
     int32_t  lp_last_sel;      /* last non-zero LUT slot (1..64) */
+    uint8_t  lp_filt_cnt;
+    int8_t   lp_filt_cat;
+    uint8_t  lp_filt_slots[LP_MAX_SLOTS];
+    int8_t   lp_filt_pos[LP_TOTAL_ITEMS];
     int32_t  lp_filter;        /* LP_FILTER_ALL / FUJI / SONY / CINE / FILM */
     int32_t  lp_nav_dir;       /* -1/0/+1 last D-pad direction (hold-repeat fast jump) */
     uint32_t lp_nav_ms;        /* timestamp of last D-pad nav press */
