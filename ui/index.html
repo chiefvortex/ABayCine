@@ -1052,64 +1052,126 @@
     function setLang(l) {
       lang = l;
       const t = I18N[l];
-      document.getElementById('langEn').classList.toggle('active', l === 'en');
-      document.getElementById('langVi').classList.toggle('active', l === 'vi');
-      document.getElementById('navColor').textContent = t.navColor;
-      document.getElementById('navSound').textContent = t.navSound;
-      document.getElementById('navMod').textContent = t.navMod;
-      document.querySelector('#tabMod .card-title').textContent = t.deployTitle;
-      document.querySelector('#tabMod .card-sub').textContent = t.deploySub;
-      document.querySelector('#tabMod .label-sm').textContent = t.modeLabel;
-      document.getElementById('mRam').textContent = t.mRam;
-      document.getElementById('mAuto').textContent = t.mAuto;
-      document.getElementById('modeHint').textContent = installMode === 'ram' ? t.hintRam : t.hintAuto;
-      document.getElementById('btnInstall').textContent = t.btnInstall;
-      document.querySelector('.ready-note').textContent = t.readyNote;
-      document.querySelectorAll('#tabMod .card-title')[1].textContent = t.featTitle;
-      const lis = document.querySelectorAll('.feat-list li span:last-child');
-      t.feats.forEach((html, i) => { if (lis[i]) lis[i].innerHTML = html; });
-      document.querySelector('.restore-bar h3').textContent = t.restTitle;
-      document.querySelector('.restore-bar p').innerHTML = t.restSub;
-      document.getElementById('btnRestore').textContent = t.btnRestore;
-      document.getElementById('guideTitle').textContent = t.guideTitle;
-      document.getElementById('guideSub').textContent = t.guideSub;
-      document.getElementById('guideUsbTitle').textContent = t.guideUsbTitle;
-      document.getElementById('guideUsbText').innerHTML = t.guideUsbText;
-      document.getElementById('guideOgTitle').textContent = t.guideOgTitle;
-      document.getElementById('guideOgText').innerHTML = t.guideOgText;
-      document.getElementById('guideResetTitle').textContent = t.guideResetTitle;
-      document.getElementById('guideResetText').innerHTML = t.guideResetText;
-      document.querySelector('#tabColor .lut-lib h2').textContent = t.lutTitle;
-      document.querySelector('#tabColor .drop-btn strong').textContent = t.dropStrong;
-      document.querySelector('#tabColor .drop-btn span').innerHTML = t.dropSpan;
-      document.querySelector('#tabColor .btn-push').textContent = t.btnPush;
-      document.querySelector('#tabColor .btn-pack:not(.btn-packs56)').innerHTML = t.btnPack;
-      document.getElementById('btnInstall56Packs').textContent = t.btnPacks56;
-      document.getElementById('btnLoadPhoto').textContent = t.btnPhoto;
-      document.getElementById('btnResetChart').textContent = t.btnChart;
-      document.querySelector('.tag-l').textContent = t.tagOrig;
-      const sls = document.querySelectorAll('#tabColor .sl-grp label span');
-      if (sls[0]) sls[0].textContent = t.lblStr;
-      if (sls[1]) sls[1].textContent = t.lblSplit;
-      document.getElementById('lutStatus').textContent = t.lutStatus;
+      let _i18nEls = setLang._i18nEls;
+      if (!_i18nEls) {
+        const sls = document.querySelectorAll('#tabColor .sl-grp label span');
+        _i18nEls = setLang._i18nEls = {
+          langEn: document.getElementById('langEn'),
+          langVi: document.getElementById('langVi'),
+          navColor: document.getElementById('navColor'),
+          navSound: document.getElementById('navSound'),
+          navMod: document.getElementById('navMod'),
+          deployTitle: document.querySelector('#tabMod .card-title'),
+          deploySub: document.querySelector('#tabMod .card-sub'),
+          modeLabel: document.querySelector('#tabMod .label-sm'),
+          mRam: document.getElementById('mRam'),
+          mAuto: document.getElementById('mAuto'),
+          modeHint: document.getElementById('modeHint'),
+          btnInstall: document.getElementById('btnInstall'),
+          readyNote: document.querySelector('.ready-note'),
+          featTitle: document.querySelectorAll('#tabMod .card-title')[1],
+          feats: Array.from(document.querySelectorAll('.feat-list li span:last-child')),
+          restTitle: document.querySelector('.restore-bar h3'),
+          restSub: document.querySelector('.restore-bar p'),
+          btnRestore: document.getElementById('btnRestore'),
+          guideTitle: document.getElementById('guideTitle'),
+          guideSub: document.getElementById('guideSub'),
+          guideUsbTitle: document.getElementById('guideUsbTitle'),
+          guideUsbText: document.getElementById('guideUsbText'),
+          guideOgTitle: document.getElementById('guideOgTitle'),
+          guideOgText: document.getElementById('guideOgText'),
+          guideResetTitle: document.getElementById('guideResetTitle'),
+          guideResetText: document.getElementById('guideResetText'),
+          lutTitle: document.querySelector('#tabColor .lut-lib h2'),
+          dropStrong: document.querySelector('#tabColor .drop-btn strong'),
+          dropSpan: document.querySelector('#tabColor .drop-btn span'),
+          btnPush: document.querySelector('#tabColor .btn-push'),
+          btnPack: document.querySelector('#tabColor .btn-pack:not(.btn-packs56)'),
+          btnPacks56: document.getElementById('btnInstall56Packs'),
+          btnPhoto: document.getElementById('btnLoadPhoto'),
+          btnChart: document.getElementById('btnResetChart'),
+          tagOrig: document.querySelector('.tag-l'),
+          lblStr: sls[0],
+          lblSplit: sls[1],
+          lutStatus: document.getElementById('lutStatus'),
+          sndLibTitle: document.getElementById('sndLibTitle'),
+          sndDropStrong: document.getElementById('sndDropStrong'),
+          sndDropSpan: document.getElementById('sndDropSpan'),
+          sndOutLabel: document.getElementById('sndOutLabel'),
+          btnPushSnd: document.getElementById('btnPushSnd'),
+          btnSaveSnd: document.getElementById('btnSaveSnd'),
+          sndPrevTitle: document.getElementById('sndPrevTitle'),
+          btnPlayOrig: document.getElementById('btnPlayOrig'),
+          btnPlayCam: document.getElementById('btnPlayCam'),
+          lblSndStart: document.getElementById('lblSndStart'),
+          lblSndDur: document.getElementById('lblSndDur'),
+          lblSndGain: document.getElementById('lblSndGain'),
+          lblSndFade: document.getElementById('lblSndFade'),
+          sndStatus: document.getElementById('sndStatus'),
+          logReadyLine: document.getElementById('logReadyLine'),
+          usbSub: document.getElementById('usbSub'),
+        };
+      }
+      _i18nEls.langEn.classList.toggle('active', l === 'en');
+      _i18nEls.langVi.classList.toggle('active', l === 'vi');
+      _i18nEls.navColor.textContent = t.navColor;
+      _i18nEls.navSound.textContent = t.navSound;
+      _i18nEls.navMod.textContent = t.navMod;
+      _i18nEls.deployTitle.textContent = t.deployTitle;
+      _i18nEls.deploySub.textContent = t.deploySub;
+      _i18nEls.modeLabel.textContent = t.modeLabel;
+      _i18nEls.mRam.textContent = t.mRam;
+      _i18nEls.mAuto.textContent = t.mAuto;
+      _i18nEls.modeHint.textContent = installMode === 'ram' ? t.hintRam : t.hintAuto;
+      _i18nEls.btnInstall.textContent = t.btnInstall;
+      _i18nEls.readyNote.textContent = t.readyNote;
+      _i18nEls.featTitle.textContent = t.featTitle;
+      const lis = _i18nEls.feats;
+      for (let i = 0; i < t.feats.length; i++) { if (lis[i]) lis[i].innerHTML = t.feats[i]; }
+      _i18nEls.restTitle.textContent = t.restTitle;
+      _i18nEls.restSub.innerHTML = t.restSub;
+      _i18nEls.btnRestore.textContent = t.btnRestore;
+      _i18nEls.guideTitle.textContent = t.guideTitle;
+      _i18nEls.guideSub.textContent = t.guideSub;
+      _i18nEls.guideUsbTitle.textContent = t.guideUsbTitle;
+      _i18nEls.guideUsbText.innerHTML = t.guideUsbText;
+      _i18nEls.guideOgTitle.textContent = t.guideOgTitle;
+      _i18nEls.guideOgText.innerHTML = t.guideOgText;
+      _i18nEls.guideResetTitle.textContent = t.guideResetTitle;
+      _i18nEls.guideResetText.innerHTML = t.guideResetText;
+      _i18nEls.lutTitle.textContent = t.lutTitle;
+      _i18nEls.dropStrong.textContent = t.dropStrong;
+      _i18nEls.dropSpan.innerHTML = t.dropSpan;
+      _i18nEls.btnPush.textContent = t.btnPush;
+      _i18nEls.btnPack.innerHTML = t.btnPack;
+      _i18nEls.btnPacks56.textContent = t.btnPacks56;
+      _i18nEls.btnPhoto.textContent = t.btnPhoto;
+      _i18nEls.btnChart.textContent = t.btnChart;
+      _i18nEls.tagOrig.textContent = t.tagOrig;
+      if (_i18nEls.lblStr) _i18nEls.lblStr.textContent = t.lblStr;
+      if (_i18nEls.lblSplit) _i18nEls.lblSplit.textContent = t.lblSplit;
+      _i18nEls.lutStatus.textContent = t.lutStatus;
       // Shutter Sound tab i18n
-      document.getElementById('sndLibTitle').textContent = t.sndLibTitle;
-      document.getElementById('sndDropStrong').textContent = t.sndDropStrong;
-      document.getElementById('sndDropSpan').textContent = t.sndDropSpan;
-      document.getElementById('sndOutLabel').textContent = t.sndOutLabel;
-      document.getElementById('btnPushSnd').textContent = t.btnPushSnd;
-      document.getElementById('btnSaveSnd').innerHTML = t.btnSaveSnd;
-      document.getElementById('sndPrevTitle').textContent = t.sndPrevTitle;
-      document.getElementById('btnPlayOrig').textContent = t.btnPlayOrig;
-      document.getElementById('btnPlayCam').textContent = t.btnPlayCam;
-      document.getElementById('lblSndStart').textContent = t.lblSndStart;
-      document.getElementById('lblSndDur').textContent = t.lblSndDur;
-      document.getElementById('lblSndGain').textContent = t.lblSndGain;
-      document.getElementById('lblSndFade').textContent = t.lblSndFade;
-      document.getElementById('sndStatus').textContent = t.sndStatus;
-      const rl = document.getElementById('logReadyLine');
+      _i18nEls.sndLibTitle.textContent = t.sndLibTitle;
+      _i18nEls.sndDropStrong.textContent = t.sndDropStrong;
+      _i18nEls.sndDropSpan.textContent = t.sndDropSpan;
+      _i18nEls.sndOutLabel.textContent = t.sndOutLabel;
+      _i18nEls.btnPushSnd.textContent = t.btnPushSnd;
+      _i18nEls.btnSaveSnd.innerHTML = t.btnSaveSnd;
+      _i18nEls.sndPrevTitle.textContent = t.sndPrevTitle;
+      _i18nEls.btnPlayOrig.textContent = t.btnPlayOrig;
+      _i18nEls.btnPlayCam.textContent = t.btnPlayCam;
+      _i18nEls.lblSndStart.textContent = t.lblSndStart;
+      _i18nEls.lblSndDur.textContent = t.lblSndDur;
+      _i18nEls.lblSndGain.textContent = t.lblSndGain;
+      _i18nEls.lblSndFade.textContent = t.lblSndFade;
+      _i18nEls.sndStatus.textContent = t.sndStatus;
+      let rl = _i18nEls.logReadyLine;
+      if (!rl || rl.isConnected === false || (rl.isConnected === undefined && rl.parentNode === null)) {
+        rl = _i18nEls.logReadyLine = document.getElementById('logReadyLine');
+      }
       if (rl) rl.textContent = t.logReady;
-      document.getElementById('usbSub').textContent = lastUsb.connected ? t.usbConn(lastUsb.mode) : t.usbWait;
+      _i18nEls.usbSub.textContent = lastUsb.connected ? t.usbConn(lastUsb.mode) : t.usbWait;
     }
 
     function switchTab(t) {
@@ -1500,9 +1562,10 @@
     }
 
     function bytesToB64(u8) {
+      if (typeof u8.toBase64 === 'function') return u8.toBase64();
       let s = '';
-      for (let i = 0; i < u8.length; i += 4096) {
-        s += String.fromCharCode(...u8.subarray(i, i + 4096));
+      for (let i = 0; i < u8.length; i += 8192) {
+        s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192));
       }
       return btoa(s);
     }
@@ -1557,12 +1620,18 @@
       let prev = 0, idx = 0;
       for (let f = 0; f < frames; f++) {
         const off = f * SDS_BLOCK;
-        const mode = (u8[off] >> 4) & 0x0f, sh = u8[off] & 0x0f;
+        if (prev === 0 && u8[off] === 0) {
+          let nz = 0;
+          for (let j = 1; j < SDS_BLOCK; j++) { if ((nz = u8[off + j]) !== 0) break; }
+          if (nz === 0) { idx += SDS_SPF; continue; }
+        }
+        const mode0 = ((u8[off] >> 4) & 0x0f) === 0, sh = u8[off] & 0x0f;
         for (let j = 1; j < SDS_BLOCK; j++) {
-          const raw = u8[off + j], q = raw >= 128 ? raw - 256 : raw;
-          const pred = mode === 0 ? 0 : Math.trunc((prev * 15) / 16);
-          const rec = Math.max(-32768, Math.min(32767, pred + (q << sh)));
-          out[idx++] = rec / 32768.0;
+          const q = (u8[off + j] << 24) >> 24;
+          const pred = mode0 ? 0 : (((prev * 15) / 16) | 0);
+          let rec = pred + (q << sh);
+          if (rec < -32768) rec = -32768; else if (rec > 32767) rec = 32767;
+          out[idx++] = rec * 0.000030517578125;
           prev = rec;
         }
       }
