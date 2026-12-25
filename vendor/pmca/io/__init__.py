@@ -32,6 +32,19 @@ class ProgressFile:
   self._updateProgress(len(d))
   return d
 
+ def readinto(self, b):
+  if hasattr(self._file, 'readinto'):
+   n = self._file.readinto(b)
+   if n is None:
+    return None
+  else:
+   mv = memoryview(b).cast('B')
+   d = self._file.read(len(mv))
+   n = len(d)
+   mv[:n] = d
+  self._updateProgress(n)
+  return n
+
  def write(self, d):
   self._updateProgress(len(d))
   self._file.write(d)

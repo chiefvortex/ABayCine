@@ -1,11 +1,8 @@
 """Methods for reading and writing xpd files"""
 
-try:
- from Cryptodome.Hash import HMAC, SHA256
-except ImportError:
- from Crypto.Hash import HMAC, SHA256
-
 from configparser import ConfigParser
+import hashlib
+import hmac
 from io import StringIO
 
 from . import constants
@@ -34,4 +31,4 @@ def dump(items):
 
 def calculateChecksum(data):
  """The function used to calculate CIC checksums for xpd files"""
- return HMAC.new(constants.cicKey, data, SHA256).hexdigest()
+ return hmac.new(constants.cicKey, data, hashlib.sha256).hexdigest()

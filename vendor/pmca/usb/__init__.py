@@ -1,5 +1,6 @@
 import abc
 from collections import namedtuple
+import struct
 
 from .driver import *
 from ..util import *
@@ -87,17 +88,28 @@ class MtpDevice(UsbDevice):
    else:
     raise MtpException(msg)
 
+ _INT_ARRAY_FMTS = {1: 'B', 2: 'H', 4: 'I', 8: 'Q'}
+
  def _parseString(self, data, offset):
   length = parse8(data[offset:offset+1])
   offset += 1
   end = offset + 2*length
-  return end, data[offset:end].decode('utf16')[:-1]
+  if length == 0:
+   return end, ''
+  return end, data[offset:end].decode('utf-16-le')[:-1]
 
- def _parseIntArray(self, data, offset):
-  length = parse32le(data[offset:offset+4])
+ def _parseIntArray(self, data, offset, size=2):
+  length = struct.unpack_from('<I', data, offset)[0]
   offset += 4
-  end = offset + 2*length
-  return end, [parse16le(data[o:o+2]) for o in range(offset, end, 2)]
+  end = offset + size*length
+  if length == 0:
+   return end, []
+  fmt = self._INT_ARRAY_FMTS.get(size)
+  if fmt is not None:
+   return end, list(struct.unpack_from('<%d%s' % (length, fmt), data, offset))
+  if len(data) < end:
+   raise struct.error('unpack_from requires a buffer of at least %d bytes' % end)
+  return end, [int.from_bytes(data[o:o+size], 'little') for o in range(offset, end, size)]
 
  def _parseDeviceInfo(self, data):
   offset = 8
