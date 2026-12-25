@@ -164,24 +164,36 @@ class FW203Deployer:
 
         self.log("Loading color LUT driver zvc_fl4.ko (CPU 0)...")
         ins_rc, ins_out = self.tr.run_sh(
-            "(grep -q '^zvc_fl4 ' /proc/modules || busybox taskset 0x1 insmod /tmp_bt/zvc_fl4.ko) 2>&1; echo RC=$?"
+            "(grep -q '^zvc_fl4 ' /proc/modules || busybox taskset 0x1 insmod /tmp_bt/zvc_fl4.ko) 2>&1; "
+            "zrc=$?; echo __ZVC_RC=$zrc; "
+            "[ \"$zrc\" = \"0\" ] && ("
+            "(grep -q '^cine_venc ' /proc/modules || busybox taskset 0x1 insmod /tmp_bt/cine_venc.ko) 2>&1; "
+            "echo __VENC_RC=$?; "
+            "echo __CHK_BEGIN__; "
+            "/tmp_bt/mlv2_guard check /tmp_bt/mlv2.req 2>&1"
+            ") || true"
         )
-        if ins_rc != 0 or "RC=0" not in ins_out:
+        zvc_part, sep_chk, chk_out = ins_out.partition("__CHK_BEGIN__")
+        if chk_out.startswith("\r\n"):
+            chk_out = chk_out[2:]
+        elif chk_out.startswith("\n"):
+            chk_out = chk_out[1:]
+        if (
+            ins_rc != 0
+            or not sep_chk
+            or not any(ln.endswith("__ZVC_RC=0") for ln in zvc_part.splitlines())
+        ):
             raise RuntimeError(f"Failed to load zvc_fl4_fw203.ko: {ins_out}")
 
         self.log("Loading VENC Bitrate/4:2:2 driver cine_venc.ko (CPU 0)...")
-        v_rc, v_out = self.tr.run_sh(
-            "(grep -q '^cine_venc ' /proc/modules || busybox taskset 0x1 insmod /tmp_bt/cine_venc.ko) 2>&1; echo RC=$?"
-        )
-        if v_rc != 0 or "RC=0" not in v_out:
-            self.log(f"Warning cine_venc.ko: {v_out.strip()}")
+        _, _, v_out = zvc_part.partition("__ZVC_RC=0")
+        if not any(ln.endswith("__VENC_RC=0") for ln in v_out.splitlines()):
+            self.log(f"Warning cine_venc.ko: {v_out.replace('__VENC_RC=', 'RC=').strip()}")
         else:
             self.log("cine_venc.ko ready (/proc/cine_venc)!")
 
         self.log("Checking mlv2_guard state...")
-        time.sleep(0.3)
-        _, chk_out = self.tr.run_sh("/tmp_bt/mlv2_guard check /tmp_bt/mlv2.req 2>&1")
-        if "not found" in chk_out.lower():
+        if "not found" in chk_out.lower() or "no such file" in chk_out.lower():
             raise RuntimeError(
                 "Camera rebooted mid-deploy (/tmp_bt RAM wiped). "
                 "Unplug USB -> Power ON to Live View 3s -> Plug USB -> Click Deploy again!"

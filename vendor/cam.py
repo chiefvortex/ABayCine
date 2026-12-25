@@ -474,9 +474,37 @@ def cmd_get(remote, local=None):
 def cmd_put(local, remote):
     if not os.path.exists(local):
         die(f': {local}')
-    blob = open(local, 'rb').read()
+    with open(local, 'rb') as f:
+        blob = f.read()
     t0 = time.time()
     resp, _ = write(remote, blob)
+    if not remote.startswith('/tmp/jiritsu/') and remote != '/tmp/jiritsu' and resp == 128:
+        import shlex
+        stage = '/tmp/jiritsu/_put.tmp'
+        ensure_mount()
+        sresp, _ = write(stage, blob)
+        if sresp == 1:
+            moved = False
+            code = None
+            try:
+                code, _ = sh(
+                    f'busybox mv -f {stage} {shlex.quote(remote)} && busybox rm -f {stage}'
+                )
+                if code == 0:
+                    moved = True
+                    resp = 1
+            finally:
+                if not moved:
+                    if _conn is not None:
+                        try:
+                            _conn.delete_file(stage)
+                        except Exception:
+                            pass
+                    if code is None or code >= 0:
+                        try:
+                            sh(f'busybox rm -f {stage}')
+                        except Exception:
+                            pass
     print(f'{local} -> {remote}  {len(blob)}B  resp={resp}  ({time.time()-t0:.1f}s)')
     if resp != 1:
         die('')
@@ -496,12 +524,27 @@ def deploy_payload(pad=0):
      open+write  /tmp/jiritsu/libJit.so  dlopen
      0xff01 FileControl 
     """
-    if not os.path.exists(PAYLOAD):
+    try:
+        pst = os.stat(PAYLOAD)
+    except OSError:
         die(f': {PAYLOAD} build_exec_payload.py ')
-    ensure_mount()
-    blob = open(PAYLOAD, 'rb').read() + b'\x00' * pad
+    if not (_conn is not None and globals().get('_mounted_conn') is _conn):
+        ensure_mount()
+    cache = deploy_payload.__dict__.setdefault('_pkt_cache', {})
+    key = (PAYLOAD, pst.st_mtime_ns, pst.st_size, pad)
+    pkt = cache.get(key)
+    if pkt is None:
+        with open(PAYLOAD, 'rb') as f:
+            raw = f.read()
+        pkt = b'\0\xff\0' + raw + b'\x00' * pad
+        if len(cache) >= 8:
+            cache.clear()
+        cache[key] = pkt
+    blob = b''
     j = C()
     j.select(R_LIB)
+    st_j, _ = j.jiritsu(16, pkt)
+    return st_j, len(pkt) - 3
     st, _ = j.jiritsu(16, b'\0\xff\0' + blob)
     return st, len(blob)
 
@@ -714,13 +757,21 @@ def cmd_df():
      busybox  df applet caps 
      df  + 
     """
-    caps = _load_state().get('caps') or {}
-    if caps.get('df'):
-        code, out = sh('df 2>&1')
-        if code == 0 and 'not found' not in out:
-            sys.stdout.write(out)
-            return
-    code, mounts = sh('cat /proc/mounts', timeout=30)
+    code, out = sh(
+        'busybox df 2>/dev/null || df 2>/dev/null || { echo __CAM_NO_DF__; cat /proc/mounts; }',
+        timeout=30,
+    )
+    if '__CAM_NO_DF__' in out:
+        mounts = out.split('__CAM_NO_DF__', 1)[1]
+        if mounts.startswith('\r\n'):
+            mounts = mounts[2:]
+        elif mounts.startswith('\n'):
+            mounts = mounts[1:]
+    elif code == 0 and out.strip() and 'not found' not in out.lower():
+        sys.stdout.write(out)
+        return
+    else:
+        _, mounts = sh('cat /proc/mounts', timeout=30) if code >= 0 else (-1, '')
     mnt = {}
     for line in mounts.splitlines():
         p = line.split()
@@ -871,10 +922,41 @@ def cmd_caps(refresh=False):
 
 def cmd_dev(pattern=None):
     """/proc/devices + /proc/misc + /dev"""
-    script = ("echo '== /proc/devices =='; cat /proc/devices; "
-              "echo '== /proc/misc =='; cat /proc/misc 2>&1; "
-              "echo '== /dev =='; ls -l /dev")
-    code, out = sh(script, timeout=40)
+    base = ("echo '== /proc/devices =='; cat /proc/devices; "
+            "echo '== /proc/misc =='; cat /proc/misc 2>&1; "
+            "echo '== /dev =='; ls -l /dev")
+    if pattern and '\n' not in pattern and '\r' not in pattern and pattern.isascii():
+        import shlex
+        qpat = shlex.quote(pattern)
+        script = (
+            "if printf 'X\\n' | busybox grep -i -F -- 'x' >/dev/null 2>&1; then "
+            f"{{ {base}; }} 2>&1 | busybox grep -i -F -- {qpat}; "
+            "elif printf 'X\\n' | grep -i -F -- 'x' >/dev/null 2>&1; then "
+            f"{{ {base}; }} 2>&1 | grep -i -F -- {qpat}; "
+            f"else echo __CAM_NO_GREP__; {base}; fi"
+        )
+        code, out = sh(script, timeout=40)
+        if '__CAM_NO_GREP__' in out:
+            tail = out.split('__CAM_NO_GREP__', 1)[1]
+            if tail.startswith('\r\n'):
+                tail = tail[2:]
+            elif tail.startswith('\n'):
+                tail = tail[1:]
+            lines = [l for l in tail.splitlines() if pattern.lower() in l.lower()]
+            print('\n'.join(lines) if lines else f' "{pattern}"')
+            return
+        cand = out.splitlines()
+        pat_low = pattern.lower()
+        if (
+            code in (0, 1)
+            and not ('grep' in out.lower() and 'not found' in out.lower())
+            and all(pat_low in l.lower() for l in cand)
+        ):
+            if code == 1 and cand:
+                cand = []
+            print('\n'.join(cand) if cand else f' "{pattern}"')
+            return
+    code, out = sh(base, timeout=40)
     if pattern:
         lines = [l for l in out.splitlines() if pattern.lower() in l.lower()]
         print('\n'.join(lines) if lines else f' "{pattern}"')
@@ -886,11 +968,16 @@ def cmd_dev(pattern=None):
 
 def cmd_modinfo(name):
     """refcnt / holders / parametersliro """
-    script = (f"echo '== {name} =='; echo -n 'refcnt: '; cat /sys/module/{name}/refcnt 2>&1; "
-              f"echo '-- holders --'; ls /sys/module/{name}/holders 2>&1; "
-              f"echo '-- parameters --'; ls /sys/module/{name}/parameters 2>&1; "
-              f"for f in /sys/module/{name}/parameters/*; do "
-              f"[ -f $f ] && {{ echo -n \"$f = \"; cat $f 2>&1; echo; }}; done")
+    import shlex
+    qhdr = shlex.quote(f'== {name} ==')
+    qmod = shlex.quote(f'/sys/module/{name}')
+    script = (
+        f"m={qmod}; printf '%s\\n' {qhdr}; printf 'refcnt: '; cat \"$m/refcnt\" 2>&1; "
+        "echo '-- holders --'; ls \"$m/holders\" 2>&1; "
+        "echo '-- parameters --'; ls \"$m/parameters\" 2>&1; "
+        "for f in \"$m\"/parameters/*; do "
+        "[ -f \"$f\" ] && { printf '%s = ' \"$f\"; cat \"$f\" 2>&1; echo; }; done"
+    )
     _sh(script, timeout=40)
 
 
@@ -1457,6 +1544,38 @@ def cmd_sysfs(path, value=None, confirm=False):
 
 def cmd_irq(pattern=None):
     """ liro/dma330 """
+    if pattern and '\n' not in pattern and '\r' not in pattern and pattern.isascii():
+        import shlex
+        qpat = shlex.quote(pattern)
+        script = (
+            "if printf 'X\\n' | busybox grep -i -F -- 'x' >/dev/null 2>&1; then "
+            "cat /proc/interrupts | { _h=; if IFS= read -r _h || [ -n \"$_h\" ]; then "
+            f"printf '%s\\n' \"$_h\"; busybox grep -i -F -- {qpat} || true; fi; }}; "
+            "elif printf 'X\\n' | grep -i -F -- 'x' >/dev/null 2>&1; then "
+            "cat /proc/interrupts | { _h=; if IFS= read -r _h || [ -n \"$_h\" ]; then "
+            f"printf '%s\\n' \"$_h\"; grep -i -F -- {qpat} || true; fi; }}; "
+            "else echo __CAM_NO_GREP__; cat /proc/interrupts; fi"
+        )
+        code, out = sh(script)
+        if '__CAM_NO_GREP__' in out:
+            tail = out.split('__CAM_NO_GREP__', 1)[1]
+            if tail.startswith('\r\n'):
+                tail = tail[2:]
+            elif tail.startswith('\n'):
+                tail = tail[1:]
+            lines = tail.splitlines()
+            lines = lines[:1] + [l for l in lines[1:] if pattern.lower() in l.lower()]
+            print('\n'.join(lines))
+            return
+        cand = out.splitlines()
+        pat_low = pattern.lower()
+        if (
+            code == 0
+            and not ('grep' in out.lower() and 'not found' in out.lower())
+            and all(pat_low in l.lower() for l in cand[1:])
+        ):
+            print('\n'.join(cand))
+            return
     code, out = sh('cat /proc/interrupts')
     lines = out.splitlines()
     if pattern:
