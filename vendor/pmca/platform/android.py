@@ -9,6 +9,28 @@ class AndroidInterface:
  def __init__(self, backend):
   self.backend = backend
 
+ def _getOccupiedApkIndices(self, rawXml, dataDir):
+  occupied = set()
+  if not rawXml:
+   return occupied
+  try:
+   xml = minidom.parseString(rawXml)
+  except Exception:
+   return occupied
+  prefixes = (dataDir.rstrip('/') + '/app/app-', dataDir + '/app/app-')
+  suffix = '.apk'
+  for packageElement in xml.getElementsByTagName('package'):
+   codePath = packageElement.getAttribute('codePath')
+   if not codePath.endswith(suffix):
+    continue
+   for prefix in prefixes:
+    if codePath.startswith(prefix):
+     numStr = codePath[len(prefix):-len(suffix)]
+     if numStr.isascii() and numStr.isdigit():
+      occupied.add(int(numStr))
+     break
+  return occupied
+
  def installApk(self, apkFile):
   apk = ApkParser(apkFile)
 
@@ -20,19 +42,25 @@ class AndroidInterface:
   xmlFile = dataDir + '/system/packages.xml'
   xmlData = io.BytesIO()
   self.backend.readFile(xmlFile, xmlData)
-  xmlData = self.patchXml(xmlData.getvalue(), apk.getPackageName(), apk.getCert())
-  if xmlData:
-   self.backend.writeFile(xmlFile, io.BytesIO(xmlData))
+  rawXml = xmlData.getvalue()
+  occupied = self._getOccupiedApkIndices(rawXml, dataDir)
+  try:
+   patchedXml = self.patchXml(rawXml, apk.getPackageName(), apk.getCert())
+  except Exception:
+   patchedXml = None
+  if patchedXml:
+   self.backend.writeFile(xmlFile, io.BytesIO(patchedXml))
    commitBackup = True
 
   # Write apk
   i = 0
   while True:
-   path = '%s/app/app-%d.apk' % (dataDir, i)
-   try:
-    self.backend.readFile(path, io.BytesIO())
-   except:
-    break
+   if i not in occupied:
+    path = '%s/app/app-%d.apk' % (dataDir, i)
+    try:
+     self.backend.readFile(path, io.BytesIO())
+    except:
+     break
    i += 1
   apkFile.seek(0)
   self.backend.writeFile(path, apkFile)

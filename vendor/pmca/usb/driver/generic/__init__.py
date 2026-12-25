@@ -207,12 +207,30 @@ class MtpDriver(GenericUsbDriver, BaseMtpDriver):
   ) + data)
 
  def _readPtp(self):
+  emptyReads = 0
   data = b''
   while data == b'':
    data = self.read(self.MAX_PKG_LEN)
+   if data == b'':
+    emptyReads += 1
+    if emptyReads >= 64:
+     raise GenericUsbException('Unexpected empty PTP USB read')
   header = PtpHeader.unpack(data)
   if header.size > self.MAX_PKG_LEN:
-   data += self.read(header.size - self.MAX_PKG_LEN)
+   parts = [data]
+   received = len(data)
+   emptyReads = 0
+   while received < header.size:
+    chunk = self.read(header.size - received)
+    if chunk == b'':
+     emptyReads += 1
+     if emptyReads >= 64:
+      raise GenericUsbException('Unexpected empty PTP USB read')
+     continue
+    emptyReads = 0
+    parts.append(chunk)
+    received += len(chunk)
+   data = b''.join(parts)
   return header.type, header.code, header.transaction, data[PtpHeader.size:PtpHeader.size+header.size]
 
  def _readData(self):

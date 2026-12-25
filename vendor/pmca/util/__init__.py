@@ -47,17 +47,19 @@ class Struct(object):
  def __init__(self, name, fields, byteorder=LITTLE_ENDIAN):
   self.tuple = namedtuple(name, (n for n, fmt in fields if not isinstance(fmt, int)))
   self.format = byteorder + ''.join(self.PADDING % fmt if isinstance(fmt, int) else fmt for n, fmt in fields)
-  self.size = struct.calcsize(self.format)
+  self._struct = struct.Struct(self.format)
+  self.size = self._struct.size
 
  def unpack(self, data, offset = 0):
-  if isinstance(data, bytes):
-   data = data[offset:offset+self.size]
-  else:
-   data.seek(offset)
-   data = data.read(self.size)
+  if isinstance(data, (bytes, bytearray, memoryview)):
+   if offset < 0 or len(data) - offset < self.size:
+    return None
+   return self.tuple._make(self._struct.unpack_from(data, offset))
+  data.seek(offset)
+  data = data.read(self.size)
   if len(data) < self.size:
    return None
-  return self.tuple._make(struct.unpack_from(self.format, data))
+  return self.tuple._make(self._struct.unpack_from(data))
 
  def pack(self, **kwargs):
-  return struct.pack(self.format, *self.tuple(**kwargs))
+  return self._struct.pack(*self.tuple(**kwargs))

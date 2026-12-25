@@ -1,12 +1,13 @@
 # Source: https://github.com/ajalt/python-sha1
+import hashlib
 import struct
 
 def _left_rotate(n, b):
  return ((n << b) | (n >> (32 - b))) & 0xffffffff
 
 def sha1(message, length=-1):
- if length < 0:
-  length = len(message)
+ if length < 0 or length == len(message):
+  return hashlib.sha1(message).digest()
  h0 = 0x67452301
  h1 = 0xEFCDAB89
  h2 = 0x98BADCFE

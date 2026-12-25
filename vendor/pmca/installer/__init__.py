@@ -4,6 +4,7 @@ from collections import namedtuple
 import json
 import select
 import socket
+import time
 
 from ..usb.sony import *
 from .. import xpd
@@ -58,37 +59,50 @@ def install(dev, host, port, xpdData, statusFunc=None):
  connectionId = 0
  sock = None
 
+ def _pumpSocket(sock, timeout):
+  ready = select.select([sock], [], [], timeout)
+  if ready[0]:
+   # There is data waiting on the socket, let's send it to the camera
+   resp = sock.recv(2 ** 14)
+   if resp != b'':
+    dev.sendSslData(connectionId, resp)
+   else:
+    dev.sendSslEnd(connectionId)
+    sock.close()
+    sock = None
+  return sock
+
  # Main loop
  while True:
   if sock is not None:
-   ready = select.select([sock], [], [], 0)
-   if ready[0]:
-    # There is data waiting on the socket, let's send it to the camera
-    resp = sock.recv(2 ** 14)
-    if resp != b'':
-     dev.sendSslData(connectionId, resp)
-    else:
-     dev.sendSslEnd(connectionId)
+   sock = _pumpSocket(sock, 0)
 
   # Receive the next message from the camera
   message = dev.receive()
   if message is None:
    # Nothing received, let's wait
+   if sock is not None:
+    sock = _pumpSocket(sock, 0.02)
+   else:
+    time.sleep(0.02)
    continue
 
   if isinstance(message, SslStartMessage):
    # The camera wants us to open an SSL socket
+   if sock is not None:
+    sock.close()
    connectionId = message.connectionId
    sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
    # Ignoring message.host
    sock.connect((host, port))
   elif isinstance(message, SslSendDataMessage) and sock and message.connectionId == connectionId:
    # The camera wants to send data over the socket
-   sock.send(message.data)
-  elif isinstance(message, SslEndMessage) and sock and message.connectionId == connectionId:
+   sock.sendall(message.data)
+  elif isinstance(message, SslEndMessage) and message.connectionId == connectionId:
    # The camera wants to close the socket
-   sock.close()
-   sock = None
+   if sock is not None:
+    sock.close()
+    sock = None
   elif isinstance(message, RequestMessage):
    # The camera sends a REST message
    request = _parseRequest(message.data)
