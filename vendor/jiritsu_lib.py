@@ -109,15 +109,25 @@ class Jiritsu:
         self.ch = ch
 
     # ----  ----
-    def pkt(self, pfunc, data, retries=2, delay=0.6):
+    def pkt(self, pfunc, data, retries=2, delay=0.6, oData=None):
         """USB  GenericUsbException   MOUNT/
          5s 
         FORMAT/FIRMUP retries=0
         """
         last = None
         for i in range(retries + 1):
+            if i > 0 and oData is not None:
+                reset = getattr(oData, 'reset', None)
+                if callable(reset):
+                    reset()
+                else:
+                    oData.seek(0)
+                    oData.truncate(0)
             try:
-                return self.ch.sendSenserPacket(pfunc, data)
+                if oData is None:
+                    return self.ch.sendSenserPacket(pfunc, data)
+                resp, out = self.ch.sendSenserPacket(pfunc, data, oData=oData)
+                return resp, (b'' if out is None else out)
             except Exception as e:
                 last = e
                 if i < retries:
@@ -150,11 +160,13 @@ class Jiritsu:
         return self.jiritsu(18, b'\0\xff')
 
     # ---- FileControl pFunc 0xff01----
-    def file_read(self, filename):
+    def file_read(self, filename, oData=None):
         fn = filename.encode('latin1')
         fn += b'\0' * (4 - len(fn) % 4)
         hdr = struct.pack('<HH', 2, len(fn))     # cmd=READ, filenameSize
-        return self.pkt(0xff01, hdr + fn)
+        if oData is None:
+            return self.pkt(0xff01, hdr + fn)
+        return self.pkt(0xff01, hdr + fn, oData=oData)
 
     def file_write(self, filename, data):
         fn = filename.encode('latin1')
@@ -169,8 +181,11 @@ class Jiritsu:
         return self.pkt(0xff01, hdr + fn)
 
     # ---- MemoryDump pFunc 0xff03----
-    def mem_dump(self, base, size):
-        return self.pkt(0xff03, struct.pack('<II', base, size))
+    def mem_dump(self, base, size, oData=None):
+        payload = struct.pack('<II', base, size)
+        if oData is None:
+            return self.pkt(0xff03, payload)
+        return self.pkt(0xff03, payload, oData=oData)
 
     def stop(self):
         try:

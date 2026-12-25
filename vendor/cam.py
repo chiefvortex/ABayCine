@@ -378,14 +378,13 @@ def cmd_backup(devs, all_=False):
             print(f'  ? {dev} ')
             continue
         t0 = time.time()
-        resp, d = read(f'/dev/{dev}')
-        if resp != 1 or not d:
+        out = os.path.join(BACKUP_DIR, f'{dev}.bin')
+        resp, nbytes, digest = _stream_read_to_file(f'/dev/{dev}', out, allow_empty=False)
+        if resp != 1 or nbytes == 0:
             print(f'  X {dev}: resp={resp}')
             continue
-        out = os.path.join(BACKUP_DIR, f'{dev}.bin')
-        open(out, 'wb').write(d)
-        print(f'  OK {dev:12s} {len(d):>11d}B {human(len(d)):>9s} '
-              f'{time.time()-t0:5.1f}s  md5={md5(d)}')
+        print(f'  OK {dev:12s} {nbytes:>11d}B {human(nbytes):>9s} '
+              f'{time.time()-t0:5.1f}s  md5={digest}')
 
 
 def cmd_restore(dev, confirm=False, force=False):
@@ -462,13 +461,95 @@ def cmd_cat(path):
     sys.stdout.buffer.write(d)
 
 
+class _HashingFileSink:
+    def __init__(self, fh):
+        self._fh = fh
+        self._md5 = hashlib.md5()
+        self.bytes_written = 0
+
+    def write(self, chunk):
+        total = len(chunk)
+        if not total:
+            return 0
+        n = self._fh.write(chunk)
+        if n is not None and n < total:
+            mv = memoryview(chunk)
+            try:
+                pos = n
+                while pos < total:
+                    step = self._fh.write(mv[pos:])
+                    if not step:
+                        raise OSError('short write')
+                    pos += step
+            finally:
+                mv.release()
+        self._md5.update(chunk)
+        self.bytes_written += total
+        return total
+
+    def reset(self):
+        self._fh.flush()
+        self._fh.seek(0)
+        self._fh.truncate(0)
+        self._md5 = hashlib.md5()
+        self.bytes_written = 0
+
+    def flush(self):
+        self._fh.flush()
+
+    def hexdigest(self):
+        return self._md5.hexdigest()
+
+
+def _stream_read_to_file(remote_path, local_path, allow_empty=True):
+    part = f'{local_path}.part'
+    promoted = False
+    try:
+        with open(part, 'wb', buffering=0) as fh:
+            sink = _HashingFileSink(fh)
+            if _is_jiritsu_path(remote_path):
+                resp, data = read(remote_path)
+                if resp == 1 and data:
+                    sink.write(data)
+            else:
+                resp, out = C().file_read(remote_path, oData=sink)
+                if resp == 1 and out and sink.bytes_written == 0:
+                    sink.write(out)
+        if resp == 1 and (allow_empty or sink.bytes_written > 0):
+            os.replace(part, local_path)
+            promoted = True
+        return resp, sink.bytes_written, sink.hexdigest()
+    finally:
+        if not promoted:
+            try:
+                os.remove(part)
+            except OSError:
+                pass
+
+
 def cmd_get(remote, local=None):
-    resp, d = read(remote)
-    if resp != 1:
-        die(f' resp={resp}')
     local = local or os.path.basename(remote)
-    open(local, 'wb').write(d)
-    print(f'{remote} -> {local}  {len(d)}B  md5={md5(d)}')
+    if _is_jiritsu_path(remote):
+        resp, d = read(remote)
+        if resp != 1:
+            die(f' resp={resp}')
+        part = f'{local}.part'
+        try:
+            with open(part, 'wb') as fh:
+                fh.write(d)
+            os.replace(part, local)
+        except BaseException:
+            try:
+                os.remove(part)
+            except OSError:
+                pass
+            raise
+        nbytes, digest = len(d), md5(d)
+    else:
+        resp, nbytes, digest = _stream_read_to_file(remote, local)
+        if resp != 1:
+            die(f' resp={resp}')
+    print(f'{remote} -> {local}  {nbytes}B  md5={digest}')
 
 
 def cmd_put(local, remote):
@@ -753,10 +834,33 @@ def cmd_mem():
 
 def cmd_dmesg(n=60, pattern=None):
     """pattern  usb / jiritsu / liro"""
-    code, out = sh('dmesg', timeout=40)
-    lines = out.rstrip('\n').split('\n')
-    if pattern:
-        lines = [l for l in lines if pattern.lower() in l.lower()]
+    n = int(n)
+    if not pattern:
+        if n > 0:
+            code, out = sh(f'dmesg | tail -n {max(1, n)}', timeout=40)
+            if code != 0 or ('tail' in out and 'not found' in out):
+                code, out = sh('dmesg', timeout=40)
+        else:
+            code, out = sh('dmesg', timeout=40)
+        lines = out.rstrip('\n').split('\n')
+    else:
+        pat_low = pattern.lower()
+        lines = None
+        if '\n' not in pattern:
+            quoted = "'" + pattern.replace("'", "'\"'\"'") + "'"
+            code, out = sh(f'dmesg | grep -i -F -- {quoted}', timeout=40)
+            if code == 1 and not out.strip():
+                lines = []
+            elif code == 0 and not ('grep' in out and 'not found' in out):
+                if out == '':
+                    lines = []
+                else:
+                    cand = out.rstrip('\n').split('\n')
+                    if all(pat_low in l.lower() for l in cand):
+                        lines = cand
+        if lines is None:
+            code, out = sh('dmesg', timeout=40)
+            lines = [l for l in out.rstrip('\n').split('\n') if pat_low in l.lower()]
         print(f' "{pattern}" {len(lines)} ')
     for line in lines[-n:]:
         print(line)
@@ -774,9 +878,16 @@ def cmd_mount(args):
         dev = '/dev/' + dev
 
     #  2KB 
-    _sh(f'mkdir -p {STAGE}', quiet=True)
-    _sh(f'dd if={dev} of={STAGE}/head.bin bs=1024 count=2 2>/dev/null', quiet=True)
-    resp, head = read(f'{STAGE}/head.bin')
+    probe = f'{REMOTE_DIR}/_mhead.bin'
+    try:
+        _sh(f'dd if={dev} of={probe} bs=1024 count=2 2>/dev/null', quiet=True)
+        resp, head = read(probe)
+    finally:
+        if _conn is not None or 'connect_hardened' not in getattr(getattr(C, '__code__', None), 'co_names', ()):
+            try:
+                C().delete_file(probe)
+            except Exception:
+                pass
     if resp != 1:
         die(f' {dev} ')
 
@@ -791,9 +902,7 @@ def cmd_mount(args):
     opts = 'rw,sync' if rw else 'ro'
     print(f'{dev} -> {mnt}  ={fstype} ={opts}'
           + ('' if rw else '    --rw'))
-    code, out = _sh(f'mkdir -p {mnt} && mount -t {fstype} -o {opts} {dev} {mnt}')
-    if code == 0:
-        _sh(f'ls {mnt}')
+    _sh(f'mkdir -p {mnt} && mount -t {fstype} -o {opts} {dev} {mnt} && ls {mnt}')
 
 
 def cmd_umount(mnt):
@@ -1078,42 +1187,66 @@ def cmd_hex(remote, offset=0, length=256):
 
 def cmd_pull(remote_dir, local_dir):
     """tar """
+    import io
+    import tarfile
     os.makedirs(local_dir, exist_ok=True)
     tgz = f'{STAGE}/pull.tgz'
-    _sh(f'mkdir -p {STAGE}', quiet=True)
     print(f' {remote_dir} ...')
-    code, out = sh(f'cd {remote_dir} && tar czf {tgz} . 2>&1; echo RC=$?', timeout=180)
-    if 'RC=0' not in out:
-        die(f': {out[-200:]}')
-    resp, d = read(tgz)
-    if resp != 1:
-        die('')
-    p = os.path.join(local_dir, '_pull.tgz')
-    open(p, 'wb').write(d)
-    import tarfile
-    with tarfile.open(p, 'r:gz') as t:
+    try:
+        code, out = sh(f'mkdir -p {STAGE} && cd {remote_dir} && tar czf {tgz} . 2>&1; echo RC=$?', timeout=180)
+        if 'RC=0' not in out:
+            die(f': {out[-200:]}')
+        resp, d = read(tgz)
+        if resp != 1:
+            die('')
+        with tarfile.open(fileobj=io.BytesIO(d), mode='r:gz') as t:
+            try:
+                t.extractall(local_dir, filter='data')
+            except TypeError:            # Python < 3.12  filter
+                t.extractall(local_dir)
+        print(f' {local_dir}  ({len(d)}B)')
+    finally:
         try:
-            t.extractall(local_dir, filter='data')
-        except TypeError:            # Python < 3.12  filter 
-            t.extractall(local_dir)
-    print(f' {local_dir}  ({len(d)}B)')
-    _sh(f'rm -f {tgz}', quiet=True)
+            _sh(f'rm -f {tgz}', quiet=True)
+        except Exception:
+            pass
 
 
 def cmd_push(local_dir, remote_dir):
     """"""
+    import io
     import tarfile
-    tgz = os.path.join(DATA_ROOT, '_push.tgz')
-    with tarfile.open(tgz, 'w:gz') as t:
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode='w:gz', compresslevel=1) as t:
         t.add(local_dir, arcname='.')
-    blob = open(tgz, 'rb').read()
-    _sh(f'mkdir -p {STAGE} {remote_dir}', quiet=True)
+    blob = buf.getvalue()
     remote_tgz = f'{STAGE}/push.tgz'
-    resp, _ = write(remote_tgz, blob)
+    try:
+        resp, _ = write(remote_tgz, blob)
+    except OSError:
+        resp = 0
     if resp != 1:
-        die('')
-    code, out = sh(f'cd {remote_dir} && tar xzf {remote_tgz} 2>&1; echo RC=$?', timeout=120)
-    os.remove(tgz)
+        _sh(f'mkdir -p {STAGE}', quiet=True)
+        resp, _ = write(remote_tgz, blob)
+        if resp != 1:
+            die('')
+    try:
+        code, out = sh(
+            f'mkdir -p {remote_dir} && cd {remote_dir} && tar xzf {remote_tgz} 2>&1; '
+            f'rc=$?; rm -f {remote_tgz}; echo RC=$rc',
+            timeout=120,
+        )
+    except BaseException:
+        try:
+            _sh(f'rm -f {remote_tgz}', quiet=True)
+        except Exception:
+            pass
+        raise
+    if code < 0:
+        try:
+            _sh(f'rm -f {remote_tgz}', quiet=True)
+        except Exception:
+            pass
     print(f' {remote_dir}: {out.strip()[-60:]}')
 
 
