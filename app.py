@@ -6,23 +6,142 @@ from __future__ import annotations
 import base64
 import json
 import re
-import shutil
+import threading
+import time
 from pathlib import Path
+from typing import Iterable
 import webview
 from fw203_deployer import FW203Deployer, check_camera_usb, resource_dir
 import lut_studio
 
 
+def import_lut_paths(paths: Iterable[str | Path], max_slots: int = lut_studio.ZVC_MAX_SLOTS) -> dict:
+    """Validate selected .cube/.bin paths in order and parse only trailing files needed for max_slots."""
+    try:
+        path_list = [str(p) for p in (paths or ())]
+        if not path_list:
+            return {"ok": True, "looks": [], "total_count": 0}
+
+        if len(path_list) == 1:
+            fpath = path_list[0]
+            low = fpath.lower()
+            if low.endswith(".cube"):
+                loaded = [lut_studio.parse_cube_file(fpath)]
+            elif low.endswith(".bin"):
+                lut_studio.validate_lut_file_quick(fpath)
+                loaded = lut_studio.parse_bin_file(fpath)
+            else:
+                loaded = []
+            total_count = len(loaded)
+            surviving = loaded[-max_slots:] if max_slots > 0 else []
+            return {"ok": True, "looks": surviving, "total_count": total_count}
+
+        entries: list[tuple[str, str, int]] = []
+        total_count = 0
+        for fpath in path_list:
+            low = fpath.lower()
+            if low.endswith(".cube"):
+                cnt = lut_studio.validate_lut_file_quick(fpath)
+                entries.append((fpath, "cube", cnt))
+                total_count += cnt
+            elif low.endswith(".bin"):
+                cnt = lut_studio.validate_lut_file_quick(fpath)
+                entries.append((fpath, "bin", cnt))
+                total_count += cnt
+
+        if max_slots <= 0 or not entries:
+            return {"ok": True, "looks": [], "total_count": total_count}
+
+        need = max_slots
+        start_idx = len(entries)
+        for idx in range(len(entries) - 1, -1, -1):
+            if need <= 0:
+                break
+            start_idx = idx
+            need -= entries[idx][2]
+
+        loaded = []
+        for fpath, kind, _ in entries[start_idx:]:
+            if kind == "cube":
+                loaded.append(lut_studio.parse_cube_file(fpath))
+            else:
+                loaded.extend(lut_studio.parse_bin_file(fpath))
+
+        return {
+            "ok": True,
+            "looks": loaded[-max_slots:],
+            "total_count": total_count,
+        }
+    except Exception as exc:
+        return {"ok": False, "error": str(exc)}
+
+
 class Api:
+    _LOG_COALESCE_SEC = 0.016
+    _LOG_BATCH_MAX = 64
+
     def __init__(self) -> None:
         self._window: webview.Window | None = None
+        self._log_lock = threading.Lock()
+        self._log_buf: list[str] = []
+        self._log_timer: threading.Timer | None = None
+        self._last_log_flush: float = 0.0
 
     def set_window(self, win: webview.Window) -> None:
         self._window = win
 
+    @staticmethod
+    def _emit_logs(win: webview.Window, batch: list[str]) -> None:
+        if len(batch) == 1:
+            win.evaluate_js(f"addLog({json.dumps(batch[0])})")
+        elif batch:
+            payload = json.dumps(batch)
+            win.evaluate_js(
+                f"(window.addLogs ? window.addLogs({payload}) : {payload}.forEach(m => addLog(m)))"
+            )
+
+    def _flush_logs(self) -> None:
+        with self._log_lock:
+            timer = self._log_timer
+            self._log_timer = None
+            if timer is not None:
+                timer.cancel()
+            if not self._log_buf:
+                return
+            batch = self._log_buf[:]
+            self._log_buf.clear()
+            self._last_log_flush = time.monotonic()
+        win = self._window
+        if win is not None:
+            self._emit_logs(win, batch)
+
     def _log(self, msg: str) -> None:
-        if self._window:
-            self._window.evaluate_js(f"addLog({json.dumps(str(msg))})")
+        win = self._window
+        if win is None:
+            return
+        batch: list[str] | None = None
+        with self._log_lock:
+            now = time.monotonic()
+            self._log_buf.append(str(msg))
+            elapsed = now - self._last_log_flush
+            if (elapsed >= self._LOG_COALESCE_SEC and self._log_timer is None) or (
+                len(self._log_buf) >= self._LOG_BATCH_MAX
+            ):
+                timer = self._log_timer
+                self._log_timer = None
+                if timer is not None:
+                    timer.cancel()
+                batch = self._log_buf[:]
+                self._log_buf.clear()
+                self._last_log_flush = now
+            elif self._log_timer is None:
+                delay = max(0.001, self._LOG_COALESCE_SEC - elapsed)
+                timer = threading.Timer(delay, self._flush_logs)
+                timer.daemon = True
+                self._log_timer = timer
+                timer.start()
+        if batch:
+            self._emit_logs(win, batch)
 
     def check_usb(self) -> dict:
         return check_camera_usb()
@@ -39,6 +158,7 @@ class Api:
         except Exception as exc:
             return {"ok": False, "message": str(exc)}
         finally:
+            self._flush_logs()
             if dep is not None:
                 dep.tr.reset_conn()
 
@@ -51,6 +171,7 @@ class Api:
         except Exception as exc:
             return {"ok": False, "message": str(exc)}
         finally:
+            self._flush_logs()
             if dep is not None:
                 dep.tr.reset_conn()
 
@@ -71,15 +192,8 @@ class Api:
                 file_types=("LUT Files (*.cube;*.bin)", "All files (*.*)"),
             )
             if not res:
-                return {"ok": True, "looks": []}
-            loaded = []
-            for fpath in res:
-                low = str(fpath).lower()
-                if low.endswith(".cube"):
-                    loaded.append(lut_studio.parse_cube_file(fpath))
-                elif low.endswith(".bin"):
-                    loaded.extend(lut_studio.parse_bin_file(fpath))
-            return {"ok": True, "looks": loaded}
+                return {"ok": True, "looks": [], "total_count": 0}
+            return import_lut_paths(res)
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
@@ -120,19 +234,22 @@ class Api:
             pack_files = sorted(pack_dir.glob("*.BIN")) or sorted(pack_dir.glob("*.bin"))
             if not pack_files:
                 return {"ok": False, "error": f"No .BIN packs found in {pack_dir}"}
+            staged: list[tuple[str, bytes]] = []
+            for src in pack_files:
+                data = src.read_bytes()
+                if data[:8] != lut_studio.ZVC_HDR_MAGIC:
+                    return {"ok": False, "error": f"Invalid ZVLOOK01 pack: {src.name}"}
+                staged.append((src.name, data))
             zvc_dir = drive_path / "ZVC"
             zvc_dir.mkdir(parents=True, exist_ok=True)
             copied = []
             total_bytes = 0
-            for src in pack_files:
-                with src.open("rb") as fh:
-                    if fh.read(8) != lut_studio.ZVC_HDR_MAGIC:
-                        return {"ok": False, "error": f"Invalid ZVLOOK01 pack: {src.name}"}
-                dst = zvc_dir / src.name
-                shutil.copy2(src, dst)
-                size = dst.stat().st_size
+            for name, data in staged:
+                dst = zvc_dir / name
+                dst.write_bytes(data)
+                size = len(data)
                 total_bytes += size
-                copied.append({"name": src.name, "bytes": size, "path": str(dst)})
+                copied.append({"name": name, "bytes": size, "path": str(dst)})
             return {
                 "ok": True,
                 "path": str(zvc_dir),
