@@ -1210,16 +1210,40 @@
       el.innerHTML = '';
       looks.forEach((lk, idx) => {
         const row = document.createElement('div');
-        row.className = 'lut-item' + (idx === selectedIdx ? ' active' : '');
-        row.onclick = () => { selectedIdx = idx; renderLutList(); renderPreview(); };
+        if (idx === 0) el._activeRow = null;
+        const isActive = idx === selectedIdx;
+        row.className = isActive ? 'lut-item active' : 'lut-item';
+        if (isActive) el._activeRow = row;
+        row.onclick = () => {
+          const prev = el._activeRow;
+          if (prev && prev !== row && prev.className !== 'lut-item') prev.className = 'lut-item';
+          const byIdx = el.children && el.children[selectedIdx];
+          if (byIdx && byIdx !== row && byIdx !== prev && byIdx.className !== 'lut-item') byIdx.className = 'lut-item';
+          if (row.className !== 'lut-item active') row.className = 'lut-item active';
+          el._activeRow = row;
+          selectedIdx = idx;
+          renderPreview();
+        };
         const num = String(idx + 1).padStart(2, '0');
-        row.innerHTML = `
-          <div class="lut-left">
-            <span class="lut-dot" style="background:${lk.color || '#f5a623'}"></span>
-            <span class="lut-name">${num}. ${lk.name}</span>
-          </div>
-          <button class="lut-del" title="Xóa" onclick="removeLut(event, ${idx})">×</button>
-        `;
+        const left = document.createElement('div');
+        left.className = 'lut-left';
+        const dot = document.createElement('span');
+        dot.className = 'lut-dot';
+        const rawCol = typeof lk.color === 'string' ? lk.color.trim() : '';
+        dot.style.background = (rawCol && /^[#(),.%A-Za-z0-9\s-]+$/.test(rawCol) && !/url\s*\(/i.test(rawCol)) ? rawCol : '#f5a623';
+        const nameEl = document.createElement('span');
+        nameEl.className = 'lut-name';
+        nameEl.textContent = `${num}. ${lk.name ?? ''}`;
+        left.appendChild(dot);
+        left.appendChild(nameEl);
+        const del = document.createElement('button');
+        del.className = 'lut-del';
+        del.type = 'button';
+        del.title = 'Xóa';
+        del.textContent = '×';
+        del.onclick = (ev) => removeLut(ev, idx);
+        row.appendChild(left);
+        row.appendChild(del);
         el.appendChild(row);
       });
     }
@@ -1675,15 +1699,69 @@
       document.getElementById('valSndDur').textContent = `${snd.durMs} ms`;
       document.getElementById('valSndGain').textContent = `${snd.gainDb.toFixed(1)} dB`;
       document.getElementById('valSndFade').textContent = `${snd.fadeMs} ms`;
-      rebuildSoundBin();
+      snd._dirty = true;
+      if (!snd._rafQueued) {
+        if (typeof requestAnimationFrame === 'function') {
+          snd._rafQueued = true;
+          const id = requestAnimationFrame(() => {
+            snd._rafQueued = false;
+            snd._rafId = null;
+            runSoundRebuild();
+          });
+          if (snd._rafQueued) snd._rafId = id;
+        } else {
+          runSoundRebuild();
+        }
+      }
+    }
+
+    function runSoundRebuild() {
+      if (!snd._dirty) return snd._rebuildPromise || Promise.resolve();
+      if (!snd._rebuildPromise) {
+        const p = (async () => {
+          try {
+            while (snd._dirty) {
+              snd._dirty = false;
+              await rebuildSoundBin();
+            }
+          } finally {
+            if (snd._rebuildPromise === p) snd._rebuildPromise = null;
+          }
+        })();
+        snd._rebuildPromise = p;
+      }
+      return snd._rebuildPromise;
+    }
+
+    function flushSoundRebuild() {
+      if (snd._rafQueued || snd._rafId != null) {
+        if (snd._rafId != null && typeof cancelAnimationFrame === 'function') {
+          cancelAnimationFrame(snd._rafId);
+        }
+        snd._rafQueued = false;
+        snd._rafId = null;
+      }
+      if (snd._dirty) return runSoundRebuild();
+      return snd._rebuildPromise || Promise.resolve();
+    }
+
+    function playAudioBuf(ac, buf) {
+      if (snd._activeSrc) {
+        try { snd._activeSrc.stop(); } catch (_) {}
+        try { snd._activeSrc.disconnect(); } catch (_) {}
+        snd._activeSrc = null;
+      }
+      const src = ac.createBufferSource();
+      snd._activeSrc = src;
+      src.onended = () => { if (snd._activeSrc === src) snd._activeSrc = null; };
+      src.buffer = buf; src.connect(ac.destination); src.start();
     }
 
     function playFloat(arr, rate) {
       const ac = getSndCtx();
       const buf = ac.createBuffer(1, arr.length, rate);
       buf.copyToChannel(arr, 0);
-      const src = ac.createBufferSource();
-      src.buffer = buf; src.connect(ac.destination); src.start();
+      playAudioBuf(ac, buf);
     }
 
     function playSoundOrig() {
@@ -1693,12 +1771,22 @@
       playFloat(snd.mono.slice(s0, s0 + cnt), snd.rate);
     }
 
-    function playSoundCam() {
-      if (!snd.bin) return;
-      playFloat(decodeSonySds(snd.bin), 24000);
+    async function playSoundCam() {
+      if (snd._rafQueued || snd._dirty || snd._rebuildPromise) await flushSoundRebuild();
+      if (!snd.bin || snd.bin.length < SDS_BLOCK) return;
+      const ac = getSndCtx();
+      let c = snd._camBufCache;
+      if (!c || c.ac !== ac || c.bin !== snd.bin || c.len !== snd.bin.length) {
+        const pcm = decodeSonySds(snd.bin);
+        const buf = ac.createBuffer(1, pcm.length, 24000);
+        buf.copyToChannel(pcm, 0);
+        c = snd._camBufCache = { ac, bin: snd.bin, len: snd.bin.length, buf };
+      }
+      playAudioBuf(ac, c.buf);
     }
 
     async function pushSoundToSD() {
+      await flushSoundRebuild();
       if (!snd.bin || !window.pywebview || !window.pywebview.api) return;
       const drive = document.getElementById('sdSelectSound').value;
       const fname = document.getElementById('sndOutName').value || '01_shutter.bin';
@@ -1709,6 +1797,7 @@
     }
 
     async function exportSoundBin() {
+      await flushSoundRebuild();
       if (!snd.bin || !window.pywebview || !window.pywebview.api) return;
       const fname = document.getElementById('sndOutName').value || '01_shutter.bin';
       const res = await window.pywebview.api.export_sound_bin(bytesToB64(snd.bin), fname);
