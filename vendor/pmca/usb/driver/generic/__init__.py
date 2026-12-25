@@ -72,10 +72,21 @@ class GenericUsbDriver(BaseUsbDriver):
 
  def __init__(self, backend):
   self.backend = backend
-  self.epIn = list(self._findEndpoints(self.USB_ENDPOINT_TYPE_BULK, self.USB_ENDPOINT_IN))
+  self._idCache = None
+  epIn = []
+  epOut = []
+  for ep in self.backend.getEndpoints():
+   if ep.bmAttributes == self.USB_ENDPOINT_TYPE_BULK:
+    addr = ep.bEndpointAddress
+    direction = addr & self.USB_ENDPOINT_MASK
+    if direction == self.USB_ENDPOINT_IN:
+     epIn.append(addr)
+    elif direction == self.USB_ENDPOINT_OUT:
+     epOut.append(addr)
+  self.epIn = epIn
   if not self.epIn:
    raise Exception('No in endpoint found')
-  self.epOut = list(self._findEndpoints(self.USB_ENDPOINT_TYPE_BULK, self.USB_ENDPOINT_OUT))
+  self.epOut = epOut
   if not self.epOut:
    raise Exception('No out endpoint found')
 
@@ -85,10 +96,15 @@ class GenericUsbDriver(BaseUsbDriver):
     yield ep.bEndpointAddress
 
  def reset(self):
+  self._idCache = None
   self.backend.reset()
 
  def getId(self):
-  return self.backend.getId()
+  cached = getattr(self, '_idCache', None)
+  if cached is None:
+   cached = self.backend.getId()
+   self._idCache = cached
+  return cached
 
  def read(self, length, ep=0, timeout=None):
   return self.backend.read(self.epIn[ep], length, timeout)
