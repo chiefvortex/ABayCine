@@ -163,43 +163,93 @@ class Api:
 
     # --- Shutter Sound Studio API (Sony SDS ADPCM -> SD:/SOUNDS/*.bin) ---
     def _clean_sound_name(self, filename: str) -> str:
-        name = re.sub(r"[^A-Za-z0-9_.-]+", "_", Path(filename or "01_shutter.bin").name).strip("_")
+        raw_name = Path(str(filename or "").replace("\\", "/")).name
+        name = re.sub(r"[^A-Za-z0-9_.-]+", "_", raw_name).strip("._")
+        if raw_name.strip().lower().endswith(".bin") and name.lower() == "bin":
+            name = ""
+        elif name.lower().endswith(".bin"):
+            stem = name[:-4].strip("._")
+            name = (stem + name[-4:]) if stem else ""
         if not name:
             name = "01_shutter.bin"
-        if not name.lower().endswith(".bin"):
+        elif not name.lower().endswith(".bin"):
             name += ".bin"
         return name
+
+    @staticmethod
+    def _decode_and_validate_sds(b64_data: str) -> bytes:
+        if not isinstance(b64_data, (str, bytes)):
+            raise ValueError("Invalid base64 SDS payload: expected string.")
+        try:
+            raw = base64.b64decode(b64_data, validate=True)
+        except Exception as exc:
+            raise ValueError(f"Invalid base64 SDS payload: {exc}") from exc
+        n = len(raw)
+        if n <= 0 or n > 0x7300:
+            raise ValueError(f"Invalid SDS size ({n} B, max 29440 B).")
+        if n % 32 != 0:
+            raise ValueError(f"Invalid SDS alignment ({n} B; must be a multiple of 32 B).")
+        if n % 512 == 0:
+            raise ValueError(f"Invalid SDS sector size ({n} B; exact 512 B multiples are rejected by ShutterSound.mod).")
+        return raw
+
+    @staticmethod
+    def _atomic_write_bytes(out_path: Path, data: bytes) -> None:
+        import errno
+        import os
+
+        tmp_path = out_path.parent / f".{out_path.name}.{os.getpid()}.{os.urandom(4).hex()}.tmp"
+        replaced = False
+        try:
+            with tmp_path.open("wb") as fh:
+                fh.write(data)
+                fh.flush()
+                try:
+                    os.fsync(fh.fileno())
+                except OSError as exc:
+                    if exc.errno != errno.EINVAL:
+                        raise
+            os.replace(tmp_path, out_path)
+            replaced = True
+        finally:
+            if not replaced:
+                try:
+                    tmp_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
 
     def push_sound_to_sd(self, b64_data: str, drive: str, filename: str = "01_shutter.bin") -> dict:
         try:
             if not drive:
                 return {"ok": False, "error": "No SD drive selected."}
-            raw = base64.b64decode(b64_data)
-            if not raw or len(raw) > 0x7300:
-                return {"ok": False, "error": f"Invalid SDS size ({len(raw)} B, max 29440 B)."}
-            snd_dir = Path(drive) / "SOUNDS"
+            raw = self._decode_and_validate_sds(b64_data)
+            drive_path = Path(drive)
+            if not drive_path.exists() or not drive_path.is_dir():
+                return {"ok": False, "error": f"SD drive not found: {drive}"}
+            snd_dir = drive_path / "SOUNDS"
             snd_dir.mkdir(parents=True, exist_ok=True)
             out_path = snd_dir / self._clean_sound_name(filename)
-            out_path.write_bytes(raw)
+            self._atomic_write_bytes(out_path, raw)
             return {"ok": True, "path": str(out_path), "bytes": len(raw)}
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
 
     def export_sound_bin(self, b64_data: str, filename: str = "01_shutter.bin") -> dict:
-        if not self._window:
+        win = self._window
+        if not win:
             return {"ok": False, "error": "Window not ready"}
         try:
-            raw = base64.b64decode(b64_data)
-            fname = self._clean_sound_name(filename)
-            out = self._window.create_file_dialog(
+            raw = self._decode_and_validate_sds(b64_data)
+            out = win.create_file_dialog(
                 webview.SAVE_DIALOG,
-                save_filename=fname,
+                save_filename=self._clean_sound_name(filename),
                 file_types=("Sony SDS Sound (*.bin)",),
             )
             if not out:
                 return {"ok": True, "cancelled": True}
-            out_path = Path(out[0] if isinstance(out, (list, tuple)) else out)
-            out_path.write_bytes(raw)
+            target = out[0] if isinstance(out, (list, tuple)) else out
+            out_path = Path(target)
+            self._atomic_write_bytes(out_path, raw)
             return {"ok": True, "path": str(out_path), "bytes": len(raw)}
         except Exception as exc:
             return {"ok": False, "error": str(exc)}
