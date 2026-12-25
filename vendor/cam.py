@@ -1242,40 +1242,376 @@ def cmd_snapshot():
 
 def cmd_watch(cmdstr, interval=2.0, times=10):
     """"""
-    for i in range(times):
+    times = int(times)
+    interval = float(interval)
+    if times <= 0:
+        return
+    if times == 1:
         code, out = sh(cmdstr)
-        print(f'--- [{i+1}/{times}] exit={code} ---')
+        print(f'--- [1/1] exit={code} ---')
         sys.stdout.write(out)
-        if i + 1 < times:
-            time.sleep(interval)
+        sys.stdout.flush()
+        return
+
+    j = C()
+    ensure_mount()
+    nonce = os.urandom(6).hex()
+    stop_path = f'{REMOTE_DIR}/.ws_{nonce}'
+    sleep_cmd = _watch_sleep_cmd(interval)
+    script = (
+        '#!/bin/sh\n'
+        f'STOP={stop_path}\n'
+        'trap \'busybox rm -f "$STOP" 2>/dev/null || rm -f "$STOP"\' EXIT\n'
+        '_i=1\n'
+        f'while [ "$_i" -le {times} ]; do\n'
+        '[ -f "$STOP" ] && exit 0\n'
+        f'echo "__CAM_WB_{nonce}_${{_i}}__"\n'
+        '(\n'
+        f'{cmdstr}\n'
+        ') 2>&1\n'
+        '_rc=$?\n'
+        f'echo "__CAM_WE_{nonce}_${{_i}}__:$_rc"\n'
+        f'if [ "$_i" -lt {times} ]; then\n'
+        '[ -f "$STOP" ] && exit 0\n'
+        f'{sleep_cmd}'
+        'fi\n'
+        '_i=$((_i + 1))\n'
+        'done\n'
+    )
+    script_bytes = script.encode('utf-8')
+    try:
+        j.delete_file(R_OUT)
+    except Exception:
+        pass
+
+    w_resp, _ = write(R_RUN, script_bytes)
+    if w_resp != 1 and globals().get('_mounted_conn') is j:
+        globals()['_mounted_conn'] = None
+        ensure_mount()
+        w_resp, _ = write(R_RUN, script_bytes)
+
+    next_idx = 1
+    cursor = 0
+    started = False
+    dispatched = False
+    last_emit = None
+    try:
+        if w_resp == 1:
+            try:
+                st, _ = deploy_payload(0)
+            except Exception:
+                st = -1
+            if isinstance(st, int) and st == 0:
+                dispatched = True
+                t0 = time.monotonic()
+                tick_deadline = t0 + max(25.0, max(0.0, interval) + 25.0)
+                poll_delay = 0.02
+                tried = 0
+                errors = 0
+                while next_idx <= times:
+                    time.sleep(poll_delay)
+                    poll_delay = min(poll_delay * 1.5, 0.08)
+                    try:
+                        st_r, d = C().read_file(R_OUT)
+                        errors = 0
+                    except Exception:
+                        errors += 1
+                        if errors == 2 and _reconnect():
+                            errors = 0
+                            continue
+                        if errors >= 4:
+                            break
+                        time.sleep(0.2)
+                        continue
+
+                    if st_r == 0 and d:
+                        text = d.decode('utf-8', 'replace')
+                        emitted = False
+                        while next_idx <= times:
+                            b_mark = f'__CAM_WB_{nonce}_{next_idx}__'
+                            e_mark = f'__CAM_WE_{nonce}_{next_idx}__:'
+                            saw_b, parsed = _extract_framed(text, b_mark, e_mark, cursor)
+                            if saw_b:
+                                started = True
+                            if parsed is None:
+                                break
+                            code, out, cursor = parsed
+                            print(f'--- [{next_idx}/{times}] exit={code} ---')
+                            sys.stdout.write(out)
+                            sys.stdout.flush()
+                            next_idx += 1
+                            emitted = True
+                            last_emit = time.monotonic()
+                        if emitted:
+                            poll_delay = 0.02
+                            tick_deadline = time.monotonic() + max(
+                                25.0, max(0.0, interval) + 25.0
+                            )
+                            if next_idx > times:
+                                break
+
+                    now = time.monotonic()
+                    if not started:
+                        if now - t0 > 1.0 and tried == 0:
+                            tried = 1
+                            try:
+                                deploy_payload(pad=4)
+                            except Exception:
+                                pass
+                            poll_delay = 0.02
+                        elif now - t0 > 2.0:
+                            break
+                    elif now >= tick_deadline:
+                        break
+    finally:
+        if dispatched and next_idx <= times:
+            try:
+                C().write_file(stop_path, b'1')
+            except Exception:
+                pass
+
+    if next_idx <= times:
+        if last_emit is not None and interval > 0:
+            rem_sleep = interval - (time.monotonic() - last_emit)
+            if rem_sleep > 0:
+                time.sleep(rem_sleep)
+        while next_idx <= times:
+            code, out = sh(cmdstr)
+            print(f'--- [{next_idx}/{times}] exit={code} ---')
+            sys.stdout.write(out)
+            sys.stdout.flush()
+            if next_idx < times and interval > 0:
+                time.sleep(interval)
+            next_idx += 1
+        if dispatched and not started:
+            try:
+                C().delete_file(stop_path)
+            except Exception:
+                pass
+
+
+def _watch_sleep_cmd(interval):
+    if interval <= 0:
+        return ''
+    usec = max(1, int(round(interval * 1000000)))
+    sec = f'{interval:.6f}'.rstrip('0').rstrip('.') or '0'
+    isec = max(1, int(round(interval))) if interval >= 0.5 else 0
+    return (f'busybox usleep {usec} 2>/dev/null || usleep {usec} 2>/dev/null '
+            f'|| sleep {sec} 2>/dev/null || sleep {isec}\n')
+
+
+def _extract_framed(text, b_mark, e_mark, start=0):
+    b_idx = text.find(b_mark, start)
+    if b_idx < 0:
+        return False, None
+    after_b = b_idx + len(b_mark)
+    if text[after_b:after_b + 2] == '\r\n':
+        body_start = after_b + 2
+    elif text[after_b:after_b + 1] == '\n':
+        body_start = after_b + 1
+    else:
+        return True, None
+    e_idx = text.find(e_mark, body_start)
+    if e_idx < 0:
+        return True, None
+    code_start = e_idx + len(e_mark)
+    nl_idx = text.find('\n', code_start)
+    if nl_idx < 0:
+        return True, None
+    try:
+        code = int(text[code_start:nl_idx].strip())
+    except ValueError:
+        code = -1
+    return True, (code, text[body_start:e_idx], nl_idx + 1)
 
 
 # ----------------  ----------------
 
+_SHELL_IDLE_SEC = 300.0
+
+
 def cmd_shell():
     """ shell"""
-    C()
+    j = C()
     ensure_mount()
     print(' shellexit  Ctrl-D ')
+    sid = os.urandom(6).hex()
+    w_script = f'{REMOTE_DIR}/.shw_{sid}.sh'
+    w_rdy = f'{REMOTE_DIR}/.shr_{sid}'
+    w_stage = f'{REMOTE_DIR}/.shi_{sid}'
+    w_run = f'{REMOTE_DIR}/.shc_{sid}'
+    w_tmp = f'{REMOTE_DIR}/.sht_{sid}'
+    w_out = f'{REMOTE_DIR}/.sho_{sid}'
+    max_idle = max(5, int(round(_SHELL_IDLE_SEC / 0.015)))
+    worker_body = (
+        '#!/bin/sh\n'
+        f'SID={sid}\n'
+        f'SELF={w_script}\n'
+        f'RDY={w_rdy}\n'
+        f'STAGE={w_stage}\n'
+        f'RUN={w_run}\n'
+        f'TMP={w_tmp}\n'
+        f'OUT={w_out}\n'
+        f'MAX_IDLE={max_idle}\n'
+        '_rm() { busybox rm -f "$@" 2>/dev/null || rm -f "$@"; }\n'
+        '_mv() { busybox mv -f "$1" "$2" 2>/dev/null || mv -f "$1" "$2"; }\n'
+        'trap \'_rm "$STAGE" "$RUN" "$TMP" "$OUT" "$SELF" "$RDY"\' EXIT\n'
+        'echo ok > "$RDY"\n'
+        '_idle=0\n'
+        'while [ -f "$RDY" ]; do\n'
+        '  if [ -f "$STAGE" ]; then\n'
+        '    _hdr=""\n'
+        '    _last=""\n'
+        '    while IFS= read -r _ln; do\n'
+        '      [ -z "$_hdr" ] && _hdr="$_ln"\n'
+        '      _last="$_ln"\n'
+        '    done < "$STAGE"\n'
+        '    case "$_hdr" in\n'
+        '      __EXIT__|__EXIT__:*)\n'
+        '        exit 0\n'
+        '        ;;\n'
+        '      "#__CAM_REQ_${SID}_"*__)\n'
+        '        _seq=${_hdr#"#__CAM_REQ_${SID}_"}\n'
+        '        _seq=${_seq%__}\n'
+        '        if [ "$_last" = "#__CAM_END_${SID}_${_seq}__" ]; then\n'
+        '          _mv "$STAGE" "$RUN" || continue\n'
+        '          _rm "$OUT"\n'
+        '          echo "__CAM_SB_${SID}_${_seq}__" > "$TMP"\n'
+        '          ( /bin/sh "$RUN" ) >> "$TMP" 2>&1\n'
+        '          _rc=$?\n'
+        '          echo "__CAM_SE_${SID}_${_seq}__:$_rc" >> "$TMP"\n'
+        '          _rm "$RUN"\n'
+        '          _mv "$TMP" "$OUT"\n'
+        '          _idle=0\n'
+        '          continue\n'
+        '        fi\n'
+        '        ;;\n'
+        '    esac\n'
+        '  fi\n'
+        '  if busybox usleep 15000 2>/dev/null || usleep 15000 2>/dev/null || sleep 0.015 2>/dev/null; then\n'
+        '    _idle=$((_idle + 1))\n'
+        '  else\n'
+        '    sleep 1\n'
+        '    _idle=$((_idle + 67))\n'
+        '  fi\n'
+        '  [ "$_idle" -ge "$MAX_IDLE" ] && exit 0\n'
+        'done\n'
+    ).encode('utf-8')
+    launcher = f'#!/bin/sh\n/bin/sh {w_script} >/dev/null 2>&1 </dev/null &\n'.encode('utf-8')
+
+    boot_attempted = False
+    worker_ok = False
     n = 0
-    while True:
+    try:
         try:
-            line = input('cam> ')
-        except (EOFError, KeyboardInterrupt):
-            print()
-            break
-        line = line.strip()
-        if not line:
-            continue
-        if line in ('exit', 'quit'):
-            break
-        n += 1
-        code, out = sh(line, timeout=180)
-        sys.stdout.write(out)
-        if out and not out.endswith('\n'):
-            sys.stdout.write('\n')
-        print(f'[exit={code}]')
-    print(f'{n} ')
+            w_st, _ = write(w_script, worker_body)
+            if w_st != 1 and globals().get('_mounted_conn') is j:
+                globals()['_mounted_conn'] = None
+                ensure_mount()
+                w_st, _ = write(w_script, worker_body)
+            if w_st == 1:
+                boot_attempted = True
+                r_st, _ = write(R_RUN, launcher)
+                if r_st == 1:
+                    p_st, _ = deploy_payload(0)
+                    if isinstance(p_st, int) and p_st == 0:
+                        bt0 = time.monotonic()
+                        bpoll = 0.01
+                        btried = 0
+                        while time.monotonic() - bt0 < 1.5:
+                            time.sleep(bpoll)
+                            bpoll = min(bpoll * 1.5, 0.05)
+                            st_rdy, d_rdy = C().read_file(w_rdy)
+                            if st_rdy == 0 and d_rdy:
+                                worker_ok = True
+                                break
+                            if time.monotonic() - bt0 > 0.75 and btried == 0:
+                                btried = 1
+                                deploy_payload(pad=4)
+                                bpoll = 0.01
+        except Exception:
+            worker_ok = False
+
+        while True:
+            try:
+                line = input('cam> ')
+            except (EOFError, KeyboardInterrupt):
+                print()
+                break
+            line = line.strip()
+            if not line:
+                continue
+            if line in ('exit', 'quit'):
+                break
+            n += 1
+            code, out = None, None
+            if worker_ok:
+                req_blob = (
+                    f'#__CAM_REQ_{sid}_{n}__\n{line}\n\n#__CAM_END_{sid}_{n}__\n'
+                ).encode('utf-8')
+                try:
+                    st_in, _ = C().write_file(w_stage, req_blob)
+                    if st_in != 0:
+                        worker_ok = False
+                    else:
+                        ct0 = time.monotonic()
+                        cpoll = 0.01
+                        polls = 0
+                        b_mark = f'__CAM_SB_{sid}_{n}__'
+                        e_mark = f'__CAM_SE_{sid}_{n}__:'
+                        while time.monotonic() - ct0 < 180.0:
+                            time.sleep(cpoll)
+                            cpoll = min(cpoll * 1.5, 0.05)
+                            polls += 1
+                            st_out, d_out = C().read_file(w_out)
+                            if st_out == 0 and d_out:
+                                _, parsed = _extract_framed(
+                                    d_out.decode('utf-8', 'replace'), b_mark, e_mark
+                                )
+                                if parsed is not None:
+                                    code, out, _ = parsed
+                                    break
+                            if polls % 20 == 0:
+                                st_chk, _ = C().read_file(w_rdy)
+                                if st_chk != 0:
+                                    worker_ok = False
+                                    break
+                        else:
+                            code = -2
+                            out = ' 180s\n'
+                            worker_ok = False
+                except Exception:
+                    worker_ok = False
+
+            if code is None:
+                code, out = sh(line, timeout=180)
+            sys.stdout.write(out)
+            if out and not out.endswith('\n'):
+                sys.stdout.write('\n')
+            print(f'[exit={code}]')
+        print(f'{n} ')
+    finally:
+        if boot_attempted:
+            try:
+                C().write_file(w_stage, b'__EXIT__\n')
+            except Exception:
+                pass
+            rdy_gone = False
+            if worker_ok:
+                for _ in range(4):
+                    time.sleep(0.015)
+                    try:
+                        if C().read_file(w_rdy)[0] != 0:
+                            rdy_gone = True
+                            break
+                    except Exception:
+                        break
+            if not rdy_gone:
+                for p in (w_rdy, w_run, w_tmp, w_out, w_script, w_stage):
+                    try:
+                        C().delete_file(p)
+                    except Exception:
+                        pass
 
 
 def cmd_spawn(cmdstr, log='/log/camtool/spawn.log'):
