@@ -105,6 +105,9 @@ def _adapt_zvc_sd_for_host(src: str) -> str:
     i1 = src.find("static void zsd_zero(")
     if i0 < 0 or i1 < 0 or i1 <= i0:
         raise RuntimeError("Unexpected syscall section in zvc_sd.h")
+    g0 = src.find("#ifndef ZSD_CUSTOM_SYSCALLS")
+    if 0 <= g0 < i0:
+        i0 = g0
 
     host_zsd_sc = """
 long mock_zsd_sc(long nr, long a0, long a1, long a2, long a3, long a4);
