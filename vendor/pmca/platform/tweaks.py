@@ -175,7 +175,5 @@ class TweakInterface:
 
  def apply(self):
   if self.backupPatch:
-   patch = BackupPatchDataInterface(self.backend)
-   patch.setPatch(self.backupPatch.getPatch())
-   patch.setProtection(True)
-   patch.apply()
+   self.backupPatch.setProtection(True)
+   self.backupPatch.apply()

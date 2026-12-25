@@ -53,7 +53,8 @@ class UsbBackend(BaseUsbBackend):
 
  def __init__(self, device):
   self.dev = device
-  self.dev.default_timeout = 5000
+  if not getattr(device, 'default_timeout', None):
+   self.dev.default_timeout = 5000
 
  def __del__(self):
   usb.util.dispose_resources(self.dev)

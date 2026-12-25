@@ -84,7 +84,7 @@ class BackupFile:
  def _calcChecksum(self):
   self.file.seek(0)
   data = self.file.read(self.size)
-  return sum(bytearray(data[:0x20] + data[0x24:]))
+  return sum(data) - sum(data[0x20:0x24])
 
  def updateChecksum(self):
   self._write32(0x20, self._calcChecksum())
