@@ -867,11 +867,11 @@
               <div class="sliders">
                 <div class="sl-grp">
                   <label><span>Strength (Độ đậm)</span><b id="valStr">100%</b></label>
-                  <input id="slStr" type="range" min="0" max="100" value="100" oninput="renderPreview()" />
+                  <input id="slStr" type="range" min="0" max="100" value="100" oninput="schedulePreview()" />
                 </div>
                 <div class="sl-grp">
                   <label><span>A/B Split Ratio</span><b id="valSplit">50%</b></label>
-                  <input id="slSplit" type="range" min="0" max="100" value="50" oninput="renderPreview()" />
+                  <input id="slSplit" type="range" min="0" max="100" value="50" oninput="schedulePreview()" />
                 </div>
               </div>
             </div>
@@ -1332,26 +1332,32 @@
       }
     }
 
-    function applyLutRgb(r, g, b, lk, str) {
-      const m = lk.matrix;
-      const gam = lk.gamma;
-      const nr = r / 255, ng = g / 255, nb = b / 255;
-      let mr = (m[0] * nr + m[1] * ng + m[2] * nb) / 1024;
-      let mg = (m[3] * nr + m[4] * ng + m[5] * nb) / 1024;
-      let mb = (m[6] * nr + m[7] * ng + m[8] * nb) / 1024;
+    // Grade RGBA pixels in place, columns splitX..w. Same arithmetic as the camera
+    // look model: 3x3 matrix, 96-point gamma, then blend by strength.
+    function applyLutPixels(d, w, h, splitX, lk, str) {
+      const gam = lk.gamma, inv = 1 - str;
+      // Channel inputs are 8-bit, so every matrix product fits in a 256-entry table.
+      const t = lk.matrix.map((m) => {
+        const a = new Float64Array(256);
+        for (let v = 0; v < 256; v++) a[v] = m * (v / 255);
+        return a;
+      });
+      const [t0, t1, t2, t3, t4, t5, t6, t7, t8] = t;
       const mapG = (v) => {
-        const c = Math.max(0, Math.min(1, v));
-        const pos = c * 95;
-        const i0 = Math.floor(pos), i1 = Math.min(95, i0 + 1);
+        const pos = (v < 0 ? 0 : v > 1 ? 1 : v) * 95;
+        const i0 = Math.floor(pos), i1 = i0 < 95 ? i0 + 1 : 95;
         const f = pos - i0;
         return ((gam[i0] * (1 - f) + gam[i1] * f) / 1023) * 255;
       };
-      const or = mapG(mr), og = mapG(mg), ob = mapG(mb);
-      return [
-        Math.max(0, Math.min(255, Math.round(r * (1 - str) + or * str))),
-        Math.max(0, Math.min(255, Math.round(g * (1 - str) + og * str))),
-        Math.max(0, Math.min(255, Math.round(b * (1 - str) + ob * str))),
-      ];
+      for (let y = 0; y < h; y++) {
+        for (let i = (y * w + splitX) * 4, end = (y * w + w) * 4; i < end; i += 4) {
+          const r = d[i], g = d[i + 1], b = d[i + 2];
+          // Math.round first: a clamped array alone would round halves to even.
+          d[i] = Math.round(r * inv + mapG((t0[r] + t1[g] + t2[b]) / 1024) * str);
+          d[i + 1] = Math.round(g * inv + mapG((t3[r] + t4[g] + t5[b]) / 1024) * str);
+          d[i + 2] = Math.round(b * inv + mapG((t6[r] + t7[g] + t8[b]) / 1024) * str);
+        }
+      }
     }
 
     function drawBaseScene(ctx, w, h) {
@@ -1420,6 +1426,35 @@
       ctx.fillRect(16, h - 18, w - 32, 10);
     }
 
+    // Ungraded chart/photo pixels. Only redrawn (and read back) when the source changes.
+    let basePixels = null, basePixelsSrc = null;
+    function getBasePixels(ctx, w, h) {
+      if (basePixels && basePixelsSrc === customPhotoImg && basePixels.width === w && basePixels.height === h) {
+        return basePixels;
+      }
+      if (customPhotoImg) {
+        ctx.fillStyle = '#0a0d13';
+        ctx.fillRect(0, 0, w, h);
+        const scale = Math.max(w / customPhotoImg.width, h / customPhotoImg.height);
+        const dw = customPhotoImg.width * scale;
+        const dh = customPhotoImg.height * scale;
+        ctx.drawImage(customPhotoImg, (w - dw) / 2, (h - dh) / 2, dw, dh);
+      } else {
+        drawBaseScene(ctx, w, h);
+      }
+      basePixels = ctx.getImageData(0, 0, w, h);
+      basePixelsSrc = customPhotoImg;
+      return basePixels;
+    }
+
+    // Sliders can fire several input events per frame; render once per frame.
+    let previewQueued = false;
+    function schedulePreview() {
+      if (previewQueued) return;
+      previewQueued = true;
+      requestAnimationFrame(() => { previewQueued = false; renderPreview(); });
+    }
+
     function renderPreview() {
       if (!looks.length) return;
       const lk = looks[selectedIdx];
@@ -1435,27 +1470,10 @@
       const cv = document.getElementById('lutCanvas');
       const ctx = cv.getContext('2d');
       const w = cv.width, h = cv.height;
-      if (customPhotoImg) {
-        ctx.fillStyle = '#0a0d13';
-        ctx.fillRect(0, 0, w, h);
-        const scale = Math.max(w / customPhotoImg.width, h / customPhotoImg.height);
-        const dw = customPhotoImg.width * scale;
-        const dh = customPhotoImg.height * scale;
-        ctx.drawImage(customPhotoImg, (w - dw) / 2, (h - dh) / 2, dw, dh);
-      } else {
-        drawBaseScene(ctx, w, h);
-      }
-
       const splitX = Math.round(w * splitRatio);
-      const img = ctx.getImageData(0, 0, w, h);
-      const d = img.data;
-      for (let y = 0; y < h; y++) {
-        for (let x = splitX; x < w; x++) {
-          const i = (y * w + x) * 4;
-          const [r, g, b] = applyLutRgb(d[i], d[i + 1], d[i + 2], lk, str);
-          d[i] = r; d[i + 1] = g; d[i + 2] = b;
-        }
-      }
+      const base = getBasePixels(ctx, w, h);
+      const img = new ImageData(new Uint8ClampedArray(base.data), w, h);
+      applyLutPixels(img.data, w, h, splitX, lk, str);
       ctx.putImageData(img, 0, 0);
 
       if (splitOn) {
