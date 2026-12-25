@@ -55,8 +55,108 @@ class Api:
                 dep.tr.reset_conn()
 
     # --- Color & LUTs Studio API ---
+    def _look_caches(self) -> tuple[dict, dict]:
+        d = self.__dict__
+        d.setdefault("_look_uid_seq", 0)
+        return d.setdefault("_look_store", {}), d.setdefault("_rec_store", {})
+
+    def _register_looks(self, full_looks: list) -> list[dict]:
+        look_store, rec_store = self._look_caches()
+        seq = self.__dict__["_look_uid_seq"]
+        out: list[dict] = []
+        for lk in full_looks:
+            if not isinstance(lk, dict):
+                raise TypeError("Look entry must be a dict")
+            seq += 1
+            uid = seq
+            snap = {k: (list(v) if isinstance(v, list) else v) for k, v in lk.items() if k != "uid"}
+            for k in ("matrix", "chroma", "gamma", "grid"):
+                if snap.get(k) is not None and not isinstance(snap[k], list):
+                    snap[k] = list(snap[k])
+            look_store[uid] = snap
+            while len(look_store) > 512:
+                old_uid = next(iter(look_store))
+                del look_store[old_uid]
+                rec_store.pop(old_uid, None)
+            mat = snap.get("matrix")
+            gam = snap.get("gamma")
+            out.append({
+                "uid": uid,
+                "id": snap.get("id"),
+                "name": snap.get("name"),
+                "color": snap.get("color"),
+                "matrix": list(mat) if mat is not None else None,
+                "gamma": list(gam) if gam is not None else None,
+            })
+        self.__dict__["_look_uid_seq"] = seq
+        return out
+
+    def _pack_looks(self, looks: list) -> bytes:
+        if not looks:
+            return lut_studio.pack_zvlook_bin(looks)
+        import struct
+        import zlib
+
+        look_store, rec_store = self._look_caches()
+        items = looks[: lut_studio.ZVC_MAX_SLOTS]
+        resolved: list = []
+        uid_slots: list[tuple[object, dict]] = []
+        seen_ids: set[bytes] = set()
+        fast_ok = True
+
+        for item in items:
+            if not isinstance(item, dict) or "uid" not in item:
+                fast_ok = False
+                resolved.append(item)
+                continue
+            uid = item["uid"]
+            try:
+                stored = look_store.get(uid)
+            except TypeError as exc:
+                raise ValueError(f"Invalid look uid: {uid!r}") from exc
+            if stored is None:
+                raise ValueError(f"Unknown or evicted look uid: {uid!r}")
+            mutated = False
+            if len(item) > 1:
+                for k, v in item.items():
+                    if k != "uid" and (stored.get(k) != v or (k not in stored and v is not None)):
+                        mutated = True
+                        break
+            if mutated:
+                fast_ok = False
+                merged = dict(stored)
+                for k, v in item.items():
+                    if k != "uid":
+                        merged[k] = v
+                resolved.append(merged)
+                continue
+            resolved.append(stored)
+            if fast_ok:
+                sid = stored.get("id")
+                raw_id = sid.encode("ascii", errors="ignore")[:28] if isinstance(sid, str) and sid else b""
+                if not raw_id or raw_id in seen_ids:
+                    fast_ok = False
+                else:
+                    seen_ids.add(raw_id)
+                    uid_slots.append((uid, stored))
+
+        if not fast_ok:
+            return lut_studio.pack_zvlook_bin(resolved)
+
+        rec_len = lut_studio.ZVC_REC_BYTES
+        recs: list[bytes] = []
+        for uid, stored in uid_slots:
+            rec = rec_store.get(uid)
+            if rec is None:
+                rec = lut_studio.pack_zvlook_bin([stored])[20 : 20 + rec_len]
+                rec_store[uid] = rec
+            recs.append(rec)
+        hdr = lut_studio.ZVC_HDR_MAGIC + struct.pack("<III", 1, len(recs), rec_len)
+        body = hdr + b"".join(recs)
+        return body + struct.pack("<I", zlib.crc32(body) & 0xFFFFFFFF)
+
     def get_builtin_luts(self) -> list:
-        return lut_studio.get_builtin_presets()
+        return self._register_looks(lut_studio.get_builtin_presets())
 
     def list_sd_drives(self) -> list:
         return lut_studio.list_sd_drives()
@@ -87,7 +187,7 @@ class Api:
         try:
             if not drive:
                 return {"ok": False, "error": "Chưa chọn ổ thẻ nhớ SD!"}
-            raw = lut_studio.pack_zvlook_bin(looks)
+            raw = self._pack_looks(looks)
             zvc_dir = Path(drive) / "ZVC"
             zvc_dir.mkdir(parents=True, exist_ok=True)
             fname = Path(pack_name).name
@@ -147,7 +247,7 @@ class Api:
         if not self._window:
             return {"ok": False, "error": "Window not ready"}
         try:
-            raw = lut_studio.pack_zvlook_bin(looks)
+            raw = self._pack_looks(looks)
             out = self._window.create_file_dialog(
                 webview.SAVE_DIALOG,
                 save_filename="ABAYCINE.BIN",

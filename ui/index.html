@@ -1121,6 +1121,7 @@
       document.getElementById('navSound').classList.toggle('active', t === 'sound');
       if (t === 'color') {
         refreshSD();
+        renderLutList();
         renderPreview();
       } else if (t === 'sound') {
         refreshSD();
@@ -1206,6 +1207,7 @@
 
     /* ---------------- Color & LUTs Studio ---------------- */
     function renderLutList() {
+      if (!document.getElementById('tabColor').classList.contains('active')) return;
       const el = document.getElementById('lutList');
       el.innerHTML = '';
       looks.forEach((lk, idx) => {
@@ -1324,7 +1326,8 @@
 
     async function exportBin() {
       if (!window.pywebview || !window.pywebview.api) return;
-      const res = await window.pywebview.api.export_lut_bin(looks);
+      const payload = looks.map(l => (l && l.uid !== undefined) ? { uid: l.uid } : l);
+      const res = await window.pywebview.api.export_lut_bin(payload);
       if (res.ok && !res.cancelled) {
         document.getElementById('lutStatus').textContent = `✓ Đã xuất gói ZVLOOK01 (${res.bytes}B) -> ${res.path}`;
       } else if (!res.ok) {
