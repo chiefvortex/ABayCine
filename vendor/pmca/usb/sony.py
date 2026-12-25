@@ -767,8 +767,10 @@ class SonyAppInstallCamera(object):
    raise Exception('Unknown message type: 0x%x' % type)
 
  def _receiveResponse(self, type):
-  msg = None
+  import time
+  msg = self.receive()
   while msg is None:
+   time.sleep(0.01)
    msg = self.receive()
   if not isinstance(msg, type):
    raise Exception('Wrong response: %s' % str(msg))

@@ -53,7 +53,7 @@ class MscContext(BaseUsbContext):
   super(MscContext, self).__init__('Windows-MSC', USB_CLASS_MSC)
 
  def listDevices(self, vendor):
-  return (dev for dev in _listDevices() if dev.idVendor == vendor)
+  return _listDevices(vendor=vendor)
 
  def openDevice(self, device):
   return _MscDriver(device.handle)
@@ -76,18 +76,24 @@ def _getStorageNumber(path):
  CloseHandle(handle)
  return storageNumber
 
-def _listDevices():
+def _listDevices(vendor=None):
  """Lists all detected mass storage devices"""
  # Similar to what calibre does: https://github.com/kovidgoyal/calibre/blob/master/src/calibre/devices/winusb.py
- logicalDrives = dict((_getStorageNumber(l), l) for l in _listLogicalDrives())
- disks = {dev: path for dev, (id, paths) in listDeviceClass(GUID_DEVINTERFACE_DISK) for path in paths}
+ logicalDrives = None
+ disks = None
  usbDevices = dict(listDeviceClass(GUID_DEVINTERFACE_USB_DEVICE))
  for usbInst, (usbPath, _) in usbDevices.items():
+  idVendor, idProduct = parseDeviceId(usbPath)
+  if vendor is not None and idVendor != vendor:
+   continue
+  if disks is None:
+   disks = {dev: path for dev, (id, paths) in listDeviceClass(GUID_DEVINTERFACE_DISK) for path in paths}
   for diskInst in listDeviceChildren(usbInst):
    if diskInst in disks:
+    if logicalDrives is None:
+     logicalDrives = dict((_getStorageNumber(l), l) for l in _listLogicalDrives())
     storageNumber = _getStorageNumber(disks[diskInst])
     if storageNumber and storageNumber in logicalDrives:
-     idVendor, idProduct = parseDeviceId(usbPath)
      yield UsbDeviceHandle(logicalDrives[storageNumber], idVendor, idProduct)
      break# only return the first disk for every device
 
@@ -95,7 +101,25 @@ def _listDevices():
 class _MscDriver(BaseMscDriver):
  """Communicate with a USB mass storage device"""
  def __init__(self, device):
-  self.device = device
+  self.device = device if str(device).startswith('\\\\.\\') else '\\\\.\\%s' % device
+  self._handle = None
+
+ def _open(self):
+  if self._handle is None:
+   self._handle = CreateFile(self.device, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, 0, None)
+  return self._handle
+
+ def close(self):
+  if getattr(self, '_handle', None) is not None:
+   handle = self._handle
+   self._handle = None
+   CloseHandle(handle)
+
+ def __del__(self):
+  try:
+   self.close()
+  except Exception:
+   pass
 
  def _sendScsiCommand(self, command, direction, data):
   sptd = SCSI_PASS_THROUGH_DIRECT_WITH_BUFFER(sptd = SCSI_PASS_THROUGH_DIRECT(
@@ -109,9 +133,17 @@ class _MscDriver(BaseMscDriver):
    SenseInfoLength = SCSI_PASS_THROUGH_DIRECT_WITH_BUFFER.ucSenseBuf.size,
    SenseInfoOffset = SCSI_PASS_THROUGH_DIRECT_WITH_BUFFER.ucSenseBuf.offset,
   ))
-  handle = CreateFile('\\\\.\\%s' % self.device, GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, 0, None)
-  result = DeviceIoControl(handle, IOCTL_SCSI_PASS_THROUGH_DIRECT, sptd, sizeof(SCSI_PASS_THROUGH_DIRECT_WITH_BUFFER))
-  CloseHandle(handle)
+  handle = self._open()
+  try:
+   result = DeviceIoControl(handle, IOCTL_SCSI_PASS_THROUGH_DIRECT, sptd, sizeof(SCSI_PASS_THROUGH_DIRECT_WITH_BUFFER))
+  except Exception:
+   self.close()
+   handle = self._open()
+   try:
+    result = DeviceIoControl(handle, IOCTL_SCSI_PASS_THROUGH_DIRECT, sptd, sizeof(SCSI_PASS_THROUGH_DIRECT_WITH_BUFFER))
+   except Exception:
+    self.close()
+    raise
   if SCSI_PASS_THROUGH_DIRECT.from_buffer_copy(result).ScsiStatus != 0:
    sense = parseMscSense(result[SCSI_PASS_THROUGH_DIRECT_WITH_BUFFER.ucSenseBuf.offset:])
    if sense == MSC_SENSE_OK:
@@ -129,4 +161,4 @@ class _MscDriver(BaseMscDriver):
  def sendReadCommand(self, command, size):
   buffer = (c_ubyte * size)()
   status = self._sendScsiCommand(command, SCSI_IOCTL_DATA_IN, buffer)
-  return status, bytes(bytearray(buffer))
+  return status, bytes(buffer)

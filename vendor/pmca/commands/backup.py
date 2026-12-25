@@ -1,11 +1,20 @@
 from ..backup import *
 
+_HEX_ASCII_TABLE = bytes.maketrans(
+ bytes(range(256)),
+ bytes(c if 0x21 <= c <= 0x7e else 0x2e for c in range(256)),
+)
+
 def printHexDump(data, n=16, indent=0):
+ if not isinstance(data, (bytes, bytearray)):
+  data = bytes(data)
+ prefix = '%*s' % (indent, '')
+ width = n * 3
  for i in range(0, len(data), n):
-  line = bytearray(data[i:i+n])
-  hex = ' '.join('%02x' % c for c in line)
-  text = ''.join(chr(c) if 0x21 <= c <= 0x7e else '.' for c in line)
-  print('%*s%-*s %s' % (indent, '', n*3, hex, text))
+  chunk = data[i:i+n]
+  hex = chunk.hex(' ')
+  text = chunk.translate(_HEX_ASCII_TABLE).decode('ascii')
+  print('%s%-*s %s' % (prefix, width, hex, text))
 
 def printBackupCommand(file):
  """Prints all properties in a Backup.bin file"""

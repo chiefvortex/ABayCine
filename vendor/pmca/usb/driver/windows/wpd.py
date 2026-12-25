@@ -132,6 +132,12 @@ class _MtpDriver(BaseMtpDriver):
   params.SetBufferValue(WPD_PROPERTY_MTP_EXT_TRANSFER_DATA, (c_ubyte * len(data)).from_buffer_copy(data), len(data))
   return params
 
+ def _initReadDataCommand(self, command, context, lengthKey, length):
+  params = self._initCommandValues(command, context)
+  params.SetUnsignedLargeIntegerValue(lengthKey, length)
+  params.SetBufferValue(WPD_PROPERTY_MTP_EXT_TRANSFER_DATA, (c_ubyte * length)(), length)
+  return params
+
  def _send(self, params):
   result = self.device.SendCommand(0, params)
   code = result.GetErrorValue(cast(WPD_PROPERTY_COMMON_HRESULT, POINTER(tpka)))
@@ -175,8 +181,9 @@ class _MtpDriver(BaseMtpDriver):
   context = self._getContext(result)
   length = result.GetUnsignedIntegerValue(cast(WPD_PROPERTY_MTP_EXT_TRANSFER_TOTAL_DATA_SIZE, POINTER(tpka)))
 
-  params = self._initDataCommand(WPD_COMMAND_MTP_EXT_READ_DATA, context, WPD_PROPERTY_MTP_EXT_TRANSFER_NUM_BYTES_TO_READ, b'\0'*length)
+  params = self._initReadDataCommand(WPD_COMMAND_MTP_EXT_READ_DATA, context, WPD_PROPERTY_MTP_EXT_TRANSFER_NUM_BYTES_TO_READ, length)
   result = self._send(params)
   data, length = result.GetBufferValue(cast(WPD_PROPERTY_MTP_EXT_TRANSFER_DATA, POINTER(tpka)))
+  payload = b'' if not length else string_at(data, length)
 
-  return self._readResponse(context), bytes(bytearray(data[:length]))
+  return self._readResponse(context), payload

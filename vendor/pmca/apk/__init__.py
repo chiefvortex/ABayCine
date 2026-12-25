@@ -6,9 +6,12 @@ from zipfile import ZipFile
 class ApkParser:
  def __init__(self, file):
   self._file = ZipFile(file)
+  self._manifest = None
 
  def getManifest(self):
-  return minidom.parseString(AXMLPrinter(self._file.read('AndroidManifest.xml')).getBuff())
+  if self._manifest is None:
+   self._manifest = minidom.parseString(AXMLPrinter(self._file.read('AndroidManifest.xml')).getBuff())
+  return self._manifest
 
  def getPackageName(self):
   return self.getManifest().documentElement.getAttribute('package')

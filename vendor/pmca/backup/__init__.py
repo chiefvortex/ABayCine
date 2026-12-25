@@ -181,9 +181,51 @@ class BackupFile:
   self._writePropertyTable(id, attr, self._readPropertyTable(id).ptr)
 
  def listProperties(self):
+  self.file.seek(0)
+  buf = self.file.read(self.size)
+  if len(buf) < self.size:
+   raise Exception('Invalid size')
+  totalSize = self.size
+  dataOffset = self.header.dataOffset
+  numProperties = self.header.numProperties
+  subOffset = self.subsystemTableOffset
+  subStep = SubsystemTableEntry.size
+  unpackSub = SubsystemTableEntry._struct.unpack_from
+  propTableOffset = self.propertyTableOffset
+  propStep = self.PropertyTableEntry.size
+  unpackProp = self.PropertyTableEntry._struct.unpack_from
+  overStep = OversizeProperty.size
+  unpackOver = OversizeProperty._struct.unpack_from
+  varStep = VariableSizeProperty.size
+  unpackVar = VariableSizeProperty._struct.unpack_from
   for i in range(self.header.numSubsystems):
-   for j in range(self._readSubsystemTable(i).numProperties):
-    id = i << 16 | j
-    p = self._readPropertyTable(id)
-    if p.ptr != 0xffffffff:
-     yield id, self.getProperty(id)
+   subNum, subPtr = unpackSub(buf, subOffset + i * subStep)
+   if subPtr + subNum > numProperties:
+    raise Exception('Invalid subsystem')
+   idBase = i << 16
+   propBase = propTableOffset + subPtr * propStep
+   for j in range(subNum):
+    attr, ptr = unpackProp(buf, propBase + j * propStep)
+    if ptr == 0xffffffff:
+     continue
+    size = ptr >> 24
+    maxSize = size
+    offset = ptr & 0xffffff
+    if offset < dataOffset:
+     raise Exception('Invalid offset')
+    if size == 0xff:
+     if offset + overStep > totalSize:
+      raise Exception('Invalid size')
+     (size,) = unpackOver(buf, offset)
+     maxSize = size
+     offset += overStep
+    elif size == 0:
+     if offset + varStep > totalSize:
+      raise Exception('Invalid size')
+     size, maxSize = unpackVar(buf, offset)
+     offset += varStep
+    if size > maxSize or offset + maxSize > totalSize:
+     raise Exception('Invalid size')
+    data = buf[offset:offset + size]
+    resetData = buf[offset + maxSize:offset + maxSize + size] if attr & 0x74 else None
+    yield idBase | j, BackupProperty(attr, data, resetData)

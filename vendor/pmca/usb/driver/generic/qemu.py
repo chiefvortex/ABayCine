@@ -114,17 +114,21 @@ class UsbBackend(BaseUsbBackend):
   self.socket = socket
 
  def _req(self, ep, outData=b'', inLength=0, flags=0):
-  inData = b''
-  l = inLength if ep & self.DIR_IN else len(outData)
+  isIn = bool(ep & self.DIR_IN)
+  parts = []
+  outView = None if isIn else memoryview(outData)
+  outTotal = 0 if isIn else len(outView)
+  l = inLength if isIn else outTotal
 
   while True:
    request = TcpUsbHeader.pack(flags=flags, ep=ep, length=l)
 
    for i in range(100):
-    time.sleep(.01)
+    if i > 0:
+     time.sleep(.01)
     self.socket.sendall(request)
-    if not (ep & self.DIR_IN):
-     self.socket.sendall(outData[-l:])
+    if not isIn:
+     self.socket.sendall(outView[outTotal - l:])
     response = TcpUsbHeader.unpack(self.socket.recv(TcpUsbHeader.size))
     if response.length == USB_RET_STALL:
      raise GenericUsbException()
@@ -133,14 +137,14 @@ class UsbBackend(BaseUsbBackend):
    else:
     raise Exception("USB timeout")
 
-   if ep & self.DIR_IN:
-    inData += self.socket.recv(response.length)
+   if isIn:
+    parts.append(self.socket.recv(response.length))
 
    l -= response.length
    if l == 0:
     break
 
-  return inData
+  return b''.join(parts)
 
  def _setup(self, type, request, value=0, index=0, outData=b'', inLength=0):
   l = inLength if type & self.DIR_IN else len(outData)
