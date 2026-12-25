@@ -104,18 +104,80 @@ class MtpDevice(UsbDevice):
   offset, vendorExtension = self._parseString(data, offset)
   offset += 2
 
-  offset, operationsSupported = self._parseIntArray(data, offset)
-  offset, eventsSupported = self._parseIntArray(data, offset)
-  offset, devicePropertiesSupported = self._parseIntArray(data, offset)
-  offset, captureFormats = self._parseIntArray(data, offset)
-  offset, imageFormats = self._parseIntArray(data, offset)
+  dataLen = len(data)
+  nOps = self._UNPACK_U32LE(data, offset)[0]
+  offset += 4
+  if nOps:
+   operationsSupported = set(self._unpack_from('<%dH' % nOps, data, offset))
+   offset += nOps << 1
+  else:
+   operationsSupported = set()
 
-  offset, manufacturer = self._parseString(data, offset)
-  offset, model = self._parseString(data, offset)
-  offset, version = self._parseString(data, offset)
-  offset, serial = self._parseString(data, offset)
+  for _ in (0, 1, 2, 3):
+   end = offset + 4 + (self._UNPACK_U32LE(data, offset)[0] << 1)
+   if end > dataLen:
+    raise self._struct_error('unpack_from requires a buffer of at least %d bytes' % end)
+   offset = end
 
-  return MtpDeviceInfo(manufacturer, model, serial, set(operationsSupported), vendorExtension)
+  utf16Decode = self._utf16_le_decode
+  if offset < dataLen:
+   end = offset + 1 + (data[offset] << 1)
+   if end <= dataLen:
+    if end == offset + 1 or (end == offset + 3 and not (data[offset + 1] or data[offset + 2])):
+     manufacturer = ''
+    elif not (data[end - 2] or data[end - 1]):
+     manufacturer = utf16Decode(data[offset + 1:end - 2], 'strict', True)[0]
+    else:
+     manufacturer = utf16Decode(data[offset + 1:end], 'strict', True)[0][:-1]
+    offset = end
+   else:
+    offset, manufacturer = self._parseString(data, offset)
+  else:
+   offset, manufacturer = self._parseString(data, offset)
+
+  if offset < dataLen:
+   end = offset + 1 + (data[offset] << 1)
+   if end <= dataLen:
+    if end == offset + 1 or (end == offset + 3 and not (data[offset + 1] or data[offset + 2])):
+     model = ''
+    elif not (data[end - 2] or data[end - 1]):
+     model = utf16Decode(data[offset + 1:end - 2], 'strict', True)[0]
+    else:
+     model = utf16Decode(data[offset + 1:end], 'strict', True)[0][:-1]
+    offset = end
+   else:
+    offset, model = self._parseString(data, offset)
+  else:
+   offset, model = self._parseString(data, offset)
+
+  if offset < dataLen:
+   end = offset + 1 + (data[offset] << 1)
+   if end <= dataLen:
+    offset = end
+   else:
+    offset, _ = self._parseString(data, offset)
+  else:
+   offset, _ = self._parseString(data, offset)
+
+  if offset < dataLen:
+   end = offset + 1 + (data[offset] << 1)
+   if end <= dataLen:
+    if end == offset + 1 or (end == offset + 3 and not (data[offset + 1] or data[offset + 2])):
+     serial = ''
+    elif not (data[end - 2] or data[end - 1]):
+     serial = utf16Decode(data[offset + 1:end - 2], 'strict', True)[0]
+    else:
+     serial = utf16Decode(data[offset + 1:end], 'strict', True)[0][:-1]
+   else:
+    _, serial = self._parseString(data, offset)
+  else:
+   _, serial = self._parseString(data, offset)
+
+  return MtpDeviceInfo(manufacturer, model, serial, operationsSupported, vendorExtension)
+ _UNPACK_U32LE = staticmethod(__import__('struct').Struct('<I').unpack_from)
+ _unpack_from = staticmethod(__import__('struct').unpack_from)
+ _struct_error = __import__('struct').error
+ _utf16_le_decode = staticmethod(__import__('codecs').utf_16_le_decode)
 
  def openSession(self, id=1):
   """Opens a new MTP session"""
