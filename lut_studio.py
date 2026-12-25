@@ -9,6 +9,7 @@ import math
 import os
 import struct
 import zlib
+from bisect import bisect_left, bisect_right
 from pathlib import Path
 from typing import Any
 
@@ -140,12 +141,36 @@ def _ycbcr709_to_rgb(y: float, cb: float, cr: float) -> tuple[float, float, floa
     return (r, g, b)
 
 
+def _eval_gamma96(gamma: list[int], x: float) -> float:
+    """Evaluate the 96-point hardware tone curve like applyLutRgb in ui/index.html."""
+    pos = max(0.0, min(1.0, x)) * 95
+    i0 = int(pos)
+    i1 = min(95, i0 + 1)
+    f = pos - i0
+    return (gamma[i0] * (1 - f) + gamma[i1] * f) / 1023.0
+
+
+def _invert_tone_curve(g_curve: list[float], y: float) -> float:
+    """Input in 0..1 that a non-decreasing 96-point curve maps to y (plateaus give their midpoint)."""
+    if g_curve[95] - g_curve[0] <= 1e-4:
+        return y
+    if y < g_curve[0]:
+        return 0.0
+    if y > g_curve[95]:
+        return 1.0
+    lo, hi = bisect_left(g_curve, y), bisect_right(g_curve, y)
+    if lo < hi:
+        return (lo + hi - 1) / 2 / 95
+    return (lo - 1 + (y - g_curve[lo - 1]) / (g_curve[lo] - g_curve[lo - 1])) / 95
+
+
 def _build_residual_grid(
     table: list[tuple[float, float, float]],
     size: int,
     matrix: list[int],
+    gamma: list[int],
 ) -> list[int]:
-    """Build 405-word (5x9x9) BIONZ X YCbCr residual grid from a 3D .cube LUT."""
+    """Build 405-word (5x9x9) YCbCr grid of what (matrix, then gamma) leaves of a 3D .cube LUT."""
     def clamp(v: float, lo: float, hi: float) -> float:
         return lo if v < lo else hi if v > hi else v
 
@@ -162,14 +187,14 @@ def _build_residual_grid(
                 g_in = clamp(g_in, 0.0, 1.0)
                 b_in = clamp(b_in, 0.0, 1.0)
 
-                # Evaluate 3D cube LUT and matrix prediction
+                # Evaluate 3D cube LUT and the matrix + gamma prediction
                 ro, go, bo = _trilinear(table, size, r_in, g_in, b_in)
                 mr = (matrix[0] * r_in + matrix[1] * g_in + matrix[2] * b_in) / 1024.0
                 mg = (matrix[3] * r_in + matrix[4] * g_in + matrix[5] * b_in) / 1024.0
                 mb = (matrix[6] * r_in + matrix[7] * g_in + matrix[8] * b_in) / 1024.0
-                mr = clamp(mr, 0.0, 1.0)
-                mg = clamp(mg, 0.0, 1.0)
-                mb = clamp(mb, 0.0, 1.0)
+                mr = _eval_gamma96(gamma, mr)
+                mg = _eval_gamma96(gamma, mg)
+                mb = _eval_gamma96(gamma, mb)
 
                 y_tgt, cb_tgt, cr_tgt = _rgb_to_ycbcr709(ro, go, bo)
                 y_mat, cb_mat, cr_mat = _rgb_to_ycbcr709(mr, mg, mb)
@@ -259,22 +284,30 @@ def parse_cube_file(path: str) -> dict[str, Any]:
         table = rows[: size_3d ** 3]
         # 1. Extract 96-point neutral tone curve (luma of gray ramp)
         gamma: list[int] = []
+        g_mono: list[float] = []
         for i in range(96):
             v = i / 95.0
             ro, go, bo = _trilinear(table, size_3d, v, v, v)
             lum = 0.2126 * ro + 0.7152 * go + 0.0722 * bo
             gamma.append(max(0, min(1023, int(round(lum * 1023.0)))))
-        # 2. Fit 3x3 color matrix across mid-tone chromatic cube samples
+            g_mono.append(max(lum, g_mono[-1]) if g_mono else lum)
+        # 2. Fit 3x3 color matrix across mid-tone chromatic cube samples, with the tone curve
+        #    divided out: the camera applies gamma after the matrix, so tone must live only in gamma
         s_in, s_out = [], []
         pts = (0.2, 0.4, 0.6, 0.8)
         for r in pts:
             for g in pts:
                 for b in pts:
                     s_in.append((r, g, b))
-                    s_out.append(_trilinear(table, size_3d, r, g, b))
+                    ro, go, bo = _trilinear(table, size_3d, r, g, b)
+                    s_out.append((
+                        _invert_tone_curve(g_mono, ro),
+                        _invert_tone_curve(g_mono, go),
+                        _invert_tone_curve(g_mono, bo),
+                    ))
         matrix = _fit_color_matrix(s_in, s_out)
         # 3. Build 405-word hardware residual grid (5x9x9 YCbCr) for full 3D look
-        grid = _build_residual_grid(table, size_3d, matrix)
+        grid = _build_residual_grid(table, size_3d, matrix, gamma)
         has_grid = 1 if any(grid) else 0
     elif size_1d > 1 and len(rows) >= size_1d:
         table = rows[:size_1d]

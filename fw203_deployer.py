@@ -19,6 +19,7 @@ FW203_VERSION = "39119_08.2026013101"
 SONY_VID = 0x054C
 PID_MSC = 0x0D29
 PID_SERVICE = 0x0336
+ABAYCINE_PRELOAD_LINE = "/setting/a7c_boot/a7c_preload.so"
 
 
 def resource_dir() -> Path:
@@ -85,7 +86,8 @@ class CamTransport:
         try:
             res = self._cam.sh(cmd)
         except Exception:
-            self._cam._reconnect()
+            if not self._cam._reconnect():
+                raise RuntimeError("USB connection lost and reconnect failed")
             res = self._cam.sh(cmd)
         if isinstance(res, tuple):
             return (int(res[0]), str(res[1] or ""))
@@ -114,7 +116,7 @@ class FW203Deployer:
         self.tr = CamTransport()
 
     def verify_fw203(self) -> str:
-        ver = self.tr.read_file("/version.txt").decode("ascii", errors="ignore").strip()
+        ver = self.tr.read_file("/version.txt").decode("utf-8", errors="replace").strip()
         if ver != FW203_VERSION:
             raise RuntimeError(
                 f"Only Sony a7C FW 2.03 ({FW203_VERSION}) is supported. Detected: {ver or 'Unknown'}"
@@ -129,12 +131,30 @@ class FW203Deployer:
         if rc != 0 or actual != expected:
             raise RuntimeError(f"MD5 mismatch at {remote_path}: {actual} != {expected}")
 
+    def _run_checked(self, cmd: str, what: str) -> str:
+        rc, out = self.tr.run_sh(cmd)
+        if rc != 0:
+            raise RuntimeError(f"{what} failed (rc={rc}): {out.strip()}")
+        return out
+
+    def _read_preload_checked(self) -> tuple[bool, list[str]]:
+        """Read /etc/ld.so.preload as (present, non-empty lines). Raises if the state is unknown."""
+        out = self._run_checked(
+            "if [ -e /etc/ld.so.preload ]; then echo PRESENT; busybox cat /etc/ld.so.preload; "
+            "else echo ABSENT; fi",
+            "Reading /etc/ld.so.preload",
+        )
+        lines = [line.strip() for line in out.splitlines() if line.strip()]
+        if not lines or lines[0] not in ("PRESENT", "ABSENT"):
+            raise RuntimeError(f"Reading /etc/ld.so.preload gave no usable answer: {out.strip()}")
+        return lines[0] == "PRESENT", lines[1:]
+
     def _ensure_tmp_bt(self) -> None:
-        self.tr.run_sh("mkdir -p /tmp_bt /tmp_bt/mlv2 /tmp_bt/mods")
+        self._run_checked("mkdir -p /tmp_bt /tmp_bt/mlv2 /tmp_bt/mods", "Creating /tmp_bt")
         _, out = self.tr.run_sh("mount | grep /tmp_bt || true")
         if "/tmp_bt" not in out:
-            self.tr.run_sh("mount -t tmpfs -o size=32M tmpfs /tmp_bt")
-            self.tr.run_sh("mkdir -p /tmp_bt/mlv2 /tmp_bt/mods")
+            self._run_checked("mount -t tmpfs -o size=32M tmpfs /tmp_bt", "Mounting /tmp_bt")
+            self._run_checked("mkdir -p /tmp_bt/mlv2 /tmp_bt/mods", "Creating /tmp_bt folders")
 
     def install_ram(self) -> str:
         self.log("Verifying Sony a7C FW 2.03...")
@@ -160,7 +180,7 @@ class FW203Deployer:
             data = (self.payload_dir / local_name).read_bytes()
             self._write_checked(remote_path, data)
 
-        self.tr.run_sh("busybox chmod 700 /tmp_bt/mlv2_guard")
+        self._run_checked("busybox chmod 700 /tmp_bt/mlv2_guard", "chmod mlv2_guard")
 
         self.log("Loading color LUT driver zvc_fl4.ko (CPU 0)...")
         ins_rc, ins_out = self.tr.run_sh(
@@ -180,26 +200,27 @@ class FW203Deployer:
 
         self.log("Checking mlv2_guard state...")
         time.sleep(0.3)
-        _, chk_out = self.tr.run_sh("/tmp_bt/mlv2_guard check /tmp_bt/mlv2.req 2>&1")
+        chk_rc, chk_out = self.tr.run_sh("/tmp_bt/mlv2_guard check /tmp_bt/mlv2.req 2>&1")
         if "not found" in chk_out.lower():
             raise RuntimeError(
                 "Camera rebooted mid-deploy (/tmp_bt RAM wiped). "
                 "Unplug USB -> Power ON to Live View 3s -> Plug USB -> Click Deploy again!"
             )
-        if "MLV2_RESULT=0" not in chk_out:
+        if chk_rc != 0 or "MLV2_RESULT=0" not in chk_out:
             time.sleep(0.6)
-            _, chk_out = self.tr.run_sh("/tmp_bt/mlv2_guard check /tmp_bt/mlv2.req 2>&1")
-        if "MLV2_RESULT=0" not in chk_out:
-            raise RuntimeError(f"mlv2_guard check failed: {chk_out}")
+            chk_rc, chk_out = self.tr.run_sh("/tmp_bt/mlv2_guard check /tmp_bt/mlv2.req 2>&1")
+        if chk_rc != 0 or "MLV2_RESULT=0" not in chk_out:
+            raise RuntimeError(f"mlv2_guard check failed (rc={chk_rc}): {chk_out}")
 
         if "STATE hooks=stock" in chk_out:
             self.log("Injecting mlv2 into im.elf (install)...")
             time.sleep(0.5)
-            self.tr.run_sh(
+            self._run_checked(
                 "busybox rm -f /tmp_bt/mlv2_install.rc /tmp_bt/mlv2_install.log; "
                 "(exec </dev/null >/dev/null 2>&1 3>&- 4>&- 5>&- 6>&- 7>&- 8>&- 9>&-; "
                 "sleep 1; /tmp_bt/mlv2_guard install /tmp_bt/mlv2.req > /tmp_bt/mlv2_install.log 2>&1; "
-                "echo $? > /tmp_bt/mlv2_install.rc) &"
+                "echo $? > /tmp_bt/mlv2_install.rc) &",
+                "Launching mlv2_guard install",
             )
             deadline = time.monotonic() + 90.0
             rc_text = ""
@@ -212,20 +233,34 @@ class FW203Deployer:
             if rc_text != "0":
                 _, log_out = self.tr.run_sh("cat /tmp_bt/mlv2_install.log 2>/dev/null || true")
                 raise RuntimeError(f"mlv2_guard install failed (rc={rc_text or 'timeout'}): {log_out}")
-        else:
+        elif "STATE hooks=v2" in chk_out:
             self.log("mlv2 already active, hot-reloading CineA7C_v3.mod...")
             self._write_checked("/tmp_bt/mlv2/reload", b"CineA7C_v3.mod\n")
+        else:
+            raise RuntimeError(f"Unexpected mlv2_guard hook state (fail-closed): {chk_out}")
 
         return "Pure-RAM deploy complete! Unplug USB cable to use immediately."
 
     def install_autoboot(self) -> str:
         self.log("Verifying Sony a7C FW 2.03...")
         self.verify_fw203()
-        self._ensure_tmp_bt()
-        self.tr.run_sh("busybox rm -f /tmp_bt/mods/MenuA7C2.mod")
 
-        self.tr.run_sh(
-            "mkdir -p /setting/a7c_boot /setting/a7c_boot/sd/a7c_boot /setting/a7c_boot/sd/mods"
+        self.log("Checking for other boot hooks...")
+        _, preload = self._read_preload_checked()
+        foreign = [line for line in preload if line != ABAYCINE_PRELOAD_LINE]
+        if foreign:
+            raise RuntimeError(f"Another mod already uses /etc/ld.so.preload: {', '.join(foreign)}")
+        zvc_boot = self._run_checked(
+            "[ -e /setting/zvc/zvc-boot.sh ] && echo YES || echo NO", "Checking for zvc-boot.sh"
+        ).strip()
+        if zvc_boot != "NO":
+            raise RuntimeError(
+                f"Another boot mod is installed (/setting/zvc/zvc-boot.sh: {zvc_boot or 'unknown'})"
+            )
+
+        self._run_checked(
+            "mkdir -p /setting/a7c_boot /setting/a7c_boot/sd/a7c_boot /setting/a7c_boot/sd/mods",
+            "Creating /setting/a7c_boot",
         )
         files = [
             ("a7c_preload.so", "/setting/a7c_boot/a7c_preload.so", "644"),
@@ -247,16 +282,31 @@ class FW203Deployer:
             self.log(f"Writing {local_name} -> {remote_path}...")
             data = (self.payload_dir / local_name).read_bytes()
             self._write_checked(remote_path, data)
-            self.tr.run_sh(f"chmod {mode} {remote_path}")
+            self._run_checked(f"chmod {mode} {remote_path}", f"chmod {remote_path}")
 
         self.log("Writing /etc/ld.so.preload and syncing...")
-        self.tr.run_sh("printf '/setting/a7c_boot/a7c_preload.so\\n' > /etc/ld.so.preload")
-        self.tr.run_sh("chmod 644 /etc/ld.so.preload && sync")
+        self._write_checked("/etc/ld.so.preload", f"{ABAYCINE_PRELOAD_LINE}\n".encode("ascii"))
+        self._run_checked("chmod 644 /etc/ld.so.preload && sync", "Finalizing /etc/ld.so.preload")
         return "Auto-Boot install complete! Power off and pull battery for 5s to reboot cleanly."
 
     def restore_stock(self) -> str:
         self.log("Verifying Sony a7C FW 2.03...")
         self.verify_fw203()
         self.log("Removing /etc/ld.so.preload and /setting/a7c_boot...")
-        self.tr.run_sh("rm -f /etc/ld.so.preload && rm -rf /setting/a7c_boot && sync")
+        present, preload = self._read_preload_checked()
+        others = [line for line in preload if line != ABAYCINE_PRELOAD_LINE]
+        if not others:
+            if present:
+                self._run_checked("rm -f /etc/ld.so.preload", "Removing /etc/ld.so.preload")
+        elif others != preload:
+            self.log("Keeping other mods' entries in /etc/ld.so.preload...")
+            self._write_checked("/etc/ld.so.preload", ("\n".join(others) + "\n").encode("utf-8"))
+            self._run_checked("chmod 644 /etc/ld.so.preload", "chmod /etc/ld.so.preload")
+        self._run_checked("rm -rf /setting/a7c_boot && sync", "Removing /setting/a7c_boot")
+
+        self.log("Verifying removal...")
+        _, preload = self._read_preload_checked()
+        if any(ABAYCINE_PRELOAD_LINE in line for line in preload):
+            raise RuntimeError("Restore incomplete: /etc/ld.so.preload still loads ABayCine")
+        self._run_checked("[ ! -e /setting/a7c_boot ]", "Restore incomplete: /setting/a7c_boot check")
         return "Restored 100% factory stock! Power off and pull battery for 5s."

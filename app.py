@@ -8,6 +8,8 @@ import json
 import re
 import shutil
 from pathlib import Path
+from typing import Callable
+
 import webview
 from fw203_deployer import FW203Deployer, check_camera_usb, resource_dir
 import lut_studio
@@ -27,32 +29,25 @@ class Api:
     def check_usb(self) -> dict:
         return check_camera_usb()
 
-    def install_mod(self, mode: str) -> dict:
+    def _run_deployer(self, action: Callable[[FW203Deployer], str]) -> dict:
         dep = None
         try:
             dep = FW203Deployer(log_fn=self._log)
-            if mode == "ram":
-                msg = dep.install_ram()
-            else:
-                msg = dep.install_autoboot()
-            return {"ok": True, "message": msg}
-        except Exception as exc:
+            return {"ok": True, "message": action(dep)}
+        except (Exception, SystemExit) as exc:
+            # An escaped SystemExit would end pywebview's worker thread and leave the UI busy forever.
             return {"ok": False, "message": str(exc)}
         finally:
             if dep is not None:
                 dep.tr.reset_conn()
 
+    def install_mod(self, mode: str) -> dict:
+        return self._run_deployer(
+            lambda dep: dep.install_ram() if mode == "ram" else dep.install_autoboot()
+        )
+
     def restore_stock(self) -> dict:
-        dep = None
-        try:
-            dep = FW203Deployer(log_fn=self._log)
-            msg = dep.restore_stock()
-            return {"ok": True, "message": msg}
-        except Exception as exc:
-            return {"ok": False, "message": str(exc)}
-        finally:
-            if dep is not None:
-                dep.tr.reset_conn()
+        return self._run_deployer(lambda dep: dep.restore_stock())
 
     # --- Color & LUTs Studio API ---
     def get_builtin_luts(self) -> list:

@@ -344,5 +344,6 @@ void cine_fc_tick(struct cine_app *app);
 void cine_fc_render_legend(const struct cine_app *app, struct ui_ctx *ui);
 
 int cine_ogtag_install(struct cine_app *app);
+void cine_ogtag_teardown(struct cine_app *app);
 
 #endif /* CINE_STATE_H */

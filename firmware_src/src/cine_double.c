@@ -445,7 +445,7 @@ static int dbl_decode_16(struct jdec *d, uint8_t *strip, uint32_t w) {
     int rc = jdec_decode_mcu_row(d, strip, w);
     if (rc != 0) return rc;
     if (d->cur_mcu_y < d->mcus_y) {
-        (void)jdec_decode_mcu_row(d, strip + w * 8u * 3u, w);
+        return jdec_decode_mcu_row(d, strip + w * 8u * 3u, w);
     }
     return 0;
 }

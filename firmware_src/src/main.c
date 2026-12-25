@@ -354,6 +354,7 @@ static void teardown_runtime(struct cine_app *app) {
 int cine_life(int on) {
     struct cine_app *app = CINE_APP;
     if (!on) {
+        cine_ogtag_teardown(app);
         if (app->magic == CINE_MAGIC) {
             app->active_view = CINE_VIEW_NONE;
             cine_tel_release_locks(app);
@@ -376,7 +377,16 @@ int cine_life(int on) {
         return 0;
     }
 
+    /* If teardown could not unpatch libmpr.so, it still jumps through this trampoline */
+    int32_t   og_hooked = app->og_tkhd_hooked;
+    uintptr_t og_site   = app->og_tkhd_site;
+    uintptr_t og_tramp  = app->og_tkhd_tramp;
     cine_memset(app, 0, sizeof(*app));
+    if (og_hooked && og_site && og_tramp) {
+        app->og_tkhd_site   = og_site;
+        app->og_tkhd_tramp  = og_tramp;
+        app->og_tkhd_hooked = og_hooked;
+    }
     cine_menu_init(app);
     cine_lp_init(app);
     cine_dbl_init(app);

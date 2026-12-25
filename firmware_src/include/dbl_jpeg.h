@@ -138,12 +138,16 @@ static int jdec_skip(struct jdec *d, int n) {
     return 0;
 }
 
-static void jdec_build_huff(struct jdec_huff *ht) {
+/* Build decode tables from bits[]/hval[]. Returns 0, or -1 if the code lengths are not a valid
+ * prefix code (which also bounds every fast_sym/fast_len index below 256). */
+static int jdec_build_huff(struct jdec_huff *ht) {
     int code = 0;
     int p = 0;
+    ht->valid = 0;
     for (int i = 0; i < 256; i++) ht->fast_len[i] = 0;
     for (int l = 1; l <= 16; l++) {
         int cnt = ht->bits[l];
+        if (p + cnt > 256 || code + cnt > (1 << l)) return -1;
         ht->valoffset[l] = p - code;
         for (int k = 0; k < cnt; k++) {
             uint8_t sym = ht->hval[p];
@@ -163,6 +167,33 @@ static void jdec_build_huff(struct jdec_huff *ht) {
         code <<= 1;
     }
     ht->valid = 1;
+    return 0;
+}
+
+/* Parse the tables of one DHT segment (rem payload bytes). Returns 0, or -1 if malformed. */
+static int jdec_read_dht(struct jdec *d, int rem) {
+    while (rem > 0) {
+        int tc = jdec_get_byte(d); rem--;
+        if (tc < 0 || (tc & 0xEC) != 0 || rem < 16) return -1;
+        struct jdec_huff *ht = (tc >> 4) ? &d->ac_ht[tc & 3] : &d->dc_ht[tc & 3];
+        int sum = 0;
+        for (int i = 1; i <= 16; i++) {
+            int n = jdec_get_byte(d);
+            if (n < 0) return -1;
+            ht->bits[i] = (uint8_t)n;
+            sum += n;
+        }
+        rem -= 16;
+        if (sum > 256 || sum > rem) return -1;
+        for (int i = 0; i < sum; i++) {
+            int sym = jdec_get_byte(d);
+            if (sym < 0) return -1;
+            ht->hval[i] = (uint8_t)sym;
+        }
+        rem -= sum;
+        if (jdec_build_huff(ht) != 0) return -1;
+    }
+    return 0;
 }
 
 static inline void jdec_ensure_bits(struct jdec *d, int need) {
@@ -198,7 +229,9 @@ static inline int jdec_extend(int v, int n) {
     return (v < vt) ? (v - (1 << n) + 1) : v;
 }
 
+/* Next Huffman symbol, or -1 with d->err set when the table is missing or no code matches */
 static int jdec_huff_decode(struct jdec *d, const struct jdec_huff *ht) {
+    if (!ht->valid) { d->err = 1; return -1; }
     jdec_ensure_bits(d, 16);
     uint8_t peek8 = (uint8_t)((d->bitbuf >> (d->bitcnt - 8)) & 0xFFu);
     uint8_t fl = ht->fast_len[peek8];
@@ -214,7 +247,8 @@ static int jdec_huff_decode(struct jdec *d, const struct jdec_huff *ht) {
             return (int)ht->hval[(code + ht->valoffset[l]) & 0xFF];
         }
     }
-    return 0;
+    d->err = 1;
+    return -1;
 }
 
 /* Fast integer 8x8 IDCT (Loeffler-like separable 1D butterfly, 12-bit fixed point) */
@@ -313,7 +347,7 @@ static void jdec_decode_block_dct(struct jdec *d, struct jdec_comp *c, int32_t *
     const struct jdec_huff *ac = &d->ac_ht[c->ta & 3];
     for (int k = 1; k < 64; ) {
         int rs = jdec_huff_decode(d, ac);
-        if (rs == 0) break;
+        if (rs <= 0) break; /* EOB or decode error */
         int run = (rs >> 4) & 0x0F;
         int sz  = rs & 0x0F;
         if (sz == 0) {
@@ -341,7 +375,7 @@ static int jdec_decode_block(struct jdec *d, struct jdec_comp *c, uint8_t *out, 
     const struct jdec_huff *ac = &d->ac_ht[c->ta & 3];
     for (int k = 1; k < 64; ) {
         int rs = jdec_huff_decode(d, ac);
-        if (rs == 0) break; /* EOB */
+        if (rs <= 0) break; /* EOB or decode error */
         int run = (rs >> 4) & 0x0F;
         int sz  = rs & 0x0F;
         if (sz == 0) {
@@ -424,22 +458,10 @@ static int jdec_open(struct jdec *d, struct dbl_fsys *fs, const char *path) {
             d->mcus_y = (uint16_t)((d->height + d->mcu_h - 1u) / d->mcu_h);
             if (rem > 0) (void)jdec_skip(d, rem);
         } else if (c == 0xC4) { /* DHT */
-            while (rem > 0) {
-                int tc = jdec_get_byte(d); rem--;
-                int cls = (tc >> 4) & 1;
-                int idx = tc & 3;
-                struct jdec_huff *ht = cls ? &d->ac_ht[idx] : &d->dc_ht[idx];
-                int sum = 0;
-                for (int i = 1; i <= 16; i++) {
-                    ht->bits[i] = (uint8_t)jdec_get_byte(d);
-                    sum += ht->bits[i];
-                }
-                rem -= 16;
-                for (int i = 0; i < sum && i < 256; i++) {
-                    ht->hval[i] = (uint8_t)jdec_get_byte(d);
-                }
-                rem -= sum;
-                jdec_build_huff(ht);
+            if (jdec_read_dht(d, rem) != 0) {
+                fs->base.close(d->fh);
+                d->fh = 0;
+                return -9;
             }
         } else if (c == 0xDD) { /* DRI */
             d->restart_interval = (uint16_t)jdec_get_be16(d);
@@ -560,7 +582,7 @@ static int jdec_decode_mcu_row(struct jdec *d, uint8_t *rgb_out, uint32_t out_w)
         }
     }
     d->cur_mcu_y++;
-    return 0;
+    return d->err ? -1 : 0;
 }
 
 /* =========================================================================
@@ -924,7 +946,7 @@ static int dbl_dct_blend_mcu_row(struct jdec *da, struct jdec *db, struct jenc *
     }
     da->cur_mcu_y++;
     db->cur_mcu_y++;
-    return 0;
+    return (da->err || db->err) ? -1 : 0;
 }
 
 static int jenc_open_sub(struct jenc *e, struct dbl_fsys *fs, const char *path,
@@ -1145,6 +1167,12 @@ static int dbl_decode_dc_rgba(struct dbl_fsys *fs, const char *path,
                     if (x < 1024) tmp->row_cr[vy][x] = dbl_clamp8((blk[0] >> 3) + 128);
                 }
             }
+        }
+
+        if (d->err) {
+            jdec_close(d);
+            zsd_munmap_anon(tmp, (uint32_t)sizeof(struct dbl_dc_tmp));
+            return -4;
         }
 
         int src_y0 = (int)my * v0;

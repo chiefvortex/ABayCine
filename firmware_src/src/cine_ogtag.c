@@ -18,6 +18,7 @@
 #define OGT_NR_READ       3
 #define OGT_NR_OPEN       5
 #define OGT_NR_CLOSE      6
+#define OGT_NR_MUNMAP     91
 #define OGT_NR_MPROTECT   125
 #define OGT_NR_MMAP2      192
 #define OGT_NR_CACHEFLUSH 0xf0002
@@ -106,12 +107,12 @@ static int ogt_find_libmpr(uintptr_t *out_lo, uintptr_t *out_hi) {
 static uint32_t og_tkhd_c(uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3,
                           uint8_t *desc, uint32_t a5, uint32_t a6) {
     struct cine_app *app = CINE_APP;
+    if (!app || !app->og_tkhd_tramp) return 0;
     og_tkhd_fn_t orig = (og_tkhd_fn_t)(app->og_tkhd_tramp | 1u);
-    if (!orig) return 0;
 
     uint32_t saved_h = 0;
     int patched = 0;
-    if (app->venc_opengate && desc) {
+    if (app->magic == CINE_MAGIC && app->venc_opengate && desc) {
         volatile uint32_t *pw = (volatile uint32_t *)(desc + 0x5Cu);
         volatile uint32_t *ph = (volatile uint32_t *)(desc + 0x60u);
         uint32_t w = *pw;
@@ -135,6 +136,13 @@ static uint32_t og_tkhd_c(uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3,
         *(volatile uint32_t *)(desc + 0x60u) = saved_h;
     }
     return rc;
+}
+
+/* Change protection of the page(s) covering the 12 patched prologue bytes */
+static long ogt_protect_site(uintptr_t site, long prot) {
+    uintptr_t pg_lo = site & ~(uintptr_t)0xfffu;
+    uintptr_t pg_hi = (site + 12u + 0xfffu) & ~(uintptr_t)0xfffu;
+    return cine_sc3(OGT_NR_MPROTECT, (long)pg_lo, (long)(pg_hi - pg_lo), prot);
 }
 
 int cine_ogtag_install(struct cine_app *app) {
@@ -183,15 +191,15 @@ int cine_ogtag_install(struct cine_app *app) {
     *(uint32_t *)(t + 16) = resume;
     (void)cine_sc3(OGT_NR_CACHEFLUSH, (long)tramp_va, (long)(tramp_va + 24), 0);
 
-    app->og_tkhd_tramp = (uintptr_t)tramp_va;
-    app->og_tkhd_site  = hit;
-
     /* Patch 12 bytes at hit in libmpr.so -> jump to og_tkhd_c (handles both 2-byte and 4-byte alignment) */
-    uintptr_t pg_lo = hit & ~0xfffu;
-    uintptr_t pg_hi = (hit + 12u + 0xfffu) & ~0xfffu;
-    if (cine_sc3(OGT_NR_MPROTECT, (long)pg_lo, (long)(pg_hi - pg_lo), OGT_PROT_RWX) != 0) {
+    if (ogt_protect_site(hit, OGT_PROT_RWX) != 0) {
+        (void)cine_sc2(OGT_NR_MUNMAP, tramp_va, 4096);
         return 0;
     }
+
+    /* og_tkhd_c needs the trampoline as soon as the first patched byte is live */
+    app->og_tkhd_tramp = (uintptr_t)tramp_va;
+    app->og_tkhd_site  = hit;
 
     uint8_t *dst = (uint8_t *)hit;
     uint32_t target = (uint32_t)(uintptr_t)&og_tkhd_c | 1u;
@@ -208,8 +216,26 @@ int cine_ogtag_install(struct cine_app *app) {
         *(uint32_t *)(dst + 8) = target;
     }
     (void)cine_sc3(OGT_NR_CACHEFLUSH, (long)hit, (long)(hit + 12u), 0);
-    (void)cine_sc3(OGT_NR_MPROTECT, (long)pg_lo, (long)(pg_hi - pg_lo), OGT_PROT_RX);
+    (void)ogt_protect_site(hit, OGT_PROT_RX);
 
     app->og_tkhd_hooked = 1;
     return 1;
+}
+
+/* Put Sony's prologue back. If libmpr.so cannot be made writable, the hook and its trampoline stay. */
+void cine_ogtag_teardown(struct cine_app *app) {
+    if (!app->og_tkhd_hooked || !app->og_tkhd_site || !app->og_tkhd_tramp) return;
+
+    uintptr_t site = app->og_tkhd_site;
+    if (ogt_protect_site(site, OGT_PROT_RWX) != 0) return;
+
+    cine_memcpy((void *)site, (const void *)app->og_tkhd_tramp, 12u);
+    (void)cine_sc3(OGT_NR_CACHEFLUSH, (long)site, (long)(site + 12u), 0);
+    (void)ogt_protect_site(site, OGT_PROT_RX);
+
+    uintptr_t tramp = app->og_tkhd_tramp;
+    app->og_tkhd_hooked = 0;
+    app->og_tkhd_site = 0u;
+    app->og_tkhd_tramp = 0u;
+    (void)cine_sc2(OGT_NR_MUNMAP, (long)tramp, 4096);
 }

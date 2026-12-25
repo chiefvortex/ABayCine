@@ -105,6 +105,8 @@ R_OUT = f'{REMOTE_DIR}/out.txt'
 R_LIB = f'{REMOTE_DIR}/libJit.so'
 
 SENTINEL = '__CAM_DONE__'
+START_SENTINEL = '__CAM_START__'
+NOT_FOUND = 0x10000006  # Jiritsu status: file does not exist
 
 #  B
 PARTS = {
@@ -227,9 +229,9 @@ def ensure_mount():
     return False
 
 
-def die(msg, code=1):
-    print(f': {msg}')
-    sys.exit(code)
+def die(msg):
+    """Abort the current operation. Raises so library callers can report the failure."""
+    raise RuntimeError(msg)
 
 
 def md5(b):
@@ -427,7 +429,7 @@ def cmd_restore(dev, confirm=False, force=False):
     ok = resp == 1 and back == blob
     print(f'   md5={md5(back)}  : {ok}')
     if not ok:
-        die('', 2)
+        die('')
 
 
 def cmd_verify(devs):
@@ -506,18 +508,40 @@ def deploy_payload(pad=0):
     return st, len(blob)
 
 
+def _clear_output():
+    """Delete the previous out.txt. False if an old sentinel could still be read back."""
+    try:
+        st, _ = C().delete_file(R_OUT)
+    except Exception:
+        st = None
+    if st in (0, NOT_FOUND):
+        return True
+    resp, d = read(R_OUT)
+    return resp != 1 or not (START_SENTINEL.encode() in d or SENTINEL.encode() in d)
+
+
+def _parse_output(data):
+    """Split a finished out.txt into (exit_code, body). An unreadable exit code is -1."""
+    body, _, tail = data.decode('utf-8', 'replace').rpartition(SENTINEL)
+    _, started, rest = body.partition(START_SENTINEL)
+    if started:
+        body = rest[2:] if rest.startswith('\r\n') else rest.removeprefix('\n')
+    code = tail.strip().split('\n')[0].strip()
+    return (int(code) if code.isascii() and code.isdigit() else -1), body
+
+
 def sh(cmd, timeout=25.0):
-    """ (exit_code, output)"""
+    """Run a shell command on the camera. Returns (exit_code, output).
+
+    Negative codes are transport failures: -1 upload/launch, -2 timeout, -3 USB lost.
+    """
     C()
     ensure_mount()
 
-    script = '#!/bin/sh\n' + cmd + f'\necho {SENTINEL}$?\n'
+    script = f'#!/bin/sh\necho {START_SENTINEL}\n{cmd}\necho {SENTINEL}$?\n'
 
-    # 
-    try:
-        C().delete_file(R_OUT)
-    except Exception:
-        pass
+    if not _clear_output():
+        return -1, f'Cannot clear previous output {R_OUT}'
 
     w_resp, _ = write(R_RUN, script.encode())
     if w_resp != 1:
@@ -534,6 +558,7 @@ def sh(cmd, timeout=25.0):
     t0 = time.time()
     tried = 0
     errors = 0
+    started = False
     while time.time() - t0 < timeout:
         try:
             resp, d = read(R_OUT)
@@ -549,28 +574,21 @@ def sh(cmd, timeout=25.0):
             time.sleep(0.6)
             continue
 
-        if resp == 1 and d and SENTINEL.encode() in d:
-            text = d.decode('utf-8', 'replace')
-            idx = text.rfind(SENTINEL)
-            body = text[:idx]
-            tail = text[idx + len(SENTINEL):].strip()
-            try:
-                code = int(tail.split('\n')[0])
-            except Exception:
-                code = 0
-            return code, body
+        if resp == 1 and d:
+            if SENTINEL.encode() in d:
+                return _parse_output(d)
+            if START_SENTINEL.encode() in d:
+                started = True
 
-        # 3  -> 
-        if time.time() - t0 > 3.0 and tried < 2:
+        # Relaunch only while the script has not started: commands are not idempotent.
+        if not started and time.time() - t0 > 3.0 and tried < 2:
             tried += 1
-            deploy_payload(pad=tried * 4)
+            st, _ = deploy_payload(pad=tried * 4)
             time.sleep(0.9)
         time.sleep(0.5)
 
-    return -2, (f' {timeout}s\n'
-                '   dlopen '
-                ' \n'
-                '   run.sh   cam.py cat /tmp/jiritsu/run.sh ')
+    return -2, (f'Timed out after {timeout}s '
+                f'(started={started}, relaunches={tried}, last launch status={st})')
 
 
 def cmd_sh(args):
@@ -1727,4 +1745,8 @@ def main():
 
 
 if __name__ == '__main__':
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except RuntimeError as exc:
+        print(f': {exc}')
+        sys.exit(1)
