@@ -48,17 +48,69 @@ void cine_menu_init(struct cine_app *app) {
     app->opt_hold_trash = 1; /* Safe ON: hardware Playback guard (libObj+0x13E90D0) keeps Delete native in Playback */
     app->opt_swipe_picker = 1;
     app->opt_swipe_menu = 1;
+    app->fc_hw_pal = 0;
+    app->venc_hw_br = -1;
+    app->venc_hw_422 = -1;
+    app->venc_hw_og = -1;
+    app->venc_missing_ms = 0u;
+    app->og_retry_ms = 0u;
+    app->big6_valid = 0u;
+    app->hud_valid = 0u;
 }
 
-static int venc_send_cmd(char c0, char c1) {
+static int venc_open_proc(struct cine_app *app) {
+    uint32_t now = 0u;
+    if (app->venc_missing_ms != 0u) {
+        now = cine_now_ms();
+        if ((int32_t)(now - app->venc_missing_ms) < 0) return -1;
+    }
     int fd = (int)cine_sc3(5 /* __NR_open */, (long)"/proc/cine_venc", 1 /* O_WRONLY */, 0);
-    if (fd >= 0) {
-        char buf[2] = { c0, c1 };
-        (void)cine_sc3(4 /* __NR_write */, fd, (long)buf, 2);
-        (void)cine_sc3(6 /* __NR_close */, fd, 0, 0);
+    if (fd < 0) {
+        if (!app->venc_missing_ms) now = cine_now_ms();
+        uint32_t until = now + 2000u;
+        app->venc_missing_ms = until ? until : 1u;
+        return -1;
+    }
+    app->venc_missing_ms = 0u;
+    return fd;
+}
+
+static int venc_send_axis(struct cine_app *app, char c0, int32_t val, int8_t *hw_slot) {
+    if ((int32_t)(*hw_slot) == val) return 1;
+    int fd = venc_open_proc(app);
+    if (fd < 0) return 0;
+    char buf[2];
+    buf[0] = c0;
+    buf[1] = (char)('0' + val);
+    long wr = cine_sc3(4 /* __NR_write */, fd, (long)buf, 2);
+    (void)cine_sc3(6 /* __NR_close */, fd, 0, 0);
+    if (wr == 2) {
+        *hw_slot = (int8_t)val;
         return 1;
     }
+    *hw_slot = -1;
     return 0;
+}
+
+static void venc_reset_all(struct cine_app *app) {
+    if (app->venc_hw_og == 0 && app->venc_hw_br == 0 && app->venc_hw_422 == 0) return;
+    int fd = venc_open_proc(app);
+    if (fd < 0) return;
+    char buf[2];
+    buf[1] = '0';
+    if (app->venc_hw_og != 0) {
+        buf[0] = 'G';
+        app->venc_hw_og = (cine_sc3(4 /* __NR_write */, fd, (long)buf, 2) == 2) ? 0 : -1;
+    }
+    if (app->venc_hw_br != 0) {
+        buf[0] = 'B';
+        app->venc_hw_br = (cine_sc3(4 /* __NR_write */, fd, (long)buf, 2) == 2) ? 0 : -1;
+    }
+    if (app->venc_hw_422 != 0) {
+        buf[0] = 'C';
+        app->venc_hw_422 = (cine_sc3(4 /* __NR_write */, fd, (long)buf, 2) == 2) ? 0 : -1;
+    }
+    (void)cine_sc3(6 /* __NR_close */, fd, 0, 0);
 }
 
 static void cine_menu_activate_item(struct cine_app *app, int tab, int item) {
@@ -106,10 +158,10 @@ static void cine_menu_activate_item(struct cine_app *app, int tab, int item) {
     } else if (tab == CM_TAB_CINE) {
         if (item == 0) {
             app->venc_bitrate = (app->venc_bitrate + 1) % 3;
-            (void)venc_send_cmd('B', (char)('0' + app->venc_bitrate));
+            (void)venc_send_axis(app, 'B', app->venc_bitrate, &app->venc_hw_br);
         } else if (item == 1) {
             app->venc_422 = (app->venc_422 + 1) % 3;
-            (void)venc_send_cmd('C', (char)('0' + app->venc_422));
+            (void)venc_send_axis(app, 'C', app->venc_422, &app->venc_hw_422);
         } else if (item == 2) {
             app->rec_lock_mode = (app->rec_lock_mode + 1) % 4;
             if (app->rec_lock_mode == 0) {
@@ -118,7 +170,7 @@ static void cine_menu_activate_item(struct cine_app *app, int tab, int item) {
         } else {
             app->venc_opengate = !app->venc_opengate;
             if (app->venc_opengate) (void)cine_ogtag_install(app);
-            (void)venc_send_cmd('G', app->venc_opengate ? '1' : '0');
+            (void)venc_send_axis(app, 'G', app->venc_opengate ? 1 : 0, &app->venc_hw_og);
         }
     } else if (tab == CM_TAB_PHOTO) {
         if (item == 0) {
@@ -149,9 +201,7 @@ static void cine_menu_activate_item(struct cine_app *app, int tab, int item) {
             app->rec_lock_mode = 0;
             cine_tel_release_locks(app);
             cine_fc_set_mode(app, 0);
-            (void)venc_send_cmd('G', '0');
-            (void)venc_send_cmd('B', '0');
-            (void)venc_send_cmd('C', '0');
+            venc_reset_all(app);
             app->frame_guide = GUIDE_OFF;
             app->center_mark = 0;
             app->rec_tally = 0;
@@ -383,6 +433,8 @@ static void get_item_label_val(const struct cine_app *app, int tab, int item,
 
 void cine_menu_render(struct cine_app *app) {
     struct ui_ctx *ui = &app->ui;
+    app->big6_valid = 0u;
+    app->hud_valid = 0u;
     ui_begin_frame(ui);
 
     ui_rounded_box(ui, CM_X, CM_Y, CM_W, CM_H, CINE_COL_BG_GLASS, CINE_COL_BORDER);
@@ -491,6 +543,8 @@ typedef void (*fn_vm_open_view_i_t)(int view_id, int tree_id);
 
 static void big6_open_sony_view_id(struct cine_app *app, int view_id) {
     app->active_view = CINE_VIEW_NONE;
+    app->big6_valid = 0u;
+    app->hud_valid = 0u;
     app->big6_return_pending = 1u;
     app->big6_open_ms = cine_now_ms();
     app->big6_reopen_at_ms = 0u;
@@ -502,6 +556,8 @@ static void big6_open_sony_view_id(struct cine_app *app, int view_id) {
 void cine_big6_handle_key(struct cine_app *app, uint32_t key) {
     if (key == KEY_MENU_PRESS) {
         app->active_view = CINE_VIEW_NONE;
+        app->big6_valid = 0u;
+        app->hud_valid = 0u;
         if (app->rec_tally == 1) app->rec_tally = 0;
         app->dirty = 1u;
         return;
@@ -520,13 +576,15 @@ void cine_big6_handle_key(struct cine_app *app, uint32_t key) {
     } else if (key == KEY_ENTER_PRESS) {
         if (cur == 0) {
             app->venc_bitrate = (app->venc_bitrate + 1) % 3;
-            (void)venc_send_cmd('B', (char)('0' + app->venc_bitrate));
+            (void)venc_send_axis(app, 'B', app->venc_bitrate, &app->venc_hw_br);
             app->dirty = 1u;
         } else if (cur == 1) {
             big6_open_sony_view_id(app, SONY_VIEW_ISO);
         } else if (cur == 2) {
             big6_open_sony_view_id(app, SONY_VIEW_SHUTTER);
         } else if (cur == 4) {
+            app->big6_valid = 0u;
+            app->hud_valid = 0u;
             cine_lp_open(app);
         } else if (cur == 5) {
             big6_open_sony_view_id(app, SONY_VIEW_WB);
@@ -543,7 +601,7 @@ void cine_big6_handle_touch(struct cine_app *app, int x, int y, int pressed) {
         if (x < 213) {
             app->cm_item = 0;
             app->venc_bitrate = (app->venc_bitrate + 1) % 3;
-            (void)venc_send_cmd('B', (char)('0' + app->venc_bitrate));
+            (void)venc_send_axis(app, 'B', app->venc_bitrate, &app->venc_hw_br);
             app->dirty = 1u;
         } else if (x < 426) {
             app->cm_item = 1;
@@ -561,6 +619,8 @@ void cine_big6_handle_touch(struct cine_app *app, int x, int y, int pressed) {
             app->dirty = 1u;
         } else if (x < 426) {
             app->cm_item = 4;
+            app->big6_valid = 0u;
+            app->hud_valid = 0u;
             cine_lp_open(app);
         } else {
             app->cm_item = 5;
@@ -578,20 +638,145 @@ void cine_big6_handle_touch(struct cine_app *app, int x, int y, int pressed) {
     /* Tap [EXIT] button (x=520..635, y=270..335) -> exit BIG 6 Home to Live View */
     if (ui_in_rect(x, y, 520, 270, 115, 65)) {
         app->active_view = CINE_VIEW_NONE;
+        app->big6_valid = 0u;
+        app->hud_valid = 0u;
         if (app->rec_tally == 1) app->rec_tally = 0;
         app->dirty = 1u;
     }
 }
 
+static uint32_t cm_fnv1a_str(const char *s, int max_n) {
+    uint32_t h = 2166136261u;
+    for (int i = 0; i < max_n && s[i]; i++) {
+        h ^= (uint32_t)(uint8_t)s[i];
+        h *= 16777619u;
+    }
+    return h;
+}
+
+static int cm_bytes_eq(const void *a, const void *b, uint32_t n) {
+    const uint8_t *pa = (const uint8_t *)a;
+    const uint8_t *pb = (const uint8_t *)b;
+    for (uint32_t i = 0u; i < n; i++) {
+        if (pa[i] != pb[i]) return 0;
+    }
+    return 1;
+}
+
+static int cm_str_eq(const char *a, const char *b) {
+    while (*a && *b) {
+        if (*a != *b) return 0;
+        a++;
+        b++;
+    }
+    return *a == *b;
+}
+
+static const char *wb_mode_str(int mode) {
+    static const char kWb[14][5] = {
+        "---", "AWB", "DAY", "SHD", "CLD",
+        "FLR", "FLR", "FLR", "FLR", "TNG",
+        "FLSH", "C1", "C2", "C3"
+    };
+    return (mode >= 1 && mode <= 13) ? kWb[mode] : "---";
+}
+
+static uint16_t big6_calc_vu_mask(int lv, int pk) {
+    uint16_t m = 0u;
+    for (int s = 0; s < 15; s++) {
+        if ((s < lv) || (pk > 0 && s == (pk - 1))) {
+            m |= (uint16_t)(1u << s);
+        }
+    }
+    return m;
+}
+
+static void big6_build_key(const struct cine_app *app, struct cine_big6_key *k) {
+    cine_memset(k, 0, (uint32_t)sizeof(*k));
+    int32_t sel = app->lp_sel;
+    int ab = (app->lp_ab_orig != 0);
+    k->look_hash = (sel > 0 && sel < LP_TOTAL_ITEMS && !ab)
+                 ? cm_fnv1a_str(app->look_names[sel], 32) : 0u;
+    k->tel_rec_sec = app->tel_rec_sec;
+    k->tel_shutter_num = app->tel_shutter_num;
+    k->tel_shutter_den = app->tel_shutter_den;
+    k->tel_fnum100 = app->tel_fnum100;
+    k->tel_iso = app->tel_iso;
+    k->tel_wb_kelvin = app->tel_wb_kelvin;
+    k->tel_batt = app->tel_batt;
+    k->lp_sel = (sel > 0) ? sel : 0;
+    k->cm_item = (app->cm_item >= 0 && app->cm_item <= 5) ? (int8_t)app->cm_item : (int8_t)-1;
+    k->tel_wb_mode = (app->tel_wb_mode >= 1 && app->tel_wb_mode <= 14) ? (int8_t)app->tel_wb_mode : (int8_t)0;
+    k->tel_mov_fmt = (app->tel_mov_fmt == 11 || app->tel_mov_fmt == 10 || app->tel_mov_fmt == 3)
+                   ? (int8_t)app->tel_mov_fmt : (int8_t)0;
+    k->tel_mov_fps = (app->tel_mov_fps >= 1 && app->tel_mov_fps <= 4) ? (int8_t)app->tel_mov_fps : (int8_t)0;
+    k->tel_mov_br  = (app->tel_mov_br == 14 || app->tel_mov_br == 11 || app->tel_mov_br == 10 ||
+                      app->tel_mov_br == 6  || app->tel_mov_br == 4) ? (int8_t)app->tel_mov_br : (int8_t)0;
+    k->tel_mov_pal = (int8_t)(app->tel_mov_pal != 0);
+    k->tel_iso_auto = (int8_t)(app->tel_iso_auto != 0);
+    k->tel_is_rec = (int8_t)(app->tel_is_rec != 0);
+    k->lp_ab_orig = (int8_t)ab;
+    k->venc_bitrate = (app->venc_bitrate == 2) ? 2 : ((app->venc_bitrate == 1) ? 1 : 0);
+    k->venc_422 = (app->venc_422 >= 2) ? 2 : ((app->venc_422 >= 1) ? 1 : 0);
+    k->rec_lock_mode = (app->rec_lock_mode >= 1 && app->rec_lock_mode <= 3)
+                     ? (int8_t)app->rec_lock_mode : (int8_t)(app->rec_lock_mode ? 4 : 0);
+}
+
 void cine_big6_render(struct cine_app *app) {
     struct ui_ctx *ui = &app->ui;
-    ui_begin_frame(ui);
-
     static const unsigned char COL_PURE_BLK[4]  = {   0,   0,   0, 255 };
     static const unsigned char COL_VEN_MID[4]   = {  38,  38,  38, 255 }; /* Authentic Sony VENICE charcoal band */
     static const unsigned char COL_VEN_LINE[4]  = { 112, 112, 112, 255 }; /* Authentic 3px VENICE gray dividers */
     static const unsigned char COL_FX6_DIM[4]   = { 196, 200, 206, 255 };
     static const unsigned char COL_NEON_GRN[4]  = {  64, 232,  96, 255 }; /* Bright VENICE Stby green */
+    static const unsigned char COL_VU_OFF[4]    = {  24,  24,  26, 255 };
+    static const unsigned char COL_VU_TICK[4]   = { 130, 134, 140, 255 };
+
+    app->hud_valid = 0u;
+    int cur = app->cm_item;
+    int exp_panels = (cur >= 0 && cur <= 5) ? 43 : 42;
+    int vu_base = (cur >= 0 && cur <= 2) ? 10 : 9;
+
+    struct cine_big6_key bkey;
+    big6_build_key(app, &bkey);
+    uint16_t new_mask[2];
+    new_mask[0] = big6_calc_vu_mask(app->tel_audio_l, app->tel_audio_pk_l);
+    new_mask[1] = big6_calc_vu_mask(app->tel_audio_r, app->tel_audio_pk_r);
+
+    int ui_ok = (!ui->attached || (ui->layer && ui->layer_visible &&
+                 *(const uint32_t *)(const void *)(ui->labels[0] + 0x2b4u) != 0u)) &&
+                ui->used_panels == exp_panels &&
+                ui->used_labels == 21 &&
+                cm_str_eq(ui->label_cache[0], "Bitrate") &&
+                cm_str_eq(ui->label_cache[14], "[EXIT]");
+
+    if (app->big6_valid && ui_ok &&
+        cm_bytes_eq(&app->big6_key, &bkey, (uint32_t)sizeof(bkey))) {
+        int saved_panels = ui->used_panels;
+        for (int ch = 0; ch < 2; ch++) {
+            uint16_t diff = (uint16_t)(app->big6_vu_mask[ch] ^ new_mask[ch]);
+            if (!diff) continue;
+            app->big6_vu_mask[ch] = new_mask[ch];
+            int vx = 570 + ch * 24;
+            for (int s = 0; diff != 0u && s < 15; s++, diff >>= 1) {
+                if (!(diff & 1u)) continue;
+                int sy = 260 - s * 5;
+                const unsigned char *sc = COL_VU_OFF;
+                if ((new_mask[ch] >> s) & 1u) {
+                    if (s >= 13)      sc = CINE_COL_RED;
+                    else if (s >= 10) sc = CINE_COL_AMBER;
+                    else              sc = COL_NEON_GRN;
+                }
+                ui->used_panels = vu_base + ch * 15 + s;
+                ui_rect(ui, vx, sy, 16, 3, sc, 0, 0);
+            }
+        }
+        ui->used_panels = saved_panels;
+        ui_set_visible(ui, 1);
+        return;
+    }
+
+    ui_begin_frame(ui);
 
     /* 1. Pure Pitch-Black Top & Bottom + VENICE Charcoal Middle Band */
     ui_rect(ui, 0,   0, 640, 137, COL_PURE_BLK, 0, 0);
@@ -657,23 +842,8 @@ void cine_big6_render(struct cine_app *app) {
         int wp = cine_uint_append(v_wb, 0, sizeof(v_wb), (uint32_t)app->tel_wb_kelvin);
         (void)cine_str_append(v_wb, wp, sizeof(v_wb), "K");
     } else {
-        const char *wbs = "AWB";
-        switch (app->tel_wb_mode) {
-            case 2:  wbs = "DAY";  break;
-            case 3:  wbs = "SHD";  break;
-            case 4:  wbs = "CLD";  break;
-            case 5:  case 6: case 7: case 8: wbs = "FLR"; break;
-            case 9:  wbs = "TNG";  break;
-            case 10: wbs = "FLSH"; break;
-            case 11: wbs = "C1";   break;
-            case 12: wbs = "C2";   break;
-            case 13: wbs = "C3";   break;
-            default: wbs = (app->tel_wb_mode == 1) ? "AWB" : "---"; break;
-        }
-        (void)cine_str_append(v_wb, 0, sizeof(v_wb), wbs);
+        (void)cine_str_append(v_wb, 0, sizeof(v_wb), wb_mode_str(app->tel_wb_mode));
     }
-
-    int cur = app->cm_item;
 
     /* 2. Top 3 VENICE Tiles: Small Label ON TOP, Huge Crisp White Value BELOW */
     static const char kTopHdr[3][10] = { "Bitrate", "ISO", "Shutter" };
@@ -778,15 +948,11 @@ void cine_big6_render(struct cine_app *app) {
             is_422_active ? CINE_COL_AMBER : CINE_COL_TEXT_WHITE, HALIGN_LEFT, 0.78f);
 
     /* Vertical 2-Channel VENICE / FX6 Audio VU Meter (15 native Sony dB segments + Peak Hold) */
-    static const unsigned char COL_VU_OFF[4]  = {  24,  24,  26, 255 };
-    static const unsigned char COL_VU_TICK[4] = { 130, 134, 140, 255 };
-    int vu_lv[2] = { app->tel_audio_l,    app->tel_audio_r };
-    int vu_pk[2] = { app->tel_audio_pk_l, app->tel_audio_pk_r };
     for (int ch = 0; ch < 2; ch++) {
         int vx = 570 + ch * 24;
         for (int s = 0; s < 15; s++) {
             int sy = 260 - s * 5; /* s=0 bottom (260), s=14 top (190), 3px bar + 2px gap */
-            int lit = (s < vu_lv[ch]) || (vu_pk[ch] > 0 && s == (vu_pk[ch] - 1));
+            int lit = (int)((new_mask[ch] >> s) & 1u);
             const unsigned char *sc = COL_VU_OFF;
             if (lit) {
                 if (s >= 13)      sc = CINE_COL_RED;   /* -3dB .. 0dB clip */
@@ -826,30 +992,111 @@ void cine_big6_render(struct cine_app *app) {
 
     ui_end_frame(ui);
     ui_set_visible(ui, 1);
+    cine_memcpy(&app->big6_key, &bkey, (uint32_t)sizeof(bkey));
+    app->big6_vu_mask[0] = new_mask[0];
+    app->big6_vu_mask[1] = new_mask[1];
+    app->big6_valid = 1u;
 }
 
 /* =========================================================================
  * Clean Cinema Live View Overlays (Guides, Markers, Tally, ARRI IRE Legend)
  * ========================================================================= */
+static void hud_format_rec_mmss(char *rec_buf, int cap, int32_t rec_sec) {
+    int mm = rec_sec / 60;
+    int ss = rec_sec % 60;
+    int rp = cine_str_append(rec_buf, 0, cap, "REC ");
+    if (mm < 10) rp = cine_str_append(rec_buf, rp, cap, "0");
+    rp = cine_uint_append(rec_buf, rp, cap, (uint32_t)mm);
+    rp = cine_str_append(rec_buf, rp, cap, ":");
+    if (ss < 10) rp = cine_str_append(rec_buf, rp, cap, "0");
+    (void)cine_uint_append(rec_buf, rp, cap, (uint32_t)ss);
+}
+
+static void hud_build_key(const struct cine_app *app, struct cine_hud_key *k) {
+    cine_memset(k, 0, (uint32_t)sizeof(*k));
+    int32_t sel = app->lp_sel;
+    int ab = (app->lp_ab_orig != 0);
+    k->look_hash = (sel > 0 && sel < LP_TOTAL_ITEMS && !ab)
+                 ? cm_fnv1a_str(app->look_names[sel], 32) : 0u;
+    k->tel_shutter_num = app->tel_shutter_num;
+    k->tel_shutter_den = app->tel_shutter_den;
+    k->tel_fnum100 = app->tel_fnum100;
+    k->tel_iso = app->tel_iso;
+    k->tel_wb_kelvin = app->tel_wb_kelvin;
+    k->tel_batt = app->tel_batt;
+    k->lp_sel = (sel > 0) ? sel : 0;
+    k->frame_guide = (app->frame_guide > GUIDE_OFF && app->frame_guide < GUIDE_COUNT)
+                   ? (int8_t)app->frame_guide : (int8_t)0;
+    k->matte_dim = (int8_t)(app->matte_dim != 0);
+    k->center_mark = (app->center_mark >= 1 && app->center_mark <= 3)
+                   ? (int8_t)app->center_mark : (int8_t)0;
+    k->fc_mode = (int8_t)(app->fc_mode > 0);
+    k->venc_bitrate = (app->venc_bitrate == 2) ? 2 : ((app->venc_bitrate == 1) ? 1 : 0);
+    k->venc_422 = (int8_t)(app->venc_422 != 0);
+    k->lock_mask = (int8_t)(((app->tel_awbl_active || app->rec_awb_locked) ? 1 : 0) |
+                            ((app->tel_ael_active  || app->rec_ae_locked)  ? 2 : 0));
+    k->tel_iso_auto = (int8_t)(app->tel_iso_auto != 0);
+    k->tel_wb_mode = (app->tel_wb_mode >= 1 && app->tel_wb_mode <= 14) ? (int8_t)app->tel_wb_mode : (int8_t)0;
+    k->rec_lock_mode = (app->rec_lock_mode >= 1 && app->rec_lock_mode <= 3)
+                     ? (int8_t)app->rec_lock_mode : (int8_t)(app->rec_lock_mode ? 4 : 0);
+    k->lp_ab_orig = (int8_t)ab;
+}
+
 void cine_hud_render(struct cine_app *app) {
     struct ui_ctx *ui = &app->ui;
+    app->big6_valid = 0u;
     if (app->playback_active || app->hud_suppressed) {
-        ui_set_visible(ui, 0);
+        app->hud_valid = 0u;
+        if (ui->layer_visible) ui_set_visible(ui, 0);
         return;
     }
 
+    int dbl_pill = (app->dbl_busy != 0 ||
+                    app->dbl_auto_stage > 0 ||
+                    app->dbl_saved_until_ms != 0u);
     int need_hud = (app->frame_guide != GUIDE_OFF ||
                     app->center_mark != 0 ||
                     app->rec_tally != 0 ||
                     app->fc_mode > 0 ||
-                    app->dbl_auto_stage > 0 ||
-                    app->dbl_busy != 0 ||
-                    app->dbl_saved_until_ms != 0u);
+                    dbl_pill);
     if (!need_hud) {
-        ui_set_visible(ui, 0);
+        app->hud_valid = 0u;
+        if (ui->layer_visible) ui_set_visible(ui, 0);
         return;
     }
 
+    int can_fast_hud = (app->rec_tally == 2 && app->tel_is_rec != 0 && !dbl_pill);
+    struct cine_hud_key hkey;
+    if (can_fast_hud) {
+        hud_build_key(app, &hkey);
+        hkey.exp_panels = app->hud_key.exp_panels;
+        hkey.exp_labels = app->hud_key.exp_labels;
+        uint8_t rlbl = app->hud_rec_lbl;
+        int hud_ui_ok = (!ui->attached || (ui->layer && ui->layer_visible &&
+                         *(const uint32_t *)(const void *)(ui->labels[0] + 0x2b4u) != 0u)) &&
+                        rlbl < UI_MAX_LABELS &&
+                        hkey.exp_labels >= 15u &&
+                        ui->used_panels == (int)hkey.exp_panels &&
+                        ui->used_labels == (int)hkey.exp_labels &&
+                        ui->label_cache[rlbl][0] == 'R' &&
+                        ui->label_cache[rlbl][1] == 'E' &&
+                        ui->label_cache[rlbl][2] == 'C' &&
+                        ui->label_cache[rlbl][3] == ' ' &&
+                        cm_str_eq(ui->label_cache[hkey.exp_labels - 12u], "SHUTTER");
+        if (app->hud_valid && hud_ui_ok &&
+            cm_bytes_eq(&app->hud_key, &hkey, (uint32_t)sizeof(hkey))) {
+            char rec_buf[20];
+            hud_format_rec_mmss(rec_buf, (int)sizeof(rec_buf), app->tel_rec_sec);
+            if (!cm_str_eq(ui->label_cache[rlbl], rec_buf)) {
+                (void)cine_utf8_copy(ui->label_cache[rlbl], 0, 56, rec_buf, 55);
+                ((text_fn)FN_LABEL_SET_TEXT)(ui->labels[rlbl], ui->label_cache[rlbl]);
+            }
+            ui_set_visible(ui, 1);
+            return;
+        }
+    }
+
+    uint8_t rec_lbl_idx = 0u;
     ui_begin_frame(ui);
 
     /* 1. All 16 Real Aspect Ratio Frame Guides (+ optional 50% Cinema Matte Shading) */
@@ -916,15 +1163,9 @@ void cine_hud_render(struct cine_app *app) {
         /* Left: STBY / REC + live elapsed MM:SS */
         char rec_buf[20];
         if (app->tel_is_rec) {
-            int mm = app->tel_rec_sec / 60;
-            int ss = app->tel_rec_sec % 60;
-            int rp = cine_str_append(rec_buf, 0, sizeof(rec_buf), "REC ");
-            if (mm < 10) rp = cine_str_append(rec_buf, rp, sizeof(rec_buf), "0");
-            rp = cine_uint_append(rec_buf, rp, sizeof(rec_buf), (uint32_t)mm);
-            rp = cine_str_append(rec_buf, rp, sizeof(rec_buf), ":");
-            if (ss < 10) rp = cine_str_append(rec_buf, rp, sizeof(rec_buf), "0");
-            (void)cine_uint_append(rec_buf, rp, sizeof(rec_buf), (uint32_t)ss);
+            hud_format_rec_mmss(rec_buf, (int)sizeof(rec_buf), app->tel_rec_sec);
             ui_rect(ui, 8, 5, 114, 24, CINE_COL_RED, 0, 0);
+            rec_lbl_idx = (uint8_t)ui->used_labels;
             ui_text(ui, 10, 5, 110, 24, rec_buf, CINE_COL_TEXT_WHITE, HALIGN_CENTER, 0.72f);
         } else {
             ui_rect(ui, 8, 5, 86, 24, CINE_COL_BG_CARD, CINE_COL_BORDER, 1);
@@ -1020,20 +1261,7 @@ void cine_hud_render(struct cine_app *app) {
             int wp = cine_uint_append(v_wb, 0, sizeof(v_wb), (uint32_t)app->tel_wb_kelvin);
             (void)cine_str_append(v_wb, wp, sizeof(v_wb), "K");
         } else {
-            const char *wbs = "AWB";
-            switch (app->tel_wb_mode) {
-                case 2:  wbs = "DAY";  break;
-                case 3:  wbs = "SHD";  break;
-                case 4:  wbs = "CLD";  break;
-                case 5:  case 6: case 7: case 8: wbs = "FLR"; break;
-                case 9:  wbs = "TNG";  break;
-                case 10: wbs = "FLSH"; break;
-                case 11: wbs = "C1";   break;
-                case 12: wbs = "C2";   break;
-                case 13: wbs = "C3";   break;
-                default: wbs = (app->tel_wb_mode == 1) ? "AWB" : "---"; break;
-            }
-            (void)cine_str_append(v_wb, 0, sizeof(v_wb), wbs);
+            (void)cine_str_append(v_wb, 0, sizeof(v_wb), wb_mode_str(app->tel_wb_mode));
         }
 
         /* 5. REC LOCK */
@@ -1093,5 +1321,14 @@ void cine_hud_render(struct cine_app *app) {
 
     ui_end_frame(ui);
     ui_set_visible(ui, 1);
+    if (can_fast_hud) {
+        hkey.exp_panels = (uint8_t)ui->used_panels;
+        hkey.exp_labels = (uint8_t)ui->used_labels;
+        cine_memcpy(&app->hud_key, &hkey, (uint32_t)sizeof(hkey));
+        app->hud_rec_lbl = rec_lbl_idx;
+        app->hud_valid = 1u;
+    } else {
+        app->hud_valid = 0u;
+    }
 }
 

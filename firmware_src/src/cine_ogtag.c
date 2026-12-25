@@ -58,45 +58,70 @@ static uint32_t ogt_parse_hex(const char *s, int len) {
     return v;
 }
 
+static int ogt_match_libmpr_line(const char *line, int ll, uintptr_t *out_lo, uintptr_t *out_hi) {
+    static const char kName[10] = { '/', 'l', 'i', 'b', 'm', 'p', 'r', '.', 's', 'o' };
+    if (ll > 0 && line[ll - 1] == '\r') ll--;
+    if (ll < 32 || line[ll - 1] != 'o' || line[ll - 4] != 'r') return 0;
+    for (int k = 0; k < 10; k++) {
+        if (line[ll - 10 + k] != kName[k]) return 0;
+    }
+    if (line[8] != '-' || line[17] != ' ' || line[18] != 'r' || line[20] != 'x') return 0;
+    *out_lo = (uintptr_t)ogt_parse_hex(line, 8);
+    *out_hi = (uintptr_t)ogt_parse_hex(line + 9, 8);
+    return (*out_lo != 0u && *out_hi > *out_lo) ? 1 : 0;
+}
+
 static int ogt_find_libmpr(uintptr_t *out_lo, uintptr_t *out_hi) {
-    static const char kName[] = "/libmpr.so";
-    const int nlen = 10;
     int fd = (int)cine_sc3(OGT_NR_OPEN, (long)"/proc/self/maps", 0 /* O_RDONLY */, 0);
     if (fd < 0) return 0;
 
-    char buf[512], line[256];
-    int ll = 0, found = 0;
+    char buf[256 + 4096] __attribute__((aligned(4)));
+    int carry = 0, found = 0, retries = 0;
     for (;;) {
-        int r = (int)cine_sc3(OGT_NR_READ, fd, (long)buf, sizeof(buf));
-        if (r <= 0) break;
-        for (int i = 0; i < r; i++) {
-            char c = buf[i];
-            if (c != '\n') {
-                if (ll < (int)sizeof(line) - 1) line[ll++] = c;
-                continue;
+        long r = cine_sc3(OGT_NR_READ, fd, (long)(buf + carry), 4096);
+        if (r == -4 || r == -11) {
+            if (++retries <= 32) continue;
+            break;
+        }
+        if (r <= 0) {
+            if (r == 0 && carry > 0) {
+                found = ogt_match_libmpr_line(buf, carry, out_lo, out_hi);
             }
-            line[ll] = '\0';
-            if (ll >= nlen) {
-                int match = 1;
-                for (int k = 0; k < nlen; k++) {
-                    if (line[ll - nlen + k] != kName[k]) { match = 0; break; }
+            break;
+        }
+        retries = 0;
+        int total = carry + (int)r;
+        int start = 0;
+        int i = carry;
+        while (i < total) {
+            if ((i & 3) == 0) {
+                while (i + 4 <= total) {
+                    uint32_t w = *(const uint32_t *)(const void *)(buf + i);
+                    uint32_t x = w ^ 0x0a0a0a0au;
+                    if (((x - 0x01010101u) & ~x & 0x80808080u) != 0u) break;
+                    i += 4;
                 }
-                if (match) {
-                    int dash = 0;
-                    while (dash < ll && line[dash] != '-') dash++;
-                    int sp = dash + 1;
-                    while (sp < ll && line[sp] != ' ') sp++;
-                    if (dash == 8 && sp == 17 && sp + 4 < ll &&
-                        line[sp + 1] == 'r' && line[sp + 3] == 'x') {
-                        *out_lo = (uintptr_t)ogt_parse_hex(line, 8);
-                        *out_hi = (uintptr_t)ogt_parse_hex(line + 9, 8);
-                        if (*out_lo && *out_hi > *out_lo) { found = 1; break; }
-                    }
-                }
+                if (i >= total) break;
             }
-            ll = 0;
+            if (buf[i] != '\n') { i++; continue; }
+            if (ogt_match_libmpr_line(buf + start, i - start, out_lo, out_hi)) {
+                found = 1;
+                break;
+            }
+            start = ++i;
         }
         if (found) break;
+        int rem = total - start;
+        if (rem <= 0) {
+            carry = 0;
+        } else if (rem <= 256) {
+            if (start > 0) cine_memcpy(buf, buf + start, (uint32_t)rem);
+            carry = rem;
+        } else {
+            if (start > 0) cine_memcpy(buf, buf + start, 64u);
+            cine_memcpy(buf + 64, buf + total - 192, 192u);
+            carry = 256;
+        }
     }
     (void)cine_sc3(OGT_NR_CLOSE, fd, 0, 0);
     return found;
@@ -139,6 +164,9 @@ static uint32_t og_tkhd_c(uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3,
 
 int cine_ogtag_install(struct cine_app *app) {
     if (app->og_tkhd_hooked) return 1;
+    uint32_t now = cine_now_ms();
+    if (app->og_retry_ms != 0u && (int32_t)(now - app->og_retry_ms) < 0) return 0;
+    app->og_retry_ms = (now + 2000u) ? (now + 2000u) : 1u;
 
     static const uint8_t kProl[12] = {
         0x2d, 0xe9, 0xf0, 0x4f, /* push.w {r4-r11, lr} */

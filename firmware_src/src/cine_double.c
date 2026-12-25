@@ -142,7 +142,12 @@ static int dbl_bmp_ensure(struct cine_app *app) {
     return 0;
 }
 
+#ifndef CINE_FC_TEARDOWN_DEFINED
+__attribute__((weak)) void cine_fc_teardown(struct cine_app *app) { (void)app; }
+#endif
+
 static void dbl_bmp_teardown(struct cine_app *app) {
+    cine_fc_teardown(app);
     if (!app->dbl_bmp_ready) return;
     cine_dbl_bmp_set_visible(app, 0);
     ((unary_fn)FN_CIMG_DTOR)(app->dbl_bmp_wgt);

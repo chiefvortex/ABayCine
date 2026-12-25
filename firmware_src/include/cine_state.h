@@ -129,6 +129,56 @@ struct input_queue {
     volatile uint32_t keys[INPUT_Q_CAP];
 };
 
+/* Compact render-diff keys for 30 fps BIG 6 VU & 1 Hz MINI HUD REC timer */
+struct cine_big6_key {
+    uint32_t look_hash;
+    int32_t  tel_rec_sec;
+    int32_t  tel_shutter_num;
+    int32_t  tel_shutter_den;
+    int32_t  tel_fnum100;
+    int32_t  tel_iso;
+    int32_t  tel_wb_kelvin;
+    int32_t  tel_batt;
+    int32_t  lp_sel;
+    int8_t   cm_item;
+    int8_t   tel_wb_mode;
+    int8_t   tel_mov_fmt;
+    int8_t   tel_mov_fps;
+    int8_t   tel_mov_br;
+    int8_t   tel_mov_pal;
+    int8_t   tel_iso_auto;
+    int8_t   tel_is_rec;
+    int8_t   lp_ab_orig;
+    int8_t   venc_bitrate;
+    int8_t   venc_422;
+    int8_t   rec_lock_mode;
+};
+
+struct cine_hud_key {
+    uint32_t look_hash;
+    int32_t  tel_shutter_num;
+    int32_t  tel_shutter_den;
+    int32_t  tel_fnum100;
+    int32_t  tel_iso;
+    int32_t  tel_wb_kelvin;
+    int32_t  tel_batt;
+    int32_t  lp_sel;
+    int8_t   frame_guide;
+    int8_t   matte_dim;
+    int8_t   center_mark;
+    int8_t   fc_mode;
+    int8_t   venc_bitrate;
+    int8_t   venc_422;
+    int8_t   lock_mask;
+    int8_t   tel_iso_auto;
+    int8_t   tel_wb_mode;
+    int8_t   rec_lock_mode;
+    int8_t   lp_ab_orig;
+    uint8_t  exp_panels;
+    uint8_t  exp_labels;
+    uint8_t  pad[3];
+};
+
 struct cine_app {
     /* mlv2 Mods menu live status header (must stay at offset 0) */
     uint32_t status_magic;     /* 0x46534c31u ("FSL1") */
@@ -221,6 +271,19 @@ struct cine_app {
     int32_t   tel_awbl_active; /* 1 if AWB locked */
     int32_t   rec_ae_locked;   /* 1 if WE locked AE on REC start */
     int32_t   rec_awb_locked;  /* 1 if WE locked AWB on REC start */
+    uint32_t  venc_missing_ms; /* 2s negative backoff when /proc/cine_venc open fails */
+    uint32_t  og_retry_ms;     /* 2s negative backoff when libmpr.so not yet in maps */
+    struct cine_big6_key big6_key;
+    struct cine_hud_key  hud_key;
+    uint16_t  big6_vu_mask[2]; /* cached 15-bit CH1/CH2 VU + peak segment masks */
+    int8_t    fc_hw_pal;       /* active VPH LUT palette (0=stock/none, 1..4=pal+1) */
+    int8_t    venc_hw_br;      /* /proc/cine_venc shadow B (-1=unknown, 0..2) */
+    int8_t    venc_hw_422;     /* /proc/cine_venc shadow C (-1=unknown, 0..2) */
+    int8_t    venc_hw_og;      /* /proc/cine_venc shadow G (-1=unknown, 0..1) */
+    uint8_t   big6_valid;      /* 1 if big6_key & big6_vu_mask match live UI pool */
+    uint8_t   hud_valid;       /* 1 if hud_key & hud_rec_lbl match live UI pool */
+    uint8_t   hud_rec_lbl;     /* label index of MINI HUD "REC MM:SS" */
+    uint8_t   diff_pad;
     volatile uint32_t big6_return_pending; /* 1 while inside Sony native ISO/WB/Shutter view */
     volatile uint32_t big6_open_ms;        /* timestamp when Sony native view was opened */
     volatile uint32_t big6_reopen_at_ms;   /* non-zero: reopen BIG 6 at this timestamp */
@@ -342,6 +405,7 @@ void cine_tel_release_locks(struct cine_app *app);
 void cine_fc_set_mode(struct cine_app *app, int mode);
 void cine_fc_tick(struct cine_app *app);
 void cine_fc_render_legend(const struct cine_app *app, struct ui_ctx *ui);
+void cine_fc_teardown(struct cine_app *app);
 
 int cine_ogtag_install(struct cine_app *app);
 

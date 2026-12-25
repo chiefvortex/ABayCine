@@ -461,168 +461,455 @@ static void zsd_add_blk_pack(struct zvc_sd_ctx *ctx, const char *name,
     pe->bytes = bytes;
 }
 
+#define ZSD_DIR_GEAR1_SECS  8u
+#define ZSD_DIR_GEAR2_SECS  64u
+#define ZSD_DIR_GEAR2_BYTES (ZSD_DIR_GEAR2_SECS * ZSD_SECTOR)
+
+struct zsd_dir_io {
+    uint8_t *big_buf;
+    uint32_t secs_seen;
+    uint32_t run_lba;
+    uint32_t rem_clu;
+    uint32_t cur_clu;
+    uint32_t next_clu;
+    uint32_t pos_lba;
+    uint8_t  have_next;
+    uint8_t  fat_err;
+    uint8_t  pos_valid;
+    uint8_t  no_chain;
+    uint8_t  oom_sticky;
+    uint8_t  single_sec;
+    uint8_t  stack_buf[ZSD_DIR_GEAR1_SECS * ZSD_SECTOR];
+};
+
+static void zsd_dir_io_init(struct zsd_dir_io *io, uint32_t start_clu, uint8_t no_chain) {
+    io->big_buf = (uint8_t *)0;
+    io->secs_seen = 0u;
+    io->run_lba = 0u;
+    io->rem_clu = 0u;
+    io->cur_clu = 0u;
+    io->next_clu = start_clu;
+    io->pos_lba = 0u;
+    io->have_next = 1u;
+    io->fat_err = 0u;
+    io->pos_valid = 0u;
+    io->no_chain = no_chain;
+    io->oom_sticky = 0u;
+    io->single_sec = 0u;
+}
+
+static void zsd_dir_io_free(struct zsd_dir_io *io) {
+    if (io->big_buf) {
+        zsd_munmap_anon(io->big_buf, ZSD_DIR_GEAR2_BYTES);
+        io->big_buf = (uint8_t *)0;
+    }
+}
+
+static int zsd_dir_seek_read(int fd, struct zvc_sd_ctx *ctx, struct zsd_dir_io *io,
+                             uint8_t *dst, uint32_t lba, uint32_t secs) {
+    if (!io->pos_valid || io->pos_lba != lba) {
+        uint64_t off = ((uint64_t)ctx->fs.part_lba + (uint64_t)lba) << 9;
+        uint64_t res = 0u;
+        long lrc = zsd_sc5(ZSD_NR_LLSEEK, fd, (long)(uint32_t)(off >> 32), (long)(uint32_t)off,
+                           (long)(uintptr_t)&res, 0);
+        if (lrc < 0) {
+            io->pos_valid = 0u;
+            return (int)lrc;
+        }
+    }
+    int rrc = zsd_read_exact(fd, dst, secs << 9);
+    if (rrc != 0) {
+        io->pos_valid = 0u;
+        return rrc;
+    }
+    io->pos_valid = 1u;
+    io->pos_lba = lba + secs;
+    return 0;
+}
+
+static int zsd_dir_next_chunk(int fd, struct zvc_sd_ctx *ctx, struct zsd_dir_io *io,
+                              uint32_t eoc, const uint8_t **out_buf, uint32_t *out_secs) {
+    if (io->secs_seen >= 256u) {
+        *out_secs = 0u;
+        return 0;
+    }
+    if (io->rem_clu == 0u) {
+        if (io->fat_err) return -1;
+        uint32_t clu;
+        if (io->have_next) {
+            clu = io->next_clu;
+            io->have_next = 0u;
+        } else if (io->no_chain) {
+            clu = io->cur_clu + 1u;
+        } else {
+            clu = io->cur_clu;
+            io->pos_valid = 0u;
+            if (zsd_next_cluster(fd, ctx, &clu) != 0) return -1;
+        }
+        if (clu >= eoc) {
+            *out_secs = 0u;
+            return 0;
+        }
+        if (!zsd_valid_cluster(&ctx->fs, clu)) return -1;
+
+        uint32_t spc = ctx->fs.spc;
+        uint32_t max_rem = 256u - io->secs_seen;
+        uint32_t base_lba = zsd_cluster_lba(&ctx->fs, clu);
+        uint32_t run_secs = (spc < max_rem) ? spc : max_rem;
+        io->cur_clu = clu;
+
+        if (io->no_chain) {
+            while (run_secs < max_rem && io->cur_clu < ctx->fs.max_cluster) {
+                uint32_t next_lba = base_lba + run_secs;
+                uint32_t add = ((max_rem - run_secs) < spc) ? (max_rem - run_secs) : spc;
+                if (ctx->fs.total_sectors &&
+                    (next_lba >= ctx->fs.total_sectors || add > ctx->fs.total_sectors - next_lba)) {
+                    break;
+                }
+                io->cur_clu++;
+                run_secs += add;
+            }
+        } else if (io->secs_seen >= ZSD_DIR_GEAR1_SECS) {
+            while (run_secs < max_rem) {
+                uint32_t cand = io->cur_clu;
+                io->pos_valid = 0u;
+                if (zsd_next_cluster(fd, ctx, &cand) != 0) {
+                    io->fat_err = 1u;
+                    break;
+                }
+                if (cand == io->cur_clu + 1u && cand < eoc && zsd_valid_cluster(&ctx->fs, cand)) {
+                    uint32_t next_lba = base_lba + run_secs;
+                    uint32_t add = ((max_rem - run_secs) < spc) ? (max_rem - run_secs) : spc;
+                    if (ctx->fs.total_sectors &&
+                        (next_lba >= ctx->fs.total_sectors || add > ctx->fs.total_sectors - next_lba)) {
+                        io->next_clu = cand;
+                        io->have_next = 1u;
+                        break;
+                    }
+                    io->cur_clu = cand;
+                    run_secs += add;
+                } else {
+                    io->next_clu = cand;
+                    io->have_next = 1u;
+                    break;
+                }
+            }
+        }
+        io->run_lba = base_lba;
+        io->rem_clu = run_secs;
+    }
+
+    if (!io->big_buf && !io->oom_sticky && !io->single_sec &&
+        io->secs_seen >= ZSD_DIR_GEAR1_SECS && io->rem_clu > ZSD_DIR_GEAR1_SECS) {
+        io->big_buf = (uint8_t *)zsd_mmap_anon(ZSD_DIR_GEAR2_BYTES);
+        if (!io->big_buf) io->oom_sticky = 1u;
+    }
+
+    uint8_t *dst = io->big_buf ? io->big_buf : io->stack_buf;
+    uint32_t cap = io->single_sec ? 1u : (io->big_buf ? ZSD_DIR_GEAR2_SECS : ZSD_DIR_GEAR1_SECS);
+    uint32_t chunk_secs = (io->rem_clu < cap) ? io->rem_clu : cap;
+    uint32_t lba = io->run_lba;
+    if (!chunk_secs || (ctx->fs.total_sectors &&
+        (lba >= ctx->fs.total_sectors || chunk_secs > ctx->fs.total_sectors - lba))) {
+        ctx->last_io_err = -98;
+        return -1;
+    }
+
+    int rrc = zsd_dir_seek_read(fd, ctx, io, dst, lba, chunk_secs);
+    if (rrc != 0 && chunk_secs > 1u) {
+        io->single_sec = 1u;
+        chunk_secs = 1u;
+        rrc = zsd_dir_seek_read(fd, ctx, io, dst, lba, 1u);
+    }
+    if (rrc != 0) {
+        ctx->last_io_err = rrc;
+        return -1;
+    }
+
+    io->run_lba = lba + chunk_secs;
+    io->rem_clu -= chunk_secs;
+    io->secs_seen += chunk_secs;
+    *out_buf = dst;
+    *out_secs = chunk_secs;
+    return 1;
+}
+
+static int zsd_sfn_is_bin(const uint8_t *e) {
+    if (e[0] == '.' || e[0] == ' ') return 0;
+    return ((e[8] | 0x20u) == (uint8_t)'b') &&
+           ((e[9] | 0x20u) == (uint8_t)'i') &&
+           ((e[10] | 0x20u) == (uint8_t)'n');
+}
+
 __attribute__((noinline))
 static int zsd_scan_fat32_dir(int fd, struct zvc_sd_ctx *ctx, uint32_t start_clu,
                               const char *find_dir, struct zvc_pack_entry *dir_out) {
     static const uint8_t lfn_off[13] = {1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30};
+    struct zsd_dir_io dio;
     uint16_t lfn16[65];
     char name_utf8[96];
-    zsd_zero(lfn16, sizeof(lfn16));
+    zsd_dir_io_init(&dio, start_clu, 0u);
+    lfn16[0] = 0u;
     uint32_t remaining = 0u, sequence = 0u;
     uint8_t checksum = 0u;
-    uint32_t cluster = start_clu;
-    uint32_t secs_seen = 0u;
+    int ret = find_dir ? 0 : 1;
 
-    while (cluster < ZSD_FAT32_EOC && secs_seen < 256u) {
-        if (!zsd_valid_cluster(&ctx->fs, cluster)) return -1;
-        uint32_t base_lba = zsd_cluster_lba(&ctx->fs, cluster);
-        for (uint32_t s = 0u; s < ctx->fs.spc && secs_seen < 256u; s++, secs_seen++) {
-            int io = zsd_read_sectors(fd, ctx->sec_buf, ctx->fs.part_lba,
-                                      base_lba + s, 1u, ctx->fs.total_sectors);
-            if (io != 0) {
-                ctx->last_io_err = io;
-                return -1;
-            }
-            for (uint32_t off = 0u; off < ZSD_SECTOR; off += 32u) {
-                const uint8_t *e = ctx->sec_buf + off;
-                if (e[0] == 0x00u) return find_dir ? 0 : 1;
-                if (e[0] == 0xe5u) { sequence = 0u; continue; }
-                if (e[11] == 0x0fu) {
-                    uint32_t order = (uint32_t)(e[0] & 31u);
-                    if (e[0] & 0x40u) {
-                        sequence = remaining = (order <= 5u) ? order : 0u;
-                        checksum = e[13];
-                        zsd_zero(lfn16, sizeof(lfn16));
+    for (;;) {
+        const uint8_t *chunk = (const uint8_t *)0;
+        uint32_t nsecs = 0u;
+        int crc = zsd_dir_next_chunk(fd, ctx, &dio, ZSD_FAT32_EOC, &chunk, &nsecs);
+        if (crc < 0) { ret = -1; goto out; }
+        if (crc == 0 || !nsecs) break;
+
+        uint32_t nbytes = nsecs << 9;
+        for (uint32_t off = 0u; off < nbytes; off += 32u) {
+            const uint8_t *e = chunk + off;
+            if (e[0] == 0x00u) goto out;
+            if (e[0] == 0xe5u) { sequence = 0u; continue; }
+            uint8_t attr = e[11];
+            if (attr == 0x0fu) {
+                uint32_t order = (uint32_t)(e[0] & 31u);
+                if (e[0] & 0x40u) {
+                    if (order >= 1u && order <= 5u && off + (order << 5) < nbytes) {
+                        const uint8_t *sfn = e + (order << 5);
+                        int chain_ok = (sfn[0] != 0x00u && sfn[0] != 0xe5u && sfn[11] != 0x0fu);
+                        for (uint32_t k = 1u; chain_ok && k < order; k++) {
+                            const uint8_t *me = e + (k << 5);
+                            if (me[0] == 0x00u || me[11] != 0x0fu) chain_ok = 0;
+                        }
+                        if (chain_ok) {
+                            uint8_t sa = sfn[11];
+                            uint32_t sb = zsd_le32(sfn + 28);
+                            int skip = ((sa & 0x08u) != 0u) ||
+                                       (find_dir ? ((sa & 0x10u) == 0u)
+                                                 : (((sa & 0x16u) != 0u) ||
+                                                    sb < ZVC_BUNDLE_MIN_BYTES ||
+                                                    sb > ZVC_BUNDLE_MAX_BYTES));
+                            if (skip) {
+                                sequence = 0u;
+                                off += (order << 5);
+                                continue;
+                            }
+                        }
                     }
-                    if (!order || order != remaining || e[13] != checksum) {
-                        sequence = 0u;
-                        continue;
-                    }
-                    for (uint32_t i = 0u; i < 13u; i++) {
-                        uint16_t ch = zsd_le16(e + lfn_off[i]);
-                        uint32_t idx = (order - 1u) * 13u + i;
-                        if (idx < 64u) lfn16[idx] = (ch == 0xffffu) ? 0u : ch;
-                    }
-                    remaining--;
+                    sequence = remaining = (order <= 5u) ? order : 0u;
+                    checksum = e[13];
+                    uint32_t term = order * 13u;
+                    lfn16[(term < 64u) ? term : 64u] = 0u;
+                }
+                if (!order || order != remaining || e[13] != checksum) {
+                    sequence = 0u;
                     continue;
                 }
+                for (uint32_t i = 0u; i < 13u; i++) {
+                    uint16_t ch = zsd_le16(e + lfn_off[i]);
+                    uint32_t idx = (order - 1u) * 13u + i;
+                    if (idx < 64u) lfn16[idx] = (ch == 0xffffu) ? 0u : ch;
+                }
+                remaining--;
+                continue;
+            }
+
+            uint32_t had_lfn = (sequence && !remaining);
+            sequence = 0u;
+            if (attr & 0x08u) continue; /* volume label */
+            uint8_t is_dir = (attr & 0x10u) ? 1u : 0u;
+            uint32_t bytes = zsd_le32(e + 28);
+
+            /* O(1) attribute & size pre-filter before LFN checksum or UTF-16->UTF-8 */
+            if (find_dir) {
+                if (!is_dir) continue;
+            } else {
+                if (is_dir || (attr & 0x06u)) continue;
+                if (bytes < ZVC_BUNDLE_MIN_BYTES || bytes > ZVC_BUNDLE_MAX_BYTES) continue;
+                if (!had_lfn && !zsd_sfn_is_bin(e)) continue;
+            }
+
+            int use_lfn = 0;
+            if (had_lfn) {
                 uint8_t actual = 0u;
                 for (uint32_t i = 0u; i < 11u; i++) {
                     actual = (uint8_t)(((actual & 1u ? 128u : 0u) | (actual >> 1)) + e[i]);
                 }
-                if (sequence && !remaining && actual == checksum) {
-                    int pos = 0;
-                    name_utf8[0] = '\0';
-                    for (uint32_t i = 0u; i < 64u && lfn16[i]; i++) {
-                        pos = zsd_utf16_append_utf8(name_utf8, pos, (int)sizeof(name_utf8), lfn16[i]);
+                use_lfn = (actual == checksum);
+            }
+
+            if (use_lfn) {
+                if (find_dir) {
+                    if (find_dir[0] != '.' && lfn16[0] == (uint16_t)'.') continue;
+                    if ((uint8_t)find_dir[0] < 0x80u &&
+                        (lfn16[0] >= 0x80u || zsd_lower((char)lfn16[0]) != zsd_lower(find_dir[0]))) {
+                        continue;
                     }
                 } else {
-                    int n = 0;
-                    for (uint32_t i = 0u; i < 8u && e[i] != ' '; i++) name_utf8[n++] = (char)e[i];
-                    if (e[8] != ' ') {
-                        name_utf8[n++] = '.';
-                        for (uint32_t i = 8u; i < 11u && e[i] != ' '; i++) name_utf8[n++] = (char)e[i];
+                    if (lfn16[0] == 0u || lfn16[0] == (uint16_t)'.') continue;
+                    uint32_t ulen = 0u;
+                    while (ulen < 64u && lfn16[ulen]) ulen++;
+                    if (ulen < 5u) continue;
+                    if (ulen <= 31u &&
+                        (lfn16[ulen - 4u] != (uint16_t)'.' ||
+                         (lfn16[ulen - 3u] | 0x20u) != (uint16_t)'b' ||
+                         (lfn16[ulen - 2u] | 0x20u) != (uint16_t)'i' ||
+                         (lfn16[ulen - 1u] | 0x20u) != (uint16_t)'n')) {
+                        continue;
                     }
-                    name_utf8[n] = '\0';
                 }
-                sequence = 0u;
-                if (e[11] & 0x08u) continue; /* volume label */
-                uint32_t clu = ((uint32_t)zsd_le16(e + 20) << 16) | zsd_le16(e + 26);
-                uint32_t bytes = zsd_le32(e + 28);
-                uint8_t is_dir = (e[11] & 0x10u) ? 1u : 0u;
-                if (find_dir) {
-                    if (is_dir && zsd_streq_ci(name_utf8, find_dir)) {
-                        dir_out->cluster = clu;
-                        dir_out->bytes = bytes;
-                        dir_out->no_fat_chain = 0u;
-                        return 1;
-                    }
-                } else if (!is_dir && !(e[11] & 0x06u)) {
-                    zsd_add_blk_pack(ctx, name_utf8, clu, bytes, 0u);
-                    if (ctx->pack_count >= ZVC_MAX_PACKS) return 1;
+                int pos = 0;
+                name_utf8[0] = '\0';
+                for (uint32_t i = 0u; i < 64u && lfn16[i]; i++) {
+                    pos = zsd_utf16_append_utf8(name_utf8, pos, (int)sizeof(name_utf8), lfn16[i]);
                 }
+            } else {
+                if (!find_dir && !zsd_sfn_is_bin(e)) continue;
+                int n = 0;
+                for (uint32_t i = 0u; i < 8u && e[i] != ' '; i++) name_utf8[n++] = (char)e[i];
+                if (e[8] != ' ') {
+                    name_utf8[n++] = '.';
+                    for (uint32_t i = 8u; i < 11u && e[i] != ' '; i++) name_utf8[n++] = (char)e[i];
+                }
+                name_utf8[n] = '\0';
+            }
+
+            uint32_t clu = ((uint32_t)zsd_le16(e + 20) << 16) | zsd_le16(e + 26);
+            if (find_dir) {
+                if (zsd_streq_ci(name_utf8, find_dir)) {
+                    dir_out->cluster = clu;
+                    dir_out->bytes = bytes;
+                    dir_out->no_fat_chain = 0u;
+                    ret = 1;
+                    goto out;
+                }
+            } else {
+                zsd_add_blk_pack(ctx, name_utf8, clu, bytes, 0u);
+                if (ctx->pack_count >= ZVC_MAX_PACKS) { ret = 1; goto out; }
             }
         }
-        if (zsd_next_cluster(fd, ctx, &cluster)) return -1;
     }
-    return find_dir ? 0 : 1;
+out:
+    zsd_dir_io_free(&dio);
+    return ret;
 }
 
 __attribute__((noinline))
 static int zsd_scan_exfat_dir(int fd, struct zvc_sd_ctx *ctx, uint32_t start_clu,
                               uint8_t dir_no_chain, const char *find_dir,
                               struct zvc_pack_entry *dir_out) {
-    uint32_t cluster = start_clu;
-    uint32_t secs_seen = 0u;
+    struct zsd_dir_io dio;
+    zsd_dir_io_init(&dio, start_clu, dir_no_chain);
     uint32_t state = 0u, sec_rem = 0u, name_rem = 0u, is_dir = 0u, no_chain = 0u;
     uint32_t first_clu = 0u;
     uint64_t valid_len = 0u, data_len = 0u;
+    uint32_t find_len = 0u;
+    int find_ascii = 1;
+    if (find_dir) {
+        while (find_dir[find_len]) {
+            if ((uint8_t)find_dir[find_len] >= 0x80u) find_ascii = 0;
+            find_len++;
+        }
+    }
     char name_utf8[96];
     int name_pos = 0;
-    zsd_zero(name_utf8, sizeof(name_utf8));
+    name_utf8[0] = '\0';
+    int ret = find_dir ? 0 : 1;
 
-    while (cluster < ZSD_EXFAT_EOC && secs_seen < 256u) {
-        if (!zsd_valid_cluster(&ctx->fs, cluster)) return -1;
-        uint32_t base_lba = zsd_cluster_lba(&ctx->fs, cluster);
-        for (uint32_t s = 0u; s < ctx->fs.spc && secs_seen < 256u; s++, secs_seen++) {
-            int io = zsd_read_sectors(fd, ctx->sec_buf, ctx->fs.part_lba,
-                                      base_lba + s, 1u, ctx->fs.total_sectors);
-            if (io != 0) {
-                ctx->last_io_err = io;
-                return -1;
-            }
-            for (uint32_t off = 0u; off < ZSD_SECTOR; off += 32u) {
-                const uint8_t *e = ctx->sec_buf + off;
-                if (e[0] == 0x00u) return find_dir ? 0 : 1;
-                if (!(e[0] & 0x80u)) { state = 0u; continue; }
-                if (e[0] == 0x85u) {
-                    sec_rem = e[1];
-                    is_dir = (zsd_le16(e + 4) & 0x10u) ? 1u : 0u;
-                    state = (sec_rem >= 2u) ? 1u : 0u;
-                    name_pos = 0;
-                    name_utf8[0] = '\0';
-                } else if (state == 1u && e[0] == 0xc0u) {
-                    no_chain = (e[1] & 2u) ? 1u : 0u;
-                    name_rem = e[3];
-                    valid_len = zsd_le64(e + 8);
-                    first_clu = zsd_le32(e + 20);
-                    data_len = zsd_le64(e + 24);
-                    sec_rem--;
-                    state = (name_rem > 0u && name_rem <= 64u && sec_rem > 0u) ? 2u : 0u;
-                } else if (state == 2u && e[0] == 0xc1u) {
-                    for (uint32_t i = 0u; i < 15u && name_rem > 0u; i++, name_rem--) {
-                        uint16_t ch = zsd_le16(e + 2u + (i << 1));
-                        name_pos = zsd_utf16_append_utf8(name_utf8, name_pos, (int)sizeof(name_utf8), ch);
-                    }
-                    sec_rem--;
-                    if (name_rem == 0u) {
-                        state = 0u;
-                        if (valid_len <= data_len && valid_len <= 0xffffffffULL) {
-                            if (find_dir) {
-                                if (is_dir && zsd_streq_ci(name_utf8, find_dir)) {
-                                    dir_out->cluster = first_clu;
-                                    dir_out->bytes = (uint32_t)valid_len;
-                                    dir_out->no_fat_chain = (uint8_t)no_chain;
-                                    return 1;
-                                }
-                            } else if (!is_dir) {
-                                zsd_add_blk_pack(ctx, name_utf8, first_clu, (uint32_t)valid_len,
-                                                 (uint8_t)no_chain);
-                                if (ctx->pack_count >= ZVC_MAX_PACKS) return 1;
-                            }
-                        }
-                    } else if (sec_rem == 0u) {
-                        state = 0u;
-                    }
+    for (;;) {
+        const uint8_t *chunk = (const uint8_t *)0;
+        uint32_t nsecs = 0u;
+        int crc = zsd_dir_next_chunk(fd, ctx, &dio, ZSD_EXFAT_EOC, &chunk, &nsecs);
+        if (crc < 0) { ret = -1; goto out; }
+        if (crc == 0 || !nsecs) break;
+
+        uint32_t nbytes = nsecs << 9;
+        for (uint32_t off = 0u; off < nbytes; off += 32u) {
+            const uint8_t *e = chunk + off;
+            if (e[0] == 0x00u) goto out;
+            if (!(e[0] & 0x80u)) { state = 0u; continue; }
+            if (e[0] == 0x85u) {
+                sec_rem = e[1];
+                is_dir = (zsd_le16(e + 4) & 0x10u) ? 1u : 0u;
+                if ((find_dir && !is_dir) || (!find_dir && is_dir)) {
+                    state = 0u;
+                    continue;
+                }
+                state = (sec_rem >= 2u) ? 1u : 0u;
+                name_pos = 0;
+                name_utf8[0] = '\0';
+            } else if (state == 1u && e[0] == 0xc0u) {
+                no_chain = (e[1] & 2u) ? 1u : 0u;
+                name_rem = e[3];
+                valid_len = zsd_le64(e + 8);
+                first_clu = zsd_le32(e + 20);
+                data_len = zsd_le64(e + 24);
+                sec_rem--;
+                if (name_rem == 0u || name_rem > 64u || sec_rem == 0u ||
+                    valid_len > data_len || valid_len > 0xffffffffULL) {
+                    state = 0u;
+                    continue;
+                }
+                if (find_dir) {
+                    if (find_ascii && name_rem != find_len) { state = 0u; continue; }
                 } else {
+                    if (name_rem < 5u ||
+                        valid_len < ZVC_BUNDLE_MIN_BYTES ||
+                        valid_len > ZVC_BUNDLE_MAX_BYTES) {
+                        state = 0u;
+                        continue;
+                    }
+                }
+                state = 2u;
+            } else if (state == 2u && e[0] == 0xc1u) {
+                if (name_pos == 0) {
+                    uint16_t ch0 = zsd_le16(e + 2u);
+                    if (find_dir) {
+                        if (find_dir[0] != '.' && ch0 == (uint16_t)'.') { state = 0u; continue; }
+                        if ((uint8_t)find_dir[0] < 0x80u &&
+                            (ch0 >= 0x80u || zsd_lower((char)ch0) != zsd_lower(find_dir[0]))) {
+                            state = 0u;
+                            continue;
+                        }
+                    } else {
+                        if (ch0 == 0u || ch0 == (uint16_t)'.') { state = 0u; continue; }
+                        if (name_rem <= 15u &&
+                            (zsd_le16(e + 2u + ((name_rem - 4u) << 1)) != (uint16_t)'.' ||
+                             (zsd_le16(e + 2u + ((name_rem - 3u) << 1)) | 0x20u) != (uint16_t)'b' ||
+                             (zsd_le16(e + 2u + ((name_rem - 2u) << 1)) | 0x20u) != (uint16_t)'i' ||
+                             (zsd_le16(e + 2u + ((name_rem - 1u) << 1)) | 0x20u) != (uint16_t)'n')) {
+                            state = 0u;
+                            continue;
+                        }
+                    }
+                }
+                for (uint32_t i = 0u; i < 15u && name_rem > 0u; i++, name_rem--) {
+                    uint16_t ch = zsd_le16(e + 2u + (i << 1));
+                    name_pos = zsd_utf16_append_utf8(name_utf8, name_pos, (int)sizeof(name_utf8), ch);
+                }
+                sec_rem--;
+                if (name_rem == 0u) {
+                    state = 0u;
+                    if (find_dir) {
+                        if (zsd_streq_ci(name_utf8, find_dir)) {
+                            dir_out->cluster = first_clu;
+                            dir_out->bytes = (uint32_t)valid_len;
+                            dir_out->no_fat_chain = (uint8_t)no_chain;
+                            ret = 1;
+                            goto out;
+                        }
+                    } else {
+                        zsd_add_blk_pack(ctx, name_utf8, first_clu, (uint32_t)valid_len,
+                                         (uint8_t)no_chain);
+                        if (ctx->pack_count >= ZVC_MAX_PACKS) { ret = 1; goto out; }
+                    }
+                } else if (sec_rem == 0u) {
                     state = 0u;
                 }
+            } else {
+                state = 0u;
             }
         }
-        if (dir_no_chain) cluster++;
-        else if (zsd_next_cluster(fd, ctx, &cluster)) return -1;
     }
-    return find_dir ? 0 : 1;
+out:
+    zsd_dir_io_free(&dio);
+    return ret;
 }
 
 static void zsd_build_fs_path(char *dst, int cap, uint8_t dir_idx, const char *name) {
