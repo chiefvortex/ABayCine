@@ -156,14 +156,31 @@ int cine_ogtag_install(struct cine_app *app) {
     uintptr_t len = hi - lo;
     if (len < 16u) return 0;
 
-    for (uintptr_t i = 0; i + 12u <= len; i += 2u) {
-        if (p[i] == 0x2du && p[i + 1u] == 0xe9u && p[i + 2u] == 0xf0u && p[i + 3u] == 0x4fu) {
+    /* 8-byte-strided 32-bit Thumb-2 BMH pigeonhole scanner (1 word load / 8 B, +0 B .rodata) */
+    if ((lo & 3u) == 2u) {
+        int ok0 = 1;
+        for (int k = 0; k < 12; k++) {
+            if (p[k] != kProl[k]) { ok0 = 0; break; }
+        }
+        if (ok0) { hit = lo; count = 1; }
+    }
+    uintptr_t base = (lo + 3u) & ~(uintptr_t)3u;
+    for (uintptr_t q = base + 8u; q + 4u <= hi; q += 8u) {
+        uint32_t v = *(const uint32_t *)q;
+        uintptr_t cand = 0u;
+        if      (v == 0x0800f04fu) cand = q - 8u;
+        else if (v == 0xf04faf04u) cand = q - 6u;
+        else if (v == 0xaf04b0b7u) cand = q - 4u;
+        else if (v == 0xb0b74ff0u) cand = q - 2u;
+        else continue;
+        if (cand + 12u <= hi) {
+            const uint8_t *cp = (const uint8_t *)cand;
             int ok = 1;
-            for (int k = 4; k < 12; k++) {
-                if (p[i + (uintptr_t)k] != kProl[k]) { ok = 0; break; }
+            for (int k = 0; k < 12; k++) {
+                if (cp[k] != kProl[k]) { ok = 0; break; }
             }
             if (ok) {
-                hit = lo + i;
+                hit = cand;
                 count++;
                 if (count > 1) return 0; /* Fail closed: must be unique! */
             }

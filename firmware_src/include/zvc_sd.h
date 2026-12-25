@@ -289,7 +289,22 @@ static int zsd_utf16_append_utf8(char *dst, int pos, int cap, uint32_t ch) {
     return pos;
 }
 
-__attribute__((noinline))
+/* RLC1-safe nibble seed table: zero words fall inside libObj.so [0x05d00000, 0x07194000) */
+static void zvc_crc32_init_s4(uint32_t t[4][256], const uint32_t tbl[16]) {
+    for (uint32_t b = 0u; b < 256u; b++) {
+        uint32_t c0 = tbl[b & 0xfu];
+        c0 = (c0 >> 4) ^ tbl[(c0 ^ (b >> 4)) & 0xfu];
+        t[0][b] = c0;
+    }
+    for (uint32_t b = 0u; b < 256u; b++) {
+        uint32_t c = t[0][b];
+        c = (c >> 8) ^ t[0][c & 0xffu]; t[1][b] = c;
+        c = (c >> 8) ^ t[0][c & 0xffu]; t[2][b] = c;
+        c = (c >> 8) ^ t[0][c & 0xffu]; t[3][b] = c;
+    }
+}
+
+__attribute__((noinline, unused))
 static uint32_t zvc_crc32(const uint8_t *data, uint32_t len) {
     static const uint32_t tbl[16] = {
         0x00000000u, 0x1db71064u, 0x3b6e20c8u, 0x26d930acu,
@@ -298,12 +313,67 @@ static uint32_t zvc_crc32(const uint8_t *data, uint32_t len) {
         0x9b64c2b0u, 0x86d3d2d4u, 0xa00ae278u, 0xbdbdf21cu
     };
     uint32_t crc = 0xffffffffu;
-    for (uint32_t i = 0; i < len; i++) {
-        crc ^= (uint32_t)data[i];
-        crc = (crc >> 4) ^ tbl[crc & 0xfu];
-        crc = (crc >> 4) ^ tbl[crc & 0xfu];
+    if (len < 64u) {
+        for (uint32_t i = 0u; i < len; i++) {
+            crc ^= (uint32_t)data[i];
+            crc = (crc >> 4) ^ tbl[crc & 0xfu];
+            crc = (crc >> 4) ^ tbl[crc & 0xfu];
+        }
+        return crc ^ 0xffffffffu;
+    }
+    uint32_t t[4][256];
+    zvc_crc32_init_s4(t, tbl);
+    uint32_t i = 0u;
+    for (; i + 4u <= len; i += 4u) {
+        uint32_t w = crc ^ zsd_le32(data + i);
+        crc = t[3][w & 0xffu] ^ t[2][(w >> 8) & 0xffu] ^
+              t[1][(w >> 16) & 0xffu] ^ t[0][w >> 24];
+    }
+    for (; i < len; i++) {
+        crc = (crc >> 8) ^ t[0][(crc ^ data[i]) & 0xffu];
     }
     return crc ^ 0xffffffffu;
+}
+
+/* Single-pass dual-fused file + per-record CRC-32 using one stack slice-by-4 table */
+__attribute__((noinline))
+static uint32_t zvc_bundle_crc_dual(const uint8_t *buf, uint32_t cnt, uint32_t *out_bad_mask) {
+    static const uint32_t tbl[16] = {
+        0x00000000u, 0x1db71064u, 0x3b6e20c8u, 0x26d930acu,
+        0x76dc4190u, 0x6b6b51f4u, 0x4db26158u, 0x5005713cu,
+        0xedb88320u, 0xf00f9344u, 0xd6d6a3e8u, 0xcb61b38cu,
+        0x9b64c2b0u, 0x86d3d2d4u, 0xa00ae278u, 0xbdbdf21cu
+    };
+    uint32_t t[4][256];
+    zvc_crc32_init_s4(t, tbl);
+    uint32_t fcrc = 0xffffffffu;
+    uint32_t bad = 0u;
+
+    for (uint32_t off = 0u; off < ZVC_BUNDLE_HDR_BYTES; off += 4u) {
+        uint32_t w = fcrc ^ zsd_le32(buf + off);
+        fcrc = t[3][w & 0xffu] ^ t[2][(w >> 8) & 0xffu] ^
+               t[1][(w >> 16) & 0xffu] ^ t[0][w >> 24];
+    }
+    for (uint32_t i = 0u; i < cnt; i++) {
+        const uint8_t *rec = buf + ZVC_BUNDLE_HDR_BYTES + i * ZVC_BUNDLE_REC_BYTES;
+        uint32_t rcrc = 0xffffffffu;
+        for (uint32_t off = 0u; off < ZVC_BUNDLE_REC_BYTES - 4u; off += 4u) {
+            uint32_t d = zsd_le32(rec + off);
+            uint32_t wf = fcrc ^ d;
+            uint32_t wr = rcrc ^ d;
+            fcrc = t[3][wf & 0xffu] ^ t[2][(wf >> 8) & 0xffu] ^
+                   t[1][(wf >> 16) & 0xffu] ^ t[0][wf >> 24];
+            rcrc = t[3][wr & 0xffu] ^ t[2][(wr >> 8) & 0xffu] ^
+                   t[1][(wr >> 16) & 0xffu] ^ t[0][wr >> 24];
+        }
+        uint32_t stored_rcrc = zsd_le32(rec + ZVC_BUNDLE_REC_BYTES - 4u);
+        if ((rcrc ^ 0xffffffffu) != stored_rcrc) bad |= (1u << i);
+        uint32_t wf = fcrc ^ stored_rcrc;
+        fcrc = t[3][wf & 0xffu] ^ t[2][(wf >> 8) & 0xffu] ^
+               t[1][(wf >> 16) & 0xffu] ^ t[0][wf >> 24];
+    }
+    *out_bad_mask = bad;
+    return fcrc ^ 0xffffffffu;
 }
 
 static int zsd_read_exact(int fd, uint8_t *out, uint32_t bytes) {
@@ -326,7 +396,7 @@ static int zsd_read_exact(int fd, uint8_t *out, uint32_t bytes) {
 __attribute__((noinline))
 static int zsd_read_sectors(int fd, uint8_t *out, uint32_t part_lba,
                             uint32_t lba, uint32_t sectors, uint32_t limit_sectors) {
-    if (!sectors || sectors > 8u) return -98;
+    if (!sectors || sectors > 256u) return -98;
     if (limit_sectors && (lba >= limit_sectors || sectors > limit_sectors - lba)) return -98;
     uint64_t abs_lba = (uint64_t)part_lba + (uint64_t)lba;
     uint64_t off = abs_lba << 9;
@@ -1038,38 +1108,69 @@ static int zvc_sd_read_pack(struct zvc_sd_ctx *ctx, int idx,
             err = ZSD_ERR_IO;
             break;
         }
-        uint32_t cur_lba = zsd_cluster_lba(&ctx->fs, clu);
-        uint32_t sec_left = ctx->fs.spc;
-        while (sec_left > 0u && rem > 0u) {
-            uint32_t chunk_secs = (sec_left < 8u) ? sec_left : 8u;
-            uint32_t chunk_bytes = chunk_secs << 9;
-            if (rem >= chunk_bytes) {
-                if (zsd_read_sectors(fd, out_buf + pos, ctx->fs.part_lba,
-                                     cur_lba, chunk_secs, ctx->fs.total_sectors) != 0) {
+        uint32_t run_lba = zsd_cluster_lba(&ctx->fs, clu);
+        uint32_t need_secs = (rem + ZSD_SECTOR - 1u) >> 9;
+        uint32_t run_secs = (need_secs < ctx->fs.spc) ? need_secs : ctx->fs.spc;
+        uint32_t next_clu = 0u;
+        int have_next = 0;
+
+        /* Coalesce contiguous FAT32/exFAT cluster runs up to 256 sectors per direct read */
+        while (run_secs < need_secs && run_secs + ctx->fs.spc <= 256u) {
+            uint32_t cand = clu;
+            if (pe->no_fat_chain) {
+                cand = clu + 1u;
+            } else if (zsd_next_cluster(fd, ctx, &cand) != 0) {
+                err = ZSD_ERR_IO;
+                break;
+            }
+            if (cand == clu + 1u) {
+                if (!zsd_valid_cluster(&ctx->fs, cand) || ++clusters_seen > 512u) {
                     err = ZSD_ERR_IO;
                     break;
                 }
-                pos += chunk_bytes;
-                rem -= chunk_bytes;
-                cur_lba += chunk_secs;
-                sec_left -= chunk_secs;
+                clu = cand;
+                uint32_t rem_secs = need_secs - run_secs;
+                run_secs += (rem_secs < ctx->fs.spc) ? rem_secs : ctx->fs.spc;
             } else {
-                if (zsd_read_sectors(fd, ctx->sec_buf, ctx->fs.part_lba,
-                                     cur_lba, 1u, ctx->fs.total_sectors) != 0) {
-                    err = ZSD_ERR_IO;
-                    break;
-                }
-                uint32_t take = (rem < ZSD_SECTOR) ? rem : ZSD_SECTOR;
-                zsd_copy(out_buf + pos, ctx->sec_buf, take);
-                pos += take;
-                rem -= take;
-                cur_lba += 1u;
-                sec_left -= 1u;
+                next_clu = cand;
+                have_next = 1;
+                break;
             }
         }
-        if (err || rem == 0u) break;
-        if (pe->no_fat_chain) clu++;
-        else if (zsd_next_cluster(fd, ctx, &clu) != 0) {
+        if (err) break;
+
+        uint32_t full_secs = rem >> 9;
+        uint32_t direct_secs = (run_secs < full_secs) ? run_secs : full_secs;
+        if (direct_secs > 0u) {
+            if (zsd_read_sectors(fd, out_buf + pos, ctx->fs.part_lba,
+                                 run_lba, direct_secs, ctx->fs.total_sectors) != 0) {
+                err = ZSD_ERR_IO;
+                break;
+            }
+            uint32_t direct_bytes = direct_secs << 9;
+            pos += direct_bytes;
+            rem -= direct_bytes;
+            run_lba += direct_secs;
+            run_secs -= direct_secs;
+        }
+        if (run_secs > 0u && rem > 0u) {
+            /* Tail < 512 B reads strictly 1 sector (<= 8-sector cap) into ctx->sec_buf */
+            if (zsd_read_sectors(fd, ctx->sec_buf, ctx->fs.part_lba,
+                                 run_lba, 1u, ctx->fs.total_sectors) != 0) {
+                err = ZSD_ERR_IO;
+                break;
+            }
+            uint32_t take = (rem < ZSD_SECTOR) ? rem : ZSD_SECTOR;
+            zsd_copy(out_buf + pos, ctx->sec_buf, take);
+            pos += take;
+            rem -= take;
+        }
+        if (rem == 0u) break;
+        if (have_next) {
+            clu = next_clu;
+        } else if (pe->no_fat_chain) {
+            clu++;
+        } else if (zsd_next_cluster(fd, ctx, &clu) != 0) {
             err = ZSD_ERR_IO;
             break;
         }
@@ -1094,15 +1195,14 @@ static int zvc_bundle_validate(const uint8_t *buf, uint32_t len,
     uint32_t body_len = ZVC_BUNDLE_HDR_BYTES + cnt * ZVC_BUNDLE_REC_BYTES;
     if (len != body_len + 4u) return ZSD_ERR_SIZE;
 
+    uint32_t rec_bad_mask = 0u;
     uint32_t stored_fcrc = zsd_le32(buf + body_len);
-    uint32_t calc_fcrc = zvc_crc32(buf, body_len);
+    uint32_t calc_fcrc = zvc_bundle_crc_dual(buf, cnt, &rec_bad_mask);
     if (stored_fcrc != calc_fcrc) return ZSD_ERR_CRC_FILE;
 
     for (uint32_t i = 0u; i < cnt; i++) {
         const uint8_t *rec = buf + ZVC_BUNDLE_HDR_BYTES + i * ZVC_BUNDLE_REC_BYTES;
-        uint32_t stored_rcrc = zsd_le32(rec + ZVC_BUNDLE_REC_BYTES - 4u);
-        uint32_t calc_rcrc = zvc_crc32(rec, ZVC_BUNDLE_REC_BYTES - 4u);
-        if (stored_rcrc != calc_rcrc) return ZSD_ERR_CRC_REC;
+        if (rec_bad_mask & (1u << i)) return ZSD_ERR_CRC_REC;
         if (rec[0] == 0u) return ZSD_ERR_RANGE;
         for (uint32_t j = 0u; j < i; j++) {
             const uint8_t *prev = buf + ZVC_BUNDLE_HDR_BYTES + j * ZVC_BUNDLE_REC_BYTES;
