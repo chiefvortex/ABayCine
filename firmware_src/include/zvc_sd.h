@@ -121,6 +121,8 @@ struct zvc_sd_ctx {
     struct zvc_fs_info fs;
     struct zvc_pack_entry packs[ZVC_MAX_PACKS];
     uint8_t  sec_buf[ZSD_SECTOR];
+    uint8_t  fat_buf[ZSD_SECTOR];
+    uint32_t fat_cached_lba;
     uint8_t  dent_buf[1024];
 };
 
@@ -138,6 +140,7 @@ static const char ZSD_BLK_DEVS[4][20] = {
     "/dev/mmcblk0"
 };
 
+#ifndef ZSD_CUSTOM_SYSCALLS
 static long zsd_sc1(long n, long a) {
     register long r0 __asm__("r0") = a;
     register long r7 __asm__("r7") = n;
@@ -188,6 +191,7 @@ static void zsd_munmap_anon(void *ptr, uint32_t bytes) {
     if (!ptr || !bytes) return;
     (void)zsd_sc3(ZSD_NR_MUNMAP, (long)(uintptr_t)ptr, (long)bytes, 0);
 }
+#endif /* ZSD_CUSTOM_SYSCALLS */
 
 static void zsd_zero(void *dst, uint32_t n) {
     uint8_t *p = (uint8_t *)dst;
@@ -347,15 +351,27 @@ static uint32_t zsd_cluster_lba(const struct zvc_fs_info *fs, uint32_t c) {
     return fs->data_lba + (c - 2u) * fs->spc;
 }
 
+static inline void zvc_sd_ctx_init(struct zvc_sd_ctx *ctx) {
+    zsd_zero(ctx, sizeof(*ctx));
+    ctx->blk_dev_idx = -1;
+    ctx->fat_cached_lba = 0xffffffffu;
+}
+
 static int zsd_next_cluster(int fd, struct zvc_sd_ctx *ctx, uint32_t *cluster) {
     uint32_t fat_sec_idx = (*cluster) >> 7;
     uint32_t ent_off = ((*cluster) & 127u) << 2;
     if (fat_sec_idx >= ctx->fs.fat_sectors) return -1;
-    if (zsd_read_sectors(fd, ctx->sec_buf, ctx->fs.part_lba,
-                         ctx->fs.fat_lba + fat_sec_idx, 1u, ctx->fs.total_sectors)) {
-        return -1;
+    uint32_t rel_lba = ctx->fs.fat_lba + fat_sec_idx;
+    uint32_t abs_fat_lba = ctx->fs.part_lba + rel_lba;
+    if (abs_fat_lba == 0xffffffffu || ctx->fat_cached_lba != abs_fat_lba) {
+        if (zsd_read_sectors(fd, ctx->fat_buf, ctx->fs.part_lba,
+                             rel_lba, 1u, ctx->fs.total_sectors)) {
+            ctx->fat_cached_lba = 0xffffffffu;
+            return -1;
+        }
+        ctx->fat_cached_lba = abs_fat_lba;
     }
-    uint32_t v = zsd_le32(ctx->sec_buf + ent_off);
+    uint32_t v = zsd_le32(ctx->fat_buf + ent_off);
     *cluster = ctx->fs.is_exfat ? v : (v & 0x0fffffffu);
     return 0;
 }
@@ -415,6 +431,7 @@ static int zsd_try_parse_vbr(struct zvc_fs_info *fs, const uint8_t *sec, uint32_
 __attribute__((noinline))
 static int zsd_parse_fs(int fd, struct zvc_sd_ctx *ctx) {
     zsd_zero(&ctx->fs, sizeof(ctx->fs));
+    ctx->fat_cached_lba = 0xffffffffu;
     int io = zsd_read_sectors(fd, ctx->sec_buf, 0u, 0u, 1u, 0u);
     if (io != 0) {
         ctx->last_io_err = io;
@@ -915,8 +932,7 @@ static int zsd_scan_fsys(struct zvc_sd_ctx *ctx) {
 
 __attribute__((noinline))
 static int zvc_sd_scan(struct zvc_sd_ctx *ctx) {
-    zsd_zero(ctx, sizeof(*ctx));
-    ctx->blk_dev_idx = -1;
+    zvc_sd_ctx_init(ctx);
 
     for (uint8_t d = 0u; d < 4u; d++) {
         zsd_scan_mounted_dir(ctx, d);
@@ -1122,14 +1138,17 @@ static int zvc_bundle_validate(const uint8_t *buf, uint32_t len,
             int16_t v = (int16_t)zsd_le16(rec + 132u + (c << 1));
             if (v < 0 || v > 255) return ZSD_ERR_RANGE;
         }
+        uint32_t gamma_oob = 0u;
         for (uint32_t g = 0u; g < 96u; g++) {
-            uint32_t gv = zsd_le32(rec + 148u + (g << 2));
-            if (gv >= 1024u) return ZSD_ERR_RANGE;
+            gamma_oob |= zsd_le32(rec + 148u + (g << 2));
         }
+        if (gamma_oob > 1023u) return ZSD_ERR_RANGE;
+
+        uint32_t grid_oob = 0u;
         for (uint32_t q = 0u; q < 405u; q++) {
-            uint32_t qv = zsd_le32(rec + 532u + (q << 2));
-            if ((qv & ~0x007f7f7fu) != 0u) return ZSD_ERR_RANGE;
+            grid_oob |= zsd_le32(rec + 532u + (q << 2));
         }
+        if ((grid_oob & ~0x007f7f7fu) != 0u) return ZSD_ERR_RANGE;
     }
 
     *out_count = cnt;
