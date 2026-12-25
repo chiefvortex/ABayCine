@@ -99,6 +99,20 @@ static void dbl_set_status(struct cine_app *app, const char *msg) {
     (void)cine_str_append(app->dbl_status, 0, sizeof(app->dbl_status), msg);
 }
 
+_Static_assert(sizeof(struct dbl_fsys) <= sizeof(((struct cine_app *)0)->dbl_fs_cache),
+               "dbl_fs_cache too small for struct dbl_fsys");
+_Static_assert(sizeof(((struct cine_app *)0)->dbl_dta) >= ZSD_FSYS_DTA_BYTES,
+               "dbl_dta smaller than ZSD_FSYS_DTA_BYTES");
+
+static int dbl_get_fs(struct cine_app *app, struct dbl_fsys *out) {
+    struct dbl_fsys *cached = (struct dbl_fsys *)(void *)app->dbl_fs_cache;
+    if (!cached->ready) {
+        if (dbl_fsys_init(cached) != 0) return -1;
+    }
+    cine_memcpy(out, cached, (uint32_t)sizeof(*out));
+    return 0;
+}
+
 /* =========================================================================
  * GPU Bitmap Layer (GEN_CacheInsImg 480x320) for Ghost Overlay & Preview
  * ========================================================================= */
@@ -164,8 +178,7 @@ static int dbl_bmp_show_jpg(struct cine_app *app, const char *path, uint8_t alph
     if (!rgba) return -1;
 
     struct dbl_fsys fs;
-    cine_memset(&fs, 0, sizeof(fs));
-    if (dbl_fsys_init(&fs) != 0) {
+    if (dbl_get_fs(app, &fs) != 0) {
         zsd_munmap_anon(rgba, tmp_bytes);
         return -10;
     }
@@ -266,8 +279,8 @@ static void dbl_open_preview(struct cine_app *app, const char *path_opt) {
         dbl_str_copy(pbuf, sizeof(pbuf), path_opt);
     } else {
         struct dbl_fsys fs;
-        cine_memset(&fs, 0, sizeof(fs));
-        if (dbl_find_latest_double(&fs, pbuf, nbuf) != 0) {
+        if (dbl_get_fs(app, &fs) != 0 ||
+            dbl_find_latest_double_buf(&fs, app->dbl_dta, pbuf, nbuf) != 0) {
             dbl_set_status(app, "No saved /DOUBLE/ photo yet!");
             app->active_view = CINE_VIEW_DOUBLE;
             app->dirty = 1u;
@@ -312,12 +325,13 @@ static void dbl_abort_job(struct cine_app *app, const char *msg) {
 
 static void dbl_scan_pair(struct cine_app *app) {
     struct dbl_fsys fs;
-    cine_memset(&fs, 0, sizeof(fs));
     uint32_t diag = 0u;
-    int rc = dbl_find_latest_two_jpgs(&fs,
-                                      app->dbl_path_a, app->dbl_name_a,
-                                      app->dbl_path_b, app->dbl_name_b,
-                                      &diag);
+    int rc = (dbl_get_fs(app, &fs) == 0)
+        ? dbl_find_latest_two_jpgs_buf(&fs, app->dbl_dta,
+                                       app->dbl_path_a, app->dbl_name_a,
+                                       app->dbl_path_b, app->dbl_name_b,
+                                       &diag)
+        : -1;
     if (rc == 0) {
         app->dbl_pair_ok = 1;
         dbl_set_status(app, "Ready: Press BLEND & SAVE to merge last 2 JPGs");
@@ -354,6 +368,7 @@ void cine_dbl_init(struct cine_app *app) {
     app->dbl_name_a[0] = '\0';
     app->dbl_name_b[0] = '\0';
     app->dbl_status[0] = '\0';
+    cine_memset(app->dbl_fs_cache, 0, sizeof(app->dbl_fs_cache));
 }
 
 void cine_dbl_open(struct cine_app *app) {
@@ -385,13 +400,12 @@ static void dbl_start_blend(struct cine_app *app) {
         app->dirty = 1u;
         return;
     }
-    cine_memset(&w->fs, 0, sizeof(w->fs));
     w->dec_a.fh = 0;
     w->dec_b.fh = 0;
     w->enc.fh = 0;
     app->dbl_work = w;
 
-    if (dbl_fsys_init(&w->fs) != 0) {
+    if (dbl_get_fs(app, &w->fs) != 0) {
         dbl_abort_job(app, "Fsys init failed");
         return;
     }
@@ -540,9 +554,9 @@ void cine_dbl_tick(struct cine_app *app) {
         (now - app->dbl_last_poll_ms) >= 700u) {
         app->dbl_last_poll_ms = now;
         struct dbl_fsys fs;
-        cine_memset(&fs, 0, sizeof(fs));
         char pa[96], na[32], pb[96], nb[32];
-        if (dbl_find_latest_two_jpgs(&fs, pa, na, pb, nb, (uint32_t *)0) == 0) {
+        if (dbl_get_fs(app, &fs) == 0 &&
+            dbl_find_latest_two_jpgs_buf(&fs, app->dbl_dta, pa, na, pb, nb, (uint32_t *)0) == 0) {
             if (dbl_str_cmp_ci(nb, app->dbl_baseline) != 0) {
                 dbl_str_copy(app->dbl_baseline, sizeof(app->dbl_baseline), nb);
                 if (app->dbl_auto_stage == 1) {
