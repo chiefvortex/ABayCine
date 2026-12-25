@@ -243,6 +243,7 @@ struct cine_app {
     int32_t  lp_tune_idx;      /* 0..9 active Tune axis (PAR_*) */
     int32_t  lp_tune_scroll;   /* Bottom Tune Page: 0 = Page 1/2, 1 = Page 2/2 */
     int32_t  lp_pack_cursor;   /* 0 = Built-in 56 (3D), 1..sd.pack_count */
+    uint8_t  lp_ui_cache[64] __attribute__((aligned(4)));
     int32_t  lp_pack_scroll;
     int32_t  lp_pack_applied;
     int32_t  lp_catalog_ready;
