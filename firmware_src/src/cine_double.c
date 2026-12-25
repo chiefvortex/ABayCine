@@ -680,11 +680,165 @@ void cine_dbl_handle_touch(struct cine_app *app, int x, int y, int pressed) {
     }
 }
 
+#define DBL_UI_HAS_SHADOW (sizeof(struct ui_ctx) >= 76800u)
+
+struct dbl_ui_cache {
+    uint32_t pair_hash;
+    uint32_t status_hash;
+    int32_t  pct;
+    int16_t  fill_w;
+    uint8_t  valid;
+    uint8_t  view;      /* 1 = CINE_VIEW_DOUBLE, 2 = CINE_VIEW_DBL_PREV */
+    uint8_t  attached;
+    uint8_t  busy;
+    uint8_t  pair_ok;
+    uint8_t  auto_on;
+    int8_t   cursor;
+    uint8_t  mode;
+    uint8_t  mix_idx;
+    uint8_t  has_bar;
+    uint8_t  pad[8];
+};
+
+_Static_assert(sizeof(struct dbl_ui_cache) <= 32,
+               "struct dbl_ui_cache exceeds 32-byte dbl_ui_cache budget");
+_Static_assert(sizeof(struct dbl_ui_cache) <= sizeof(((struct cine_app *)0)->dbl_ui_cache),
+               "dbl_ui_cache buffer too small");
+_Static_assert((__builtin_offsetof(struct cine_app, dbl_name_a) & 3u) == 0u &&
+               (__builtin_offsetof(struct cine_app, dbl_name_b) & 3u) == 0u &&
+               (__builtin_offsetof(struct cine_app, dbl_out_name) & 3u) == 0u &&
+               (__builtin_offsetof(struct cine_app, dbl_status) & 3u) == 0u,
+               "Double Exposure strings must stay 4-byte aligned for SWAR hash");
+
+static inline uint32_t dbl_swar_hash_acc(uint32_t h, const char *s, uint32_t max_words) {
+    const uint32_t *wp = (const uint32_t *)(const void *)s;
+    for (uint32_t i = 0u; i < max_words; i++) {
+        uint32_t w = wp[i];
+        uint32_t nul = (w - 0x01010101u) & ~w & 0x80808080u;
+        if (nul != 0u) {
+            uint32_t lsb = nul & (0u - nul);
+            uint32_t tail = w & ((lsb >> 7) - 1u);
+            h = (h ^ tail ^ lsb) * 0x9e3779b1u;
+            break;
+        }
+        h = (h ^ w) * 0x9e3779b1u;
+    }
+    h ^= h >> 16;
+    h *= 0x85ebca6bu;
+    h ^= h >> 13;
+    return h;
+}
+
+static inline int dbl_str_eq(const char *a, const char *b) {
+    while (*a && *b) {
+        if (*a != *b) return 0;
+        a++;
+        b++;
+    }
+    return *a == *b;
+}
+
+static inline int dbl_has_prefix(const char *s, const char *pfx) {
+    while (*pfx) {
+        if (*s++ != *pfx++) return 0;
+    }
+    return 1;
+}
+
+static void dbl_format_pair(const struct cine_app *app, uint8_t pair_ok, char pair[72]) {
+    int pp = 0;
+    if (pair_ok) {
+        pp = cine_str_append(pair, pp, 72, "A: ");
+        pp = cine_str_append(pair, pp, 72, app->dbl_name_a);
+        pp = cine_str_append(pair, pp, 72, "   +   B: ");
+        (void)cine_str_append(pair, pp, 72, app->dbl_name_b);
+    } else {
+        (void)cine_str_append(pair, 0, 72, "No 2 JPGs found in A:/DCIM/ (Shoot 2 photos first)");
+    }
+}
+
+static void dbl_format_act(uint8_t busy, int32_t pct, char act[40]) {
+    if (busy) {
+        int p = cine_str_append(act, 0, 40, "BLENDING... ");
+        p = cine_uint_append(act, p, 40, (uint32_t)pct);
+        (void)cine_str_append(act, p, 40, "%");
+    } else {
+        (void)cine_str_append(act, 0, 40, "BLEND LAST 2 JPGs NOW");
+    }
+}
+
+static void dbl_update_text_only(struct ui_ctx *ui, int slot, const char *txt) {
+    char tmp[56];
+    if (!txt) txt = "";
+    cine_utf8_copy(tmp, 0, 56, txt, 55);
+    if (!dbl_str_eq(ui->label_cache[slot], tmp)) {
+        int i = 0;
+        do {
+            ui->label_cache[slot][i] = tmp[i];
+        } while (tmp[i++]);
+        ((text_fn)FN_LABEL_SET_TEXT)(ui->labels[slot], ui->label_cache[slot]);
+    }
+}
+
+static void dbl_update_label_col_text(struct ui_ctx *ui, int slot,
+                                      int x, int y, int w, int h,
+                                      const char *txt, const unsigned char col[4],
+                                      uint32_t halign, float scale, int text_changed) {
+    if (DBL_UI_HAS_SHADOW) {
+        int saved = ui->used_labels;
+        ui->used_labels = slot;
+        ui_text(ui, x, y, w, h, text_changed ? txt : ui->label_cache[slot], col, halign, scale);
+        ui->used_labels = saved;
+    } else {
+        ((color_fn)FN_WIDGET_SET_COLOR)(ui->labels[slot], col);
+        if (text_changed) {
+            dbl_update_text_only(ui, slot, txt);
+        }
+    }
+}
+
+static void dbl_update_pill_color(struct ui_ctx *ui, int slot,
+                                  int x, int y, int w, int h,
+                                  const unsigned char fill[4]) {
+    if (DBL_UI_HAS_SHADOW) {
+        int saved = ui->used_panels;
+        ui->used_panels = slot;
+        ui_rounded_pill(ui, x, y, w, h, fill);
+        ui->used_panels = saved;
+    } else {
+        ((color_fn)FN_PANEL_SET_COLOR)(ui->panels[slot], fill);
+        ((color_fn)FN_PANEL_SET_COLOR)(ui->panels[slot + 1], fill);
+    }
+}
+
 void cine_dbl_render(struct cine_app *app) {
     struct ui_ctx *ui = &app->ui;
-    ui_begin_frame(ui);
+    struct dbl_ui_cache *c = (struct dbl_ui_cache *)(void *)app->dbl_ui_cache;
+    uint8_t att = (ui->attached != 0) ? 1u : 0u;
+    int font_ok = !att || (ui->layer != (void *)0 &&
+                  *(const uint32_t *)(const void *)(ui->labels[0] + 0x2b4u) != 0u);
 
     if (app->active_view == CINE_VIEW_DBL_PREV) {
+        uint32_t shash = dbl_swar_hash_acc(0x811c9dc5u, app->dbl_out_name, 5u);
+        if (c->valid == 1u && c->view == 2u && c->attached == att && font_ok &&
+            ui->used_panels == 6 && ui->used_labels == 2 &&
+            dbl_has_prefix(ui->label_cache[0], "PREVIEW: /DOUBLE/") &&
+            dbl_str_eq(ui->label_cache[1], "OK / MENU / Tap anywhere to close")) {
+            if (c->status_hash != shash) {
+                char hdr[48];
+                int hp = cine_str_append(hdr, 0, sizeof(hdr), "PREVIEW: /DOUBLE/");
+                (void)cine_str_append(hdr, hp, sizeof(hdr), app->dbl_out_name);
+                dbl_update_text_only(ui, 0, hdr);
+                c->status_hash = shash;
+            }
+            ui_set_visible(ui, 1);
+            if (app->dbl_bmp_layer && app->dbl_bmp_visible) {
+                ((unary_fn)FN_LAYER_MOVE_LAST)(app->dbl_bmp_layer);
+            }
+            return;
+        }
+
+        ui_begin_frame(ui);
         /* Crisp frame around the 480x320 GPU Bitmap Preview at (80, 74) */
         ui_rounded_box(ui, 64, 34, 512, 412, CINE_COL_BG_GLASS, CINE_COL_AMBER);
         char hdr[48];
@@ -699,8 +853,161 @@ void cine_dbl_render(struct cine_app *app) {
         if (app->dbl_bmp_layer && app->dbl_bmp_visible) {
             ((unary_fn)FN_LAYER_MOVE_LAST)(app->dbl_bmp_layer);
         }
+        cine_memset(c, 0, (uint32_t)sizeof(*c));
+        c->status_hash = shash;
+        c->valid = 1u;
+        c->view = 2u;
+        c->attached = att;
         return;
     }
+
+    uint8_t  pair_ok = (app->dbl_pair_ok != 0) ? 1u : 0u;
+    uint32_t phash = pair_ok
+        ? dbl_swar_hash_acc(dbl_swar_hash_acc(0x811c9dc5u, app->dbl_name_a, 8u) ^ 0x9e3779b9u,
+                            app->dbl_name_b, 8u)
+        : 0u;
+    uint32_t shash = dbl_swar_hash_acc(0x811c9dc5u, app->dbl_status, 16u);
+    int32_t  pct = app->dbl_pct;
+    uint8_t  has_bar = (pct > 0) ? 1u : 0u;
+    int16_t  fill_w = 0;
+    if (has_bar) {
+        int fw = (pct >= 100) ? DB_ROW_W : ((DB_ROW_W * (int)pct) / 100);
+        if (fw < 12) fw = 12;
+        fill_w = (int16_t)fw;
+    }
+    uint8_t busy = (app->dbl_busy != 0) ? 1u : 0u;
+    uint8_t auto_on = (app->dbl_auto_stage != 0) ? 1u : 0u;
+    int8_t  cursor = (app->dbl_cursor >= 0 && app->dbl_cursor < DB_ROWS)
+                   ? (int8_t)app->dbl_cursor : (int8_t)-1;
+    uint8_t mode = (app->dbl_mode >= 0 && app->dbl_mode < DBL_BLEND_COUNT)
+                 ? (uint8_t)app->dbl_mode : 0u;
+    uint8_t mix_idx = (app->dbl_mix_idx >= 0 && app->dbl_mix_idx < 10)
+                    ? (uint8_t)app->dbl_mix_idx : 9u;
+    int     bar_y = DB_Y + DB_H - 54;
+
+    if (c->valid == 1u && c->view == 1u && c->attached == att && font_ok &&
+        ui->used_panels == (c->has_bar ? 27 : 25) &&
+        ui->used_labels == 12 &&
+        dbl_str_eq(ui->label_cache[0], "DOUBLE EXPOSURE STUDIO") &&
+        dbl_str_eq(ui->label_cache[1], "PREVIEW")) {
+        /* 1. Source Pair Banner (Label 3) */
+        if (c->pair_ok != pair_ok || c->pair_hash != phash) {
+            char pair[72];
+            dbl_format_pair(app, pair_ok, pair);
+            if (c->pair_ok != pair_ok) {
+                dbl_update_label_col_text(ui, 3, DB_ROW_X + 12, DB_Y + 58, DB_ROW_W - 24, 34,
+                                          pair, pair_ok ? CINE_COL_AMBER : CINE_COL_TEXT_DIM,
+                                          HALIGN_CENTER, 0.68f, 1);
+            } else {
+                dbl_update_text_only(ui, 3, pair);
+            }
+            c->pair_ok = pair_ok;
+            c->pair_hash = phash;
+        }
+
+        /* 2. Rows 0..2 (Panels 15..20, Labels 4..9) */
+        for (int i = 0; i < 3; i++) {
+            int foc_old = (c->cursor == i);
+            int foc_new = (cursor == i);
+            int val_chg = (i == 0) ? (c->auto_on != auto_on)
+                        : ((i == 1) ? (c->mode != mode) : (c->mix_idx != mix_idx));
+            if (foc_old == foc_new && !val_chg) continue;
+
+            int ry = DB_ROW_Y + i * (DB_ROW_H + DB_ROW_GAP);
+            const char *val_s = (i == 0) ? (auto_on ? "ON (STOP)" : "START >")
+                              : ((i == 1) ? dbl_mode_str((int)mode) : dbl_mix_str((int)mix_idx));
+            if (foc_old != foc_new) {
+                const unsigned char *bg = foc_new ? CINE_COL_AMBER : CINE_COL_BG_CARD;
+                const unsigned char *fg = foc_new ? CINE_COL_TEXT_DARK : CINE_COL_TEXT_WHITE;
+                const unsigned char *vf = foc_new ? CINE_COL_TEXT_DARK : CINE_COL_AMBER;
+                float sc = (i == 0) ? 0.75f : 0.76f;
+                int vx = (i == 0) ? (DB_ROW_X + 296) : (DB_ROW_X + 300);
+                int vw = (i == 0) ? 186 : 182;
+                dbl_update_pill_color(ui, 15 + i * 2, DB_ROW_X, ry, DB_ROW_W, DB_ROW_H, bg);
+                dbl_update_label_col_text(ui, 4 + i * 2, DB_ROW_X + 14, ry, 280, DB_ROW_H,
+                                          (const char *)0, fg, HALIGN_LEFT, sc, 0);
+                dbl_update_label_col_text(ui, 5 + i * 2, vx, ry, vw, DB_ROW_H,
+                                          val_s, vf, HALIGN_RIGHT, sc, val_chg);
+            } else {
+                dbl_update_text_only(ui, 5 + i * 2, val_s);
+            }
+        }
+
+        /* 3. Row 3 Action / Progress Button (Panels 21..22, Label 10) */
+        {
+            int ry3 = DB_ROW_Y + 3 * (DB_ROW_H + DB_ROW_GAP);
+            int foc3_old = (c->cursor == 3);
+            int foc3_new = (cursor == 3);
+            const unsigned char *bg3_old = (!c->busy)
+                ? (foc3_old ? CINE_COL_AMBER : CINE_COL_AMBER_DIM)
+                : (foc3_old ? CINE_COL_AMBER : CINE_COL_BG_CARD);
+            const unsigned char *bg3_new = (!busy)
+                ? (foc3_new ? CINE_COL_AMBER : CINE_COL_AMBER_DIM)
+                : (foc3_new ? CINE_COL_AMBER : CINE_COL_BG_CARD);
+            if (bg3_old != bg3_new) {
+                dbl_update_pill_color(ui, 21, DB_ROW_X, ry3, DB_ROW_W, DB_ROW_H, bg3_new);
+            }
+            int act_chg = (c->busy != busy) || (busy && c->pct != pct);
+            if (foc3_old != foc3_new || act_chg) {
+                char act[40];
+                if (act_chg) dbl_format_act(busy, pct, act);
+                if (foc3_old != foc3_new) {
+                    dbl_update_label_col_text(ui, 10, DB_ROW_X + 14, ry3, DB_ROW_W - 28, DB_ROW_H,
+                                              act, foc3_new ? CINE_COL_TEXT_DARK : CINE_COL_TEXT_WHITE,
+                                              HALIGN_CENTER, 0.76f, act_chg);
+                } else {
+                    dbl_update_text_only(ui, 10, act);
+                }
+            }
+        }
+
+        /* 4. Progress Bar Fill Pill (Panels 25..26) */
+        if (c->has_bar != has_bar) {
+            if (has_bar) {
+                ui->used_panels = 25;
+                ui_rounded_pill(ui, DB_ROW_X, bar_y, (int)fill_w, 12, CINE_COL_AMBER);
+                if (DBL_UI_HAS_SHADOW) ui_end_frame(ui);
+            } else if (DBL_UI_HAS_SHADOW) {
+                ui->used_panels = 25;
+                ui_end_frame(ui);
+            } else {
+                const float off[2] = { -1000.0f, -1000.0f };
+                ((vec2_fn)FN_WIDGET_SET_POS)(ui->panels[25], off);
+                ((size_fn)FN_PANEL_SET_SIZE)(ui->panels[25], 0.0f, 0.0f);
+                ((vec2_fn)FN_WIDGET_SET_POS)(ui->panels[26], off);
+                ((size_fn)FN_PANEL_SET_SIZE)(ui->panels[26], 0.0f, 0.0f);
+                ui->used_panels = 25;
+            }
+        } else if (has_bar && c->fill_w != fill_w) {
+            if (DBL_UI_HAS_SHADOW) {
+                ui->used_panels = 25;
+                ui_rounded_pill(ui, DB_ROW_X, bar_y, (int)fill_w, 12, CINE_COL_AMBER);
+                ui->used_panels = 27;
+            } else {
+                ((size_fn)FN_PANEL_SET_SIZE)(ui->panels[25], (float)((int)fill_w - 4), 12.0f);
+                ((size_fn)FN_PANEL_SET_SIZE)(ui->panels[26], (float)fill_w, 8.0f);
+            }
+        }
+
+        /* 5. Status Line (Label 11) */
+        if (c->status_hash != shash) {
+            dbl_update_text_only(ui, 11, app->dbl_status);
+            c->status_hash = shash;
+        }
+
+        c->pct = pct;
+        c->fill_w = fill_w;
+        c->busy = busy;
+        c->auto_on = auto_on;
+        c->cursor = cursor;
+        c->mode = mode;
+        c->mix_idx = mix_idx;
+        c->has_bar = has_bar;
+        ui_set_visible(ui, 1);
+        return;
+    }
+
+    ui_begin_frame(ui);
 
     ui_rounded_box(ui, DB_X, DB_Y, DB_W, DB_H, CINE_COL_BG_GLASS, CINE_COL_BORDER);
 
@@ -721,23 +1028,15 @@ void cine_dbl_render(struct cine_app *app) {
     /* Source Pair Banner */
     ui_rounded_pill(ui, DB_ROW_X, DB_Y + 58, DB_ROW_W, 34, CINE_COL_BG_CARD);
     char pair[72];
-    int pp = 0;
-    if (app->dbl_pair_ok) {
-        pp = cine_str_append(pair, pp, sizeof(pair), "A: ");
-        pp = cine_str_append(pair, pp, sizeof(pair), app->dbl_name_a);
-        pp = cine_str_append(pair, pp, sizeof(pair), "   +   B: ");
-        (void)cine_str_append(pair, pp, sizeof(pair), app->dbl_name_b);
-    } else {
-        (void)cine_str_append(pair, 0, sizeof(pair), "No 2 JPGs found in A:/DCIM/ (Shoot 2 photos first)");
-    }
+    dbl_format_pair(app, pair_ok, pair);
     ui_text(ui, DB_ROW_X + 12, DB_Y + 58, DB_ROW_W - 24, 34, pair,
-            app->dbl_pair_ok ? CINE_COL_AMBER : CINE_COL_TEXT_DIM, HALIGN_CENTER, 0.68f);
+            pair_ok ? CINE_COL_AMBER : CINE_COL_TEXT_DIM, HALIGN_CENTER, 0.68f);
 
     /* 4 Interactive Rows */
     for (int i = 0; i < DB_ROWS; i++) {
         int ry = DB_ROW_Y + i * (DB_ROW_H + DB_ROW_GAP);
-        int foc = (app->dbl_cursor == i);
-        const unsigned char *bg = (i == 3 && !app->dbl_busy)
+        int foc = (cursor == i);
+        const unsigned char *bg = (i == 3 && !busy)
             ? (foc ? CINE_COL_AMBER : CINE_COL_AMBER_DIM)
             : (foc ? CINE_COL_AMBER : CINE_COL_BG_CARD);
         const unsigned char *fg = foc ? CINE_COL_TEXT_DARK : CINE_COL_TEXT_WHITE;
@@ -747,34 +1046,24 @@ void cine_dbl_render(struct cine_app *app) {
         if (i == 0) {
             ui_text(ui, DB_ROW_X + 14, ry, 280, DB_ROW_H, "Auto 2-Shot Mode", fg, HALIGN_LEFT, 0.75f);
             ui_text(ui, DB_ROW_X + 296, ry, 186, DB_ROW_H,
-                    app->dbl_auto_stage ? "ON (STOP)" : "START >", vf, HALIGN_RIGHT, 0.75f);
+                    auto_on ? "ON (STOP)" : "START >", vf, HALIGN_RIGHT, 0.75f);
         } else if (i == 1) {
             ui_text(ui, DB_ROW_X + 14, ry, 280, DB_ROW_H, "Blend Mode", fg, HALIGN_LEFT, 0.76f);
-            ui_text(ui, DB_ROW_X + 300, ry, 182, DB_ROW_H, dbl_mode_str(app->dbl_mode), vf, HALIGN_RIGHT, 0.76f);
+            ui_text(ui, DB_ROW_X + 300, ry, 182, DB_ROW_H, dbl_mode_str((int)mode), vf, HALIGN_RIGHT, 0.76f);
         } else if (i == 2) {
             ui_text(ui, DB_ROW_X + 14, ry, 280, DB_ROW_H, "Blend Opacity (%)", fg, HALIGN_LEFT, 0.76f);
-            ui_text(ui, DB_ROW_X + 300, ry, 182, DB_ROW_H, dbl_mix_str(app->dbl_mix_idx), vf, HALIGN_RIGHT, 0.76f);
+            ui_text(ui, DB_ROW_X + 300, ry, 182, DB_ROW_H, dbl_mix_str((int)mix_idx), vf, HALIGN_RIGHT, 0.76f);
         } else {
             char act[40];
-            if (app->dbl_busy) {
-                int p = cine_str_append(act, 0, sizeof(act), "BLENDING... ");
-                p = cine_uint_append(act, p, sizeof(act), (uint32_t)app->dbl_pct);
-                (void)cine_str_append(act, p, sizeof(act), "%");
-            } else {
-                (void)cine_str_append(act, 0, sizeof(act), "BLEND LAST 2 JPGs NOW");
-            }
+            dbl_format_act(busy, pct, act);
             ui_text(ui, DB_ROW_X + 14, ry, DB_ROW_W - 28, DB_ROW_H, act, fg, HALIGN_CENTER, 0.76f);
         }
     }
 
     /* Progress bar (when busy or 100%) */
-    int bar_y = DB_Y + DB_H - 54;
     ui_rounded_pill(ui, DB_ROW_X, bar_y, DB_ROW_W, 12, CINE_COL_BG_CARD);
-    if (app->dbl_pct > 0) {
-        int fill_w = (DB_ROW_W * app->dbl_pct) / 100;
-        if (fill_w < 12) fill_w = 12;
-        if (fill_w > DB_ROW_W) fill_w = DB_ROW_W;
-        ui_rounded_pill(ui, DB_ROW_X, bar_y, fill_w, 12, CINE_COL_AMBER);
+    if (has_bar) {
+        ui_rounded_pill(ui, DB_ROW_X, bar_y, (int)fill_w, 12, CINE_COL_AMBER);
     }
 
     /* Status line */
@@ -783,4 +1072,20 @@ void cine_dbl_render(struct cine_app *app) {
 
     ui_end_frame(ui);
     ui_set_visible(ui, 1);
+
+    cine_memset(c, 0, (uint32_t)sizeof(*c));
+    c->pair_hash = phash;
+    c->status_hash = shash;
+    c->pct = pct;
+    c->fill_w = fill_w;
+    c->valid = 1u;
+    c->view = 1u;
+    c->attached = att;
+    c->busy = busy;
+    c->pair_ok = pair_ok;
+    c->auto_on = auto_on;
+    c->cursor = cursor;
+    c->mode = mode;
+    c->mix_idx = mix_idx;
+    c->has_bar = has_bar;
 }
