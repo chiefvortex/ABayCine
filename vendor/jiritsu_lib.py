@@ -96,8 +96,16 @@ def reset_devices(settle=2.5, verbose=False):
             usb.util.dispose_resources(d)
         except Exception:
             pass
-    if hit:
-        time.sleep(settle)
+    if hit and settle > 0:
+        deadline = time.monotonic() + settle
+        time.sleep(min(0.05, settle))
+        while True:
+            if all(probe_usb_state(pid) == 'ok' for pid in hit):
+                break
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                break
+            time.sleep(min(0.05, rem))
     return hit
 
 
@@ -201,8 +209,42 @@ def connect(timeout=90, verbose=True):
             pass
         if verbose:
             print(f'   0x0336 {timeout}s...')
-        dev = wait_for(SVC_PID, timeout)
+        global LAST_ERROR
+        deadline = time.monotonic() + max(0.0, timeout)
+        poll = 0.05
+        msc_gone = False
+        while True:
+            dev = find(SVC_PID)
+            if dev is not None:
+                break
+            try:
+                pids = scan_sony()
+            except Exception:
+                pids = [p for p in (MSC_PID, SVC_PID) if find(p) is not None]
+            if SVC_PID in pids:
+                dev = find(SVC_PID)
+                if dev is not None:
+                    break
+            others = [p for p in pids if p not in (MSC_PID, SVC_PID)]
+            if others:
+                LAST_ERROR = f' USB {mode_hint(others)}'
+                if verbose:
+                    print(f'X 0x0336  ({LAST_ERROR.strip()})')
+                return None
+            if MSC_PID not in pids:
+                msc_gone = True
+            elif msc_gone:
+                LAST_ERROR = f'0x{MSC_PID:04X}  0x0336'
+                if verbose:
+                    print(f'X {LAST_ERROR}')
+                return None
+            rem = deadline - time.monotonic()
+            if rem <= 0:
+                break
+            time.sleep(min(poll, rem))
+            poll = min(poll * 1.5, 0.20)
         if dev is None:
+            LAST_ERROR = '0x0336 '
             if verbose:
                 print('X 0x0336 ')
             return None
@@ -222,17 +264,56 @@ def connect(timeout=90, verbose=True):
 
 def health(j):
     """ Jiritsu  2.02 / 2.03"""
+    dev = None
+    for obj in (getattr(j, 'auth', None), getattr(j, 'ch', None), j):
+        cand = getattr(getattr(getattr(obj, 'driver', obj), 'backend', None), 'dev', None)
+        if cand is None:
+            cand = getattr(obj, 'dev', None)
+        if cand is not None and hasattr(cand, 'default_timeout'):
+            dev = cand
+            break
+    orig_to = getattr(dev, 'default_timeout', None) if dev is not None else None
+    cap_to = min(orig_to, 1500) if isinstance(orig_to, (int, float)) else 1500
+    drv = getattr(getattr(j, 'ch', None), 'driver', None)
+    orig_read = getattr(drv, 'read', None) if drv is not None else None
+
+    def _capped_read(*args, **kwargs):
+        if dev is not None:
+            dev.default_timeout = cap_to
+        try:
+            return orig_read(*args, **kwargs)
+        finally:
+            if dev is not None:
+                dev.default_timeout = orig_to
+
     try:
-        st, _ = j.jiritsu(0x400d)
+        if callable(orig_read):
+            drv.read = _capped_read
+        elif dev is not None:
+            dev.default_timeout = cap_to
+        st, _ = j.jiritsu(0x400d, retries=0)
         if isinstance(st, int) and st in (0, 0x10000006):
             return True
-        st, _ = j.read_file('/tmp/jiritsu/tmmc.jit')
+        j.jiritsu(15, b'\0/tmp/jiritsu/tmmc.jit\0', retries=0)
+        st, _ = j.jiritsu(17, b'\0\xff\0', retries=0)
         if isinstance(st, int) and st == 0:
             return True
-        resp, d = j.file_read('/version.txt')
+        fn = b'/version.txt\0\0\0\0'
+        resp, d = j.pkt(0xff01, struct.pack('<HH', 2, len(fn)) + fn, retries=0)
         return resp == 1 and len(d) > 0
     except Exception:
         return False
+    finally:
+        if callable(orig_read):
+            try:
+                drv.read = orig_read
+            except Exception:
+                pass
+        if dev is not None:
+            try:
+                dev.default_timeout = orig_to
+            except Exception:
+                pass
 
 
 LAST_ERROR = ''
