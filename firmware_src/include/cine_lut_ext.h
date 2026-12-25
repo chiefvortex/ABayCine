@@ -127,33 +127,93 @@ static inline void cine_lut_apply_ext_pkt(uint8_t *pkt,
 
         static const uint8_t kSplitWs[5] = { 4u, 2u, 0u, 0u, 0u };
         static const uint8_t kSplitWh[5] = { 0u, 0u, 0u, 2u, 4u };
+        int aligned_le = 0;
+#if defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__) && (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+        aligned_le = (((uintptr_t)pkt & 3u) == 0u);
+#endif
 
         for (int yi = 0; yi < CINE_LUT_EXT_GRID_SLICES; yi++) {
-            int ws = (int)kSplitWs[yi];
-            int wh = (int)kSplitWh[yi];
-            int tone = split_sh * ws + split_hi * wh; /* + = Warm/Amber, - = Cool/Cyan */
-            int delta_cr = tone;
-            int delta_cb = -tone;
+            int tone = split_sh * (int)kSplitWs[yi] + split_hi * (int)kSplitWh[yi];
+            uint8_t *sp = pkt + CINE_LUT_EXT_OFF_GRID + (uint32_t)(yi * CINE_LUT_EXT_GRID_CELLS) * 4u;
 
-            for (int cell = 0; cell < CINE_LUT_EXT_GRID_CELLS; cell++) {
-                uint32_t idx = (uint32_t)(yi * CINE_LUT_EXT_GRID_CELLS + cell);
-                uint32_t off = CINE_LUT_EXT_OFF_GRID + idx * 4u;
-                uint32_t w = cine_lut_ext_rd32(pkt + off);
-                int dy  = cine_lut_ext_sext7((int)(w & 0x7Fu));
-                int dcb = cine_lut_ext_sext7((int)((w >> 8) & 0x7Fu));
-                int dcr = cine_lut_ext_sext7((int)((w >> 16) & 0x7Fu));
+            if (tone == 0) {
+                /* yi == 2 always (and 60% of slices on single split-tone axis):
+                 * skip stores on clean words while sanitizing dirty bits or -64 (0x40). */
+                if (aligned_le) {
+                    uint32_t *wp = (uint32_t *)(void *)sp;
+                    int cell = 0;
+                    for (; cell + 4 <= CINE_LUT_EXT_GRID_CELLS; cell += 4) {
+                        uint32_t w0 = wp[cell];
+                        uint32_t w1 = wp[cell + 1];
+                        uint32_t w2 = wp[cell + 2];
+                        uint32_t w3 = wp[cell + 3];
+                        if (((w0 | w1 | w2 | w3) & 0xFF808080u) == 0u) {
+                            uint32_t t0 = ((w0 ^ 0x00404040u) | 0x00808080u) - 0x00010101u;
+                            uint32_t t1 = ((w1 ^ 0x00404040u) | 0x00808080u) - 0x00010101u;
+                            uint32_t t2 = ((w2 ^ 0x00404040u) | 0x00808080u) - 0x00010101u;
+                            uint32_t t3 = ((w3 ^ 0x00404040u) | 0x00808080u) - 0x00010101u;
+                            if (((t0 & t1 & t2 & t3) & 0x00808080u) == 0x00808080u) {
+                                continue;
+                            }
+                        }
+                        for (int k = 0; k < 4; k++) {
+                            uint32_t w = wp[cell + k];
+                            uint32_t u = w & 0x007F7F7Fu;
+                            uint32_t t = ((u ^ 0x00404040u) | 0x00808080u) - 0x00010101u;
+                            uint32_t p = u | ((~t >> 7) & 0x00010101u);
+                            if (p != w) wp[cell + k] = p;
+                        }
+                    }
+                    for (; cell < CINE_LUT_EXT_GRID_CELLS; cell++) {
+                        uint32_t w = wp[cell];
+                        uint32_t u = w & 0x007F7F7Fu;
+                        uint32_t t = ((u ^ 0x00404040u) | 0x00808080u) - 0x00010101u;
+                        uint32_t p = u | ((~t >> 7) & 0x00010101u);
+                        if (p != w) wp[cell] = p;
+                    }
+                } else {
+                    for (int cell = 0; cell < CINE_LUT_EXT_GRID_CELLS; cell++, sp += 4u) {
+                        uint32_t w = cine_lut_ext_rd32(sp);
+                        uint32_t u = w & 0x007F7F7Fu;
+                        uint32_t t = ((u ^ 0x00404040u) | 0x00808080u) - 0x00010101u;
+                        uint32_t p = u | ((~t >> 7) & 0x00010101u);
+                        if (p != w) cine_lut_ext_wr32(sp, p);
+                    }
+                }
+                continue;
+            }
 
-                dcb += delta_cb;
-                dcr += delta_cr;
-
-                dy  = cine_lut_ext_clamp_i(dy, -63, 63);
-                dcb = cine_lut_ext_clamp_i(dcb, -63, 63);
-                dcr = cine_lut_ext_clamp_i(dcr, -63, 63);
-
-                uint32_t packed = ((uint32_t)(dcr & 0x7F) << 16) |
-                                  ((uint32_t)(dcb & 0x7F) << 8) |
-                                  ((uint32_t)(dy & 0x7F));
-                cine_lut_ext_wr32(pkt + off, packed);
+            /* Offset-binary 2-lane 16-bit SWAR for dcb (-tone) and dcr (+tone), clamp [-63..+63] */
+            uint32_t add16 = ((uint32_t)(32 + tone) << 16) | (uint32_t)(32 - tone);
+            if (aligned_le) {
+                uint32_t *wp = (uint32_t *)(void *)sp;
+                for (int cell = 0; cell < CINE_LUT_EXT_GRID_CELLS; cell++) {
+                    uint32_t w = wp[cell];
+                    uint32_t dy = w & 0x7Fu;
+                    dy |= (uint32_t)(dy == 0x40u);
+                    uint32_t s = ((((w >> 8) & 0x7Fu) | (w & 0x007F0000u)) ^ 0x00400040u) + add16;
+                    uint32_t u_lo = s + 0x00DF00DFu;
+                    uint32_t gt_hi = ((s + 0x00600060u) >> 8) & 0x00010001u;
+                    uint32_t m_ge = ((u_lo >> 8) & 0x00010001u) * 0xFFu;
+                    uint32_t m_hi = gt_hi * 0x7Fu;
+                    uint32_t ob = (((u_lo & m_ge) | m_hi) & 0x007F007Fu) + (0x00010001u - gt_hi);
+                    uint32_t cb_cr = ob ^ 0x00400040u;
+                    wp[cell] = dy | ((cb_cr & 0x7Fu) << 8) | (cb_cr & 0x007F0000u);
+                }
+            } else {
+                for (int cell = 0; cell < CINE_LUT_EXT_GRID_CELLS; cell++, sp += 4u) {
+                    uint32_t w = cine_lut_ext_rd32(sp);
+                    uint32_t dy = w & 0x7Fu;
+                    dy |= (uint32_t)(dy == 0x40u);
+                    uint32_t s = ((((w >> 8) & 0x7Fu) | (w & 0x007F0000u)) ^ 0x00400040u) + add16;
+                    uint32_t u_lo = s + 0x00DF00DFu;
+                    uint32_t gt_hi = ((s + 0x00600060u) >> 8) & 0x00010001u;
+                    uint32_t m_ge = ((u_lo >> 8) & 0x00010001u) * 0xFFu;
+                    uint32_t m_hi = gt_hi * 0x7Fu;
+                    uint32_t ob = (((u_lo & m_ge) | m_hi) & 0x007F007Fu) + (0x00010001u - gt_hi);
+                    uint32_t cb_cr = ob ^ 0x00400040u;
+                    cine_lut_ext_wr32(sp, dy | ((cb_cr & 0x7Fu) << 8) | (cb_cr & 0x007F0000u));
+                }
             }
         }
     }

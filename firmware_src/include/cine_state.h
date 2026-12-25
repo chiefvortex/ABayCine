@@ -258,6 +258,17 @@ struct cine_app {
     char     look_names[LP_TOTAL_ITEMS][32];
     uint8_t  look_cat[LP_TOTAL_ITEMS]; /* 0=uncategorized, 1..4 = LP_FILTER_FUJI..FILM */
     char     pack_banner[36];
+    uint8_t  lp_fsys_cache[8 * sizeof(void *)] __attribute__((aligned(8)));
+    void    *lp_sd_arena;
+    uint32_t lp_sd_arena_bytes;
+    uint16_t lp_pack_gen;
+    uint8_t  lp_hw_valid;
+    uint8_t  lp_hw_nav_dir;
+    int16_t  lp_hw_slot;
+    int8_t   lp_hw_wb_ba;
+    int8_t   lp_hw_wb_gm;
+    int8_t   lp_hw_split_sh;
+    int8_t   lp_hw_split_hi;
 
     /* ---------------- In-Camera Double Exposure Studio ---------------- */
     int32_t  dbl_mode;         /* 0=SCREEN, 1=AVERAGE, 2=LIGHTEN, 3=ADD, 4=DARKEN */
@@ -323,6 +334,8 @@ void cine_lp_render(struct cine_app *app);
 void cine_lp_update_status(struct cine_app *app);
 int32_t cine_lp_apply_slot(struct cine_app *app, int32_t slot);
 void cine_lp_reset_active_adj(struct cine_app *app);
+void cine_lp_teardown(struct cine_app *app);
+int32_t cine_lp_apply_hw_adj(struct cine_app *app, int32_t slot);
 
 void cine_dbl_init(struct cine_app *app);
 void cine_dbl_open(struct cine_app *app);

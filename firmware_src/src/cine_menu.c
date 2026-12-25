@@ -92,12 +92,14 @@ static void cine_menu_activate_item(struct cine_app *app, int tab, int item) {
                 app->slot_adj[slot].strength10 = st;
                 app->lp_sel = slot;
                 app->lp_ab_orig = 0;
+                app->lp_hw_valid = 0u;
                 (void)cine_lp_apply_slot(app, slot);
                 cine_lp_update_status(app);
             }
         } else if (item == 2) {
             if (app->lp_sel > 0) {
                 app->lp_ab_orig = !app->lp_ab_orig;
+                app->lp_hw_valid = 0u;
                 (void)cine_lp_apply_slot(app, app->lp_ab_orig ? 0 : app->lp_sel);
             }
         } else if (item == 3) {

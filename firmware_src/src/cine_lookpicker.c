@@ -193,50 +193,72 @@ static char lp_lower(char c) {
     return (c >= 'A' && c <= 'Z') ? (char)(c + 32) : c;
 }
 
-static int lp_contains_ci(const char *hay, const char *needle) {
-    if (!hay || !needle || !needle[0]) return 0;
-    for (int i = 0; hay[i]; i++) {
-        int k = 0;
-        while (needle[k] && hay[i + k] &&
-               lp_lower(hay[i + k]) == lp_lower(needle[k])) {
-            k++;
-        }
-        if (!needle[k]) return 1;
+static int lp_match_tail_ci(const char *s, const char *tail) {
+    while (*tail) {
+        if (!*s || lp_lower(*s) != *tail) return 0;
+        s++;
+        tail++;
     }
-    return 0;
+    return 1;
 }
 
 static uint8_t lp_classify_look_name(const char *name) {
     if (!name || !name[0]) return 0u;
-    if (lp_contains_ci(name, "fuji") || lp_contains_ci(name, "provia") ||
-        lp_contains_ci(name, "velvia") || lp_contains_ci(name, "astia") ||
-        lp_contains_ci(name, "classic") || lp_contains_ci(name, "pro neg") ||
-        lp_contains_ci(name, "nostalgic") || lp_contains_ci(name, "reala") ||
-        lp_contains_ci(name, "acros") || lp_contains_ci(name, "nc")) {
-        return LP_FILTER_FUJI;
+    uint8_t best = 5u;
+    for (int i = 0; name[i]; i++) {
+        char c0 = lp_lower(name[i]);
+        if (c0 < 'a' || c0 > 'z') continue;
+        const char *s = name + i + 1;
+        if (c0 == 'a') {
+            if (lp_match_tail_ci(s, "stia") || lp_match_tail_ci(s, "cros")) return LP_FILTER_FUJI;
+            if (best > LP_FILTER_CINE && (lp_match_tail_ci(s, "rri") || lp_match_tail_ci(s, "lexa"))) best = LP_FILTER_CINE;
+        } else if (c0 == 'b') {
+            if (best > LP_FILTER_CINE && lp_match_tail_ci(s, "leach")) best = LP_FILTER_CINE;
+        } else if (c0 == 'c') {
+            if (lp_match_tail_ci(s, "lassic")) return LP_FILTER_FUJI;
+            if (best > LP_FILTER_SONY && lp_match_tail_ci(s, "inetone")) best = LP_FILTER_SONY;
+            else if (best > LP_FILTER_CINE && lp_match_tail_ci(s, "ine")) best = LP_FILTER_CINE;
+        } else if (c0 == 'e') {
+            if (best > LP_FILTER_CINE && (lp_match_tail_ci(s, "terna") || lp_match_tail_ci(s, "astman"))) best = LP_FILTER_CINE;
+            else if (best > LP_FILTER_FILM && lp_match_tail_ci(s, "ktar")) best = LP_FILTER_FILM;
+        } else if (c0 == 'f') {
+            if (lp_match_tail_ci(s, "uji")) return LP_FILTER_FUJI;
+            if (best > LP_FILTER_SONY && (lp_match_tail_ci(s, "l2") || lp_match_tail_ci(s, "l3"))) best = LP_FILTER_SONY;
+            else if (best > LP_FILTER_FILM && lp_match_tail_ci(s, "ilm")) best = LP_FILTER_FILM;
+        } else if (c0 == 'g') {
+            if (best > LP_FILTER_FILM && (lp_match_tail_ci(s, "r ") || lp_match_tail_ci(s, "old"))) best = LP_FILTER_FILM;
+        } else if (c0 == 'h') {
+            if (best > LP_FILTER_CINE && lp_match_tail_ci(s, "ncs")) best = LP_FILTER_CINE;
+            else if (best > LP_FILTER_FILM && lp_match_tail_ci(s, "assel")) best = LP_FILTER_FILM;
+        } else if (c0 == 'i') {
+            if (best > LP_FILTER_FILM && lp_match_tail_ci(s, "lford")) best = LP_FILTER_FILM;
+        } else if (c0 == 'k') {
+            if (best > LP_FILTER_FILM && lp_match_tail_ci(s, "odak")) best = LP_FILTER_FILM;
+        } else if (c0 == 'l') {
+            if (best > LP_FILTER_CINE && lp_match_tail_ci(s, "ogc")) best = LP_FILTER_CINE;
+            else if (best > LP_FILTER_FILM && lp_match_tail_ci(s, "eica")) best = LP_FILTER_FILM;
+        } else if (c0 == 'n') {
+            if (lp_match_tail_ci(s, "c") || lp_match_tail_ci(s, "ostalgic")) return LP_FILTER_FUJI;
+            if (best > LP_FILTER_FILM && lp_match_tail_ci(s, "egative")) best = LP_FILTER_FILM;
+        } else if (c0 == 'p') {
+            if (lp_match_tail_ci(s, "rovia") || lp_match_tail_ci(s, "ro neg")) return LP_FILTER_FUJI;
+            if (best > LP_FILTER_FILM && (lp_match_tail_ci(s, "ositive") || lp_match_tail_ci(s, "ortra"))) best = LP_FILTER_FILM;
+        } else if (c0 == 'r') {
+            if (lp_match_tail_ci(s, "eala")) return LP_FILTER_FUJI;
+            if (best > LP_FILTER_FILM && lp_match_tail_ci(s, "icoh")) best = LP_FILTER_FILM;
+        } else if (c0 == 's') {
+            if (best > LP_FILTER_SONY && lp_match_tail_ci(s, "ony")) best = LP_FILTER_SONY;
+            else if (best > LP_FILTER_CINE && lp_match_tail_ci(s, "log")) best = LP_FILTER_CINE;
+        } else if (c0 == 't') {
+            if (best > LP_FILTER_CINE && lp_match_tail_ci(s, "eal")) best = LP_FILTER_CINE;
+        } else if (c0 == 'v') {
+            if (lp_match_tail_ci(s, "elvia")) return LP_FILTER_FUJI;
+            if (best > LP_FILTER_CINE && lp_match_tail_ci(s, "enice")) best = LP_FILTER_CINE;
+        } else if (c0 == 'z') {
+            if (best > LP_FILTER_SONY && lp_match_tail_ci(s, "v")) best = LP_FILTER_SONY;
+        }
     }
-    if (lp_contains_ci(name, "sony") || lp_contains_ci(name, "zv") ||
-        lp_contains_ci(name, "cinetone") || lp_contains_ci(name, "fl2") ||
-        lp_contains_ci(name, "fl3")) {
-        return LP_FILTER_SONY;
-    }
-    if (lp_contains_ci(name, "cine") || lp_contains_ci(name, "eterna") ||
-        lp_contains_ci(name, "venice") || lp_contains_ci(name, "arri") ||
-        lp_contains_ci(name, "alexa") || lp_contains_ci(name, "hncs") ||
-        lp_contains_ci(name, "bleach") || lp_contains_ci(name, "eastman") ||
-        lp_contains_ci(name, "slog") || lp_contains_ci(name, "logc") ||
-        lp_contains_ci(name, "teal")) {
-        return LP_FILTER_CINE;
-    }
-    if (lp_contains_ci(name, "film") || lp_contains_ci(name, "negative") ||
-        lp_contains_ci(name, "positive") || lp_contains_ci(name, "gr ") ||
-        lp_contains_ci(name, "kodak") || lp_contains_ci(name, "portra") ||
-        lp_contains_ci(name, "gold") || lp_contains_ci(name, "ektar") ||
-        lp_contains_ci(name, "leica") || lp_contains_ci(name, "hassel") ||
-        lp_contains_ci(name, "ricoh") || lp_contains_ci(name, "ilford")) {
-        return LP_FILTER_FILM;
-    }
-    return LP_FILTER_CINE;
+    return (best <= LP_FILTER_FILM) ? best : LP_FILTER_CINE;
 }
 
 static void lp_load_builtin_names(struct cine_app *app) {
@@ -429,6 +451,69 @@ static void lp_sync_pack_scroll(struct cine_app *app) {
     app->lp_pack_scroll = cine_clamp(app->lp_pack_scroll, 0, max_scroll);
 }
 
+void cine_lp_teardown(struct cine_app *app) {
+    if (!app) return;
+    if (app->lp_sd_arena) {
+        zsd_munmap_anon(app->lp_sd_arena, app->lp_sd_arena_bytes);
+    } else if (app->lp_sd_pkts) {
+        zsd_munmap_anon(app->lp_sd_pkts, 65536u);
+    }
+    app->lp_sd_pkts = 0;
+    app->lp_sd_arena = 0;
+    app->lp_sd_arena_bytes = 0u;
+    app->lp_hw_valid = 0u;
+}
+
+int32_t cine_lp_apply_hw_adj(struct cine_app *app, int32_t slot) {
+    int32_t max_slot = lp_ui_slot_count(app);
+    int32_t target = cine_clamp(slot, 0, max_slot);
+    if (target == 0) {
+        if (app->lp_catalog_ready && app->lp_hw_valid &&
+            app->lp_hw_nav_dir == (uint8_t)app->lp_nav_dir) {
+            int32_t rc = zvc_write_reg(ZVC_FD_APPLY, ZVC_NEUTRAL_WORD, 0u);
+            if (rc != -22) {
+                app->lp_last_rc = rc;
+                return rc;
+            }
+            app->lp_catalog_ready = 0;
+            app->lp_hw_valid = 0u;
+        }
+        return cine_lp_apply_slot(app, 0);
+    }
+
+    const struct lp_slot_adj *a = &app->slot_adj[target];
+    if (app->lp_catalog_ready && app->lp_hw_valid &&
+        app->lp_hw_nav_dir == (uint8_t)app->lp_nav_dir &&
+        (app->lp_nav_dir == 1 || app->lp_nav_dir == 2) &&
+        app->lp_hw_slot == (int16_t)target &&
+        app->lp_hw_wb_ba == a->wb_ba &&
+        app->lp_hw_wb_gm == a->wb_gm &&
+        app->lp_hw_split_sh == a->split_sh &&
+        app->lp_hw_split_hi == a->split_hi) {
+        int32_t rc = zvc_write_reg(ZVC_FD_APPLY, zvc_pack_adj(a), (uint32_t)app->lp_nav_dir);
+        if (rc != -22) {
+            app->lp_last_rc = rc;
+            return rc;
+        }
+        app->lp_catalog_ready = 0;
+    }
+
+    app->lp_hw_valid = 0u;
+    uint8_t prev_dir = (uint8_t)app->lp_nav_dir;
+    uint16_t prev_gen = app->lp_pack_gen;
+    int32_t rc = cine_lp_apply_slot(app, target);
+    if (rc == 0 && (uint8_t)app->lp_nav_dir != prev_dir && app->lp_pack_gen == prev_gen) {
+        app->lp_hw_valid = 1u;
+        app->lp_hw_nav_dir = (uint8_t)app->lp_nav_dir;
+        app->lp_hw_slot = (int16_t)target;
+        app->lp_hw_wb_ba = a->wb_ba;
+        app->lp_hw_wb_gm = a->wb_gm;
+        app->lp_hw_split_sh = a->split_sh;
+        app->lp_hw_split_hi = a->split_hi;
+    }
+    return rc;
+}
+
 static void lp_select_slot(struct cine_app *app, int32_t slot) {
     int total = lp_total_items(app);
     slot = cine_clamp(slot, 0, total - 1);
@@ -436,8 +521,9 @@ static void lp_select_slot(struct cine_app *app, int32_t slot) {
     app->lp_cursor = slot;
     app->lp_sel = slot;
     if (slot > 0) app->lp_last_sel = slot;
+    app->lp_hw_valid = 0u;
     lp_sync_scroll(app);
-    (void)cine_lp_apply_slot(app, slot);
+    (void)cine_lp_apply_hw_adj(app, slot);
     cine_lp_update_status(app);
     app->dirty = 1u;
 }
@@ -536,7 +622,7 @@ static void lp_set_param(struct cine_app *app, int idx, int32_t val) {
     else if (idx == PAR_WB_GM)      a->wb_gm      = (int8_t)v;
     else if (idx == PAR_SPLIT_SH)   a->split_sh   = (int8_t)v;
     else                            a->split_hi   = (int8_t)v;
-    (void)cine_lp_apply_slot(app, slot);
+    (void)cine_lp_apply_hw_adj(app, slot);
     cine_lp_update_status(app);
     app->dirty = 1u;
 }
@@ -548,7 +634,8 @@ void cine_lp_reset_active_adj(struct cine_app *app) {
     app->lp_sel = slot;
     app->lp_cursor = slot;
     lp_reset_adj(&app->slot_adj[slot]);
-    (void)cine_lp_apply_slot(app, slot);
+    app->lp_hw_valid = 0u;
+    (void)cine_lp_apply_hw_adj(app, slot);
     cine_lp_update_status(app);
     app->dirty = 1u;
 }
@@ -557,11 +644,11 @@ static void lp_toggle_ab(struct cine_app *app) {
     if (app->lp_ab_orig) {
         app->lp_ab_orig = 0;
         if (app->lp_sel == 0 && app->lp_last_sel > 0) app->lp_sel = app->lp_last_sel;
-        (void)cine_lp_apply_slot(app, app->lp_sel);
+        (void)cine_lp_apply_hw_adj(app, app->lp_sel);
     } else {
         if (app->lp_sel > 0) app->lp_last_sel = app->lp_sel;
         app->lp_ab_orig = 1;
-        (void)cine_lp_apply_slot(app, 0);
+        (void)cine_lp_apply_hw_adj(app, 0);
     }
     app->dirty = 1u;
 }
@@ -658,10 +745,84 @@ static void lp_cycle_top_tab(struct cine_app *app, int dir) {
     }
 }
 
+#define LP_SD_ARENA_BYTES  262144u
+#define LP_SD_ARENA_BANKS  4
+#define LP_SD_STAGE_BYTES  65536u
+#define LP_SD_BANK_PKTS    (ZVC_BUNDLE_MAX_SLOTS * ZVC_PKT_BYTES)
+
+struct lp_sd_bank_meta {
+    uint8_t  valid;
+    uint8_t  src_kind;
+    uint8_t  dir_idx;
+    uint8_t  no_fat_chain;
+    uint32_t lru_tick;
+    int32_t  active_count;
+    uint32_t first_cluster;
+    uint32_t bytes;
+    char     name[64];
+    char     short_name[16];
+    char     look_names[ZVC_BUNDLE_MAX_SLOTS + 1u][32];
+    uint8_t  look_cat[ZVC_BUNDLE_MAX_SLOTS + 1u];
+};
+
+struct lp_sd_bank {
+    uint8_t                pkts[LP_SD_BANK_PKTS] __attribute__((aligned(8)));
+    struct lp_sd_bank_meta meta;
+};
+
+struct lp_sd_arena {
+    uint32_t          lru_clock;
+    uint32_t          reserved;
+    struct lp_sd_bank banks[LP_SD_ARENA_BANKS];
+    uint8_t           stage[LP_SD_STAGE_BYTES] __attribute__((aligned(8)));
+};
+
+_Static_assert(sizeof(struct zvc_fsys_api) <= sizeof(((struct cine_app *)0)->lp_fsys_cache),
+               "lp_fsys_cache too small for struct zvc_fsys_api");
+_Static_assert(LP_SD_ARENA_BANKS * (LP_SD_BANK_PKTS + sizeof(struct lp_sd_bank_meta)) + LP_SD_STAGE_BYTES <= LP_SD_ARENA_BYTES,
+               "4-way SD pack arena banks + metadata + stage exceeds 262144 bytes");
+_Static_assert(sizeof(struct lp_sd_arena) <= LP_SD_ARENA_BYTES,
+               "struct lp_sd_arena exceeds 262144-byte mmap2 budget");
+
+static int lp_str_eq_cap(const char *a, const char *b, int cap) {
+    for (int i = 0; i < cap; i++) {
+        if (a[i] != b[i]) return 0;
+        if (a[i] == '\0') return 1;
+    }
+    return 1;
+}
+
+static uint32_t lp_arena_next_tick(struct lp_sd_arena *arena) {
+    if (arena->lru_clock >= 0xfffffff0u) {
+        for (int i = 0; i < LP_SD_ARENA_BANKS; i++) {
+            if (arena->banks[i].meta.valid) {
+                arena->banks[i].meta.lru_tick = (uint32_t)(i + 1);
+            }
+        }
+        arena->lru_clock = (uint32_t)LP_SD_ARENA_BANKS;
+    }
+    return ++arena->lru_clock;
+}
+
+static void lp_arena_invalidate_path(struct lp_sd_arena *arena, const struct zvc_pack_entry *pe) {
+    for (int i = 0; i < LP_SD_ARENA_BANKS; i++) {
+        struct lp_sd_bank_meta *m = &arena->banks[i].meta;
+        if (m->valid && m->src_kind == pe->src_kind && m->dir_idx == pe->dir_idx &&
+            zsd_streq_ci(m->name, pe->name)) {
+            m->valid = 0u;
+        }
+    }
+}
+
 static void lp_enter_import(struct cine_app *app) {
     app->lp_tab = LP_TAB_IMPORT;
     app->lp_focus_col = 0;
-    (void)zvc_sd_scan(APP_SD(app));
+    (void)zvc_sd_scan_cached(APP_SD(app), (struct zvc_fsys_api *)(void *)app->lp_fsys_cache);
+    if (app->lp_sd_arena && APP_SD(app)->pack_count == 0 &&
+        (APP_SD(app)->diag_code & 0xFF000000u) == 0xE1000000u) {
+        struct lp_sd_arena *arena = (struct lp_sd_arena *)app->lp_sd_arena;
+        for (int i = 0; i < LP_SD_ARENA_BANKS; i++) arena->banks[i].meta.valid = 0u;
+    }
     if (app->lp_pack_cursor > APP_SD(app)->pack_count) app->lp_pack_cursor = APP_SD(app)->pack_count;
     lp_sync_pack_scroll(app);
     if (APP_SD(app)->pack_count > 0) {
@@ -677,6 +838,8 @@ static void lp_enter_import(struct cine_app *app) {
 __attribute__((noinline))
 static void lp_import_pack(struct cine_app *app, int32_t pack_idx) {
     if (pack_idx <= 0) {
+        app->lp_pack_gen++;
+        app->lp_hw_valid = 0u;
         app->lp_custom_pack = 0;
         app->lp_pack_applied = 0;
         app->lp_active_count = (int32_t)CINE_LUT56_COUNT;
@@ -690,7 +853,7 @@ static void lp_import_pack(struct cine_app *app, int32_t pack_idx) {
         app->lp_focus_col = 0;
         app->lp_tab = LP_TAB_LOOKS;
         lp_sync_tune_page(app);
-        (void)cine_lp_apply_slot(app, 1);
+        (void)cine_lp_apply_hw_adj(app, 1);
         (void)cine_str_append(app->pack_banner, 0, 36, "Loaded Built-in 56");
         cine_lp_update_status(app);
         app->dirty = 1u;
@@ -698,6 +861,138 @@ static void lp_import_pack(struct cine_app *app, int32_t pack_idx) {
     }
 
     if (pack_idx > APP_SD(app)->pack_count) return;
+    const struct zvc_pack_entry *pe = &APP_SD(app)->packs[pack_idx - 1];
+
+    if (!app->lp_sd_arena && !app->lp_sd_pkts) {
+        void *mem = zsd_mmap_anon(LP_SD_ARENA_BYTES);
+        if (mem) {
+            struct lp_sd_arena *ar = (struct lp_sd_arena *)mem;
+            ar->lru_clock = 0u;
+            ar->reserved = 0u;
+            for (int i = 0; i < LP_SD_ARENA_BANKS; i++) ar->banks[i].meta.valid = 0u;
+            app->lp_sd_arena = mem;
+            app->lp_sd_arena_bytes = LP_SD_ARENA_BYTES;
+        }
+    }
+
+    if (app->lp_sd_arena) {
+        struct lp_sd_arena *arena = (struct lp_sd_arena *)app->lp_sd_arena;
+        int hit = -1;
+        for (int i = 0; i < LP_SD_ARENA_BANKS; i++) {
+            struct lp_sd_bank_meta *m = &arena->banks[i].meta;
+            if (!m->valid) continue;
+            if (m->active_count >= 1 && m->active_count <= (int32_t)ZVC_BUNDLE_MAX_SLOTS &&
+                m->src_kind == pe->src_kind && m->dir_idx == pe->dir_idx &&
+                m->no_fat_chain == pe->no_fat_chain && m->first_cluster == pe->cluster &&
+                m->bytes == pe->bytes &&
+                lp_str_eq_cap(m->name, pe->name, 64) &&
+                lp_str_eq_cap(m->short_name, pe->short_name, 16)) {
+                hit = i;
+                break;
+            }
+            if (m->src_kind == pe->src_kind && m->dir_idx == pe->dir_idx &&
+                zsd_streq_ci(m->name, pe->name)) {
+                m->valid = 0u;
+            }
+        }
+
+        struct lp_sd_bank *bank = 0;
+        if (hit >= 0) {
+            bank = &arena->banks[hit];
+            bank->meta.lru_tick = lp_arena_next_tick(arena);
+        } else {
+            uint32_t blen = 0u, cnt = 0u, fcrc = 0u;
+            int rrc = zvc_sd_read_pack(APP_SD(app), pack_idx - 1, arena->stage,
+                                       ZVC_BUNDLE_MAX_BYTES, &blen);
+            if (rrc != 0) {
+                lp_arena_invalidate_path(arena, pe);
+                (void)cine_str_append(app->pack_banner, 0, 36, "SD read failed");
+                app->dirty = 1u;
+                return;
+            }
+            int vrc = zvc_bundle_validate(arena->stage, blen, &cnt, &fcrc);
+            if (vrc != 0) {
+                lp_arena_invalidate_path(arena, pe);
+                (void)cine_str_append(app->pack_banner, 0, 36,
+                    (vrc == ZSD_ERR_CRC_FILE || vrc == ZSD_ERR_CRC_REC) ? "CRC mismatch" : "Invalid .BIN");
+                app->dirty = 1u;
+                return;
+            }
+
+            int vic = -1;
+            for (int i = 0; i < LP_SD_ARENA_BANKS; i++) {
+                if (!arena->banks[i].meta.valid) { vic = i; break; }
+            }
+            if (vic < 0) {
+                vic = 0;
+                for (int i = 1; i < LP_SD_ARENA_BANKS; i++) {
+                    if (arena->banks[i].meta.lru_tick < arena->banks[vic].meta.lru_tick) vic = i;
+                }
+            }
+            bank = &arena->banks[vic];
+            struct lp_sd_bank_meta *m = &bank->meta;
+            m->valid = 0u;
+            (void)cine_utf8_copy(m->look_names[0], 0, 32, "Stock (Off)", 31);
+            m->look_cat[0] = 0u;
+            for (uint32_t i = 0u; i < cnt; i++) {
+                const uint8_t *rec = arena->stage + ZVC_BUNDLE_HDR_BYTES + i * ZVC_BUNDLE_REC_BYTES;
+                zvc_bundle_build_pkt(rec, i, bank->pkts + i * ZVC_PKT_BYTES);
+                const char *rname = (const char *)(rec + 32u);
+                if (!rname[0]) rname = (const char *)rec;
+                (void)cine_utf8_copy(m->look_names[i + 1u], 0, 32, rname, 31);
+                m->look_cat[i + 1u] = lp_classify_look_name(rname);
+            }
+            for (uint32_t i = cnt; i < ZVC_BUNDLE_MAX_SLOTS; i++) {
+                m->look_names[i + 1u][0] = '\0';
+                m->look_cat[i + 1u] = 0u;
+            }
+            m->src_kind = pe->src_kind;
+            m->dir_idx = pe->dir_idx;
+            m->no_fat_chain = pe->no_fat_chain;
+            m->active_count = (int32_t)cnt;
+            m->first_cluster = pe->cluster;
+            m->bytes = pe->bytes;
+            cine_memset(m->name, 0, sizeof(m->name));
+            (void)cine_utf8_copy(m->name, 0, (int)sizeof(m->name), pe->name, (int)sizeof(m->name) - 1);
+            cine_memset(m->short_name, 0, sizeof(m->short_name));
+            (void)cine_utf8_copy(m->short_name, 0, (int)sizeof(m->short_name), pe->short_name,
+                                 (int)sizeof(m->short_name) - 1);
+            m->lru_tick = lp_arena_next_tick(arena);
+            m->valid = 1u;
+        }
+
+        app->lp_pack_gen++;
+        app->lp_hw_valid = 0u;
+        app->lp_sd_pkts = bank->pkts;
+        int32_t cnt = bank->meta.active_count;
+        for (int32_t i = 0; i <= cnt; i++) {
+            cine_memcpy(app->look_names[i], bank->meta.look_names[i], 32u);
+            app->look_cat[i] = bank->meta.look_cat[i];
+        }
+        for (int32_t i = cnt + 1; i <= LP_MAX_SLOTS; i++) {
+            app->look_names[i][0] = '\0';
+            app->look_cat[i] = 0u;
+        }
+
+        app->lp_active_count = cnt;
+        app->lp_custom_pack = 1;
+        app->lp_pack_applied = pack_idx;
+        lp_reset_all_adj(app);
+        app->lp_ab_orig = 0;
+        app->lp_sel = app->lp_cursor = 1;
+        app->lp_last_sel = 1;
+        app->lp_scroll = 0;
+        app->lp_filter = LP_FILTER_ALL;
+        app->lp_focus_col = 0;
+        app->lp_tab = LP_TAB_LOOKS;
+        lp_sync_tune_page(app);
+        (void)cine_lp_apply_hw_adj(app, 1);
+        (void)cine_str_append(app->pack_banner, 0, 36, "Imported SD pack OK");
+        cine_lp_update_status(app);
+        app->dirty = 1u;
+        return;
+    }
+
     if (!app->lp_sd_pkts) {
         app->lp_sd_pkts = (uint8_t *)zsd_mmap_anon(65536u);
         if (!app->lp_sd_pkts) {
@@ -729,6 +1024,8 @@ static void lp_import_pack(struct cine_app *app, int32_t pack_idx) {
         return;
     }
 
+    app->lp_pack_gen++;
+    app->lp_hw_valid = 0u;
     (void)cine_utf8_copy(app->look_names[0], 0, 32, "Stock (Off)", 31);
     app->look_cat[0] = 0u;
     for (uint32_t i = 0u; i < cnt; i++) {
@@ -757,7 +1054,7 @@ static void lp_import_pack(struct cine_app *app, int32_t pack_idx) {
     app->lp_focus_col = 0;
     app->lp_tab = LP_TAB_LOOKS;
     lp_sync_tune_page(app);
-    (void)cine_lp_apply_slot(app, 1);
+    (void)cine_lp_apply_hw_adj(app, 1);
     (void)cine_str_append(app->pack_banner, 0, 36, "Imported SD pack OK");
     cine_lp_update_status(app);
     app->dirty = 1u;
@@ -811,6 +1108,13 @@ void cine_lp_init(struct cine_app *app) {
     app->lp_pack_applied = 0;
     app->lp_custom_pack = 0;
     app->lp_sd_pkts = 0;
+    app->lp_sd_arena = 0;
+    app->lp_sd_arena_bytes = 0u;
+    app->lp_pack_gen = 1u;
+    app->lp_hw_valid = 0u;
+    app->lp_hw_nav_dir = 0u;
+    app->lp_hw_slot = 0;
+    cine_memset(app->lp_fsys_cache, 0, sizeof(app->lp_fsys_cache));
     (void)cine_str_append(app->pack_banner, 0, 36, "SD /ZVC/*.BIN");
     cine_lp_update_status(app);
 }
