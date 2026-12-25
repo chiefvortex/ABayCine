@@ -94,8 +94,7 @@ import time
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
-from jiritsu_lib import connect  # noqa: E402
-from camdata import BACKUP_DIR, DATA_ROOT, EVIDENCE_DIR, PAYLOAD_DIR  # noqa: E402
+from camdata import BACKUP_DIR, EVIDENCE_DIR, PAYLOAD_DIR, STATE_FILE  # noqa: E402
 
 PAYLOAD = os.path.join(PAYLOAD_DIR, 'libJit_exec.so')
 
@@ -136,48 +135,34 @@ RESTORE_BLOCKED = {'nflasha5'}
 _conn = None
 
 
-def _hard_recover():
-    """USB  usb_recover.py"""
-    from jiritsu_lib import reset_devices
-    return reset_devices(verbose=False)
-
-
 def C():
     global _conn
     if _conn is None:
         import atexit
         from jiritsu_lib import connect_hardened
-        #  0x0D95
-        # connect_hardened   MSC auth   0x0336 
-        #  auth   /version.txt    USB reset 
-        print('', file=sys.stderr)
-        _conn = connect_hardened(attempts=4, timeout=60, verbose=False)
+        # MSC (0x0D29) auth switches the camera to service mode (0x0336); a failed
+        # auth or health check gets a USB reset and another attempt.
+        _conn = connect_hardened(attempts=4, timeout=60)
         if _conn is None:
             import jiritsu_lib as jl
-            die(f': {jl.LAST_ERROR or ""}\n'
-                '  :  USB  USB '
-                ' Zadig  PID  WinUSB/libusbK')
+            die(f'Cannot connect to the camera: {jl.LAST_ERROR or "unknown error"}\n'
+                'Replug the USB cable and power-cycle the camera. On Windows, use Zadig to give '
+                'the listed USB ID the libusbK or WinUSB driver.')
         atexit.register(_release)
     return _conn
 
 
 def _reconnect(attempts=3, timeout=45):
-    """ /tmp/jiritsu"""
+    """Drop the stale handle and authenticate again. Returns True on success."""
     global _conn
     from jiritsu_lib import connect_hardened
-    print('', file=sys.stderr)
-    try:
-        if _conn is not None:
-            _conn.stop()
-    except Exception:
-        pass
-    _conn = None
-    _conn = connect_hardened(attempts=attempts, timeout=timeout, verbose=False)
+    _release()
+    _conn = connect_hardened(attempts=attempts, timeout=timeout)
     return _conn is not None
 
 
 def _release():
-    """ USB"""
+    """Release the cached USB handle so the camera can be opened again."""
     global _conn
     if _conn is not None:
         try:
@@ -188,7 +173,7 @@ def _release():
 
 
 def _probe_jiritsu_rw(j):
-    """ tmmc.jit  /tmp/jiritsu """
+    """True if /tmp/jiritsu accepts a write (tmmc.jit may be absent on a mounted partition)."""
     probe_path = '/tmp/jiritsu/.mnt_probe'
     try:
         st_w, _ = j.write_file(probe_path, b'ok')
@@ -204,11 +189,9 @@ def _probe_jiritsu_rw(j):
 
 
 def ensure_mount():
-    """ /tmp/jiritsu nflasha6
+    """Make sure /tmp/jiritsu (nflasha6) is mounted, sending JIRITSU_MOUNT (0x4002) if needed.
 
-     libJit.so  Jiritsu 
-     0   JIRITSU_MOUNT(0x4002) 
-    2.03  0xff01 Jiritsu 0x40 read_file/write_file
+    FW 2.03 rejects pFunc 0xff01 FileControl here, so use Jiritsu (pFunc 0x40) file access.
     """
     j = C()
     st, _ = j.read_file('/tmp/jiritsu/tmmc.jit')
@@ -220,11 +203,10 @@ def ensure_mount():
     time.sleep(0.6)
     st, _ = j.read_file('/tmp/jiritsu/tmmc.jit')
     if st == 0:
-        print(' /tmp/jiritsu')
         return True
     if _probe_jiritsu_rw(j):
         return True
-    print(f': /tmp/jiritsu MOUNT  '
+    print('/tmp/jiritsu is not writable, MOUNT returned '
           f'{("0x%08x" % st_m) if isinstance(st_m, int) else st_m}')
     return False
 
@@ -246,8 +228,6 @@ def human(n):
 #  busybox applet caps 
 #  .cam_state.json df
 
-STATE_FILE = os.path.join(DATA_ROOT, '.cam_state.json')
-
 
 def _load_state():
     try:
@@ -266,8 +246,6 @@ def _save_state(st):
     except Exception:
         pass
 
-
-# ----------------  IO ----------------
 
 def _is_jiritsu_path(path):
     return path == '/tmp/jiritsu' or path.startswith('/tmp/jiritsu/')
@@ -492,20 +470,16 @@ def cmd_rm(remote):
 # ----------------  ----------------
 
 def deploy_payload(pad=0):
-    """pad 
+    """Upload libJit.so through Jiritsu write (16), after which the camera dlopens it.
 
-    :  Jiritsu write(16)adj_cmd_set_file2
-     open+write  /tmp/jiritsu/libJit.so  dlopen
-     0xff01 FileControl 
+    Zero padding changes the file size so that a repeated upload is dlopened again.
     """
     if not os.path.exists(PAYLOAD):
-        die(f': {PAYLOAD} build_exec_payload.py ')
+        die(f'Launcher payload is missing: {PAYLOAD}')
     ensure_mount()
-    blob = open(PAYLOAD, 'rb').read() + b'\x00' * pad
-    j = C()
-    j.select(R_LIB)
-    st, _ = j.jiritsu(16, b'\0\xff\0' + blob)
-    return st, len(blob)
+    with open(PAYLOAD, 'rb') as f:
+        blob = f.read() + b'\x00' * pad
+    return C().write_file(R_LIB, blob)
 
 
 def _clear_output():
@@ -535,7 +509,6 @@ def sh(cmd, timeout=25.0):
 
     Negative codes are transport failures: -1 upload/launch, -2 timeout, -3 USB lost.
     """
-    C()
     ensure_mount()
 
     script = f'#!/bin/sh\necho {START_SENTINEL}\n{cmd}\necho {SENTINEL}$?\n'
@@ -545,14 +518,14 @@ def sh(cmd, timeout=25.0):
 
     w_resp, _ = write(R_RUN, script.encode())
     if w_resp != 1:
-        return -1, (f' ({R_RUN} resp='
+        return -1, (f'Uploading the command script failed ({R_RUN} resp='
                     f'{("0x%08x" % w_resp) if isinstance(w_resp, int) else w_resp})')
 
-    st, size = deploy_payload(0)
+    st, _ = deploy_payload(0)
     if not (isinstance(st, int) and st == 0):
-        return -1, f' status={("0x%08x" % st) if isinstance(st, int) else st}'
+        return -1, f'Uploading the launcher failed: status={("0x%08x" % st) if isinstance(st, int) else st}'
 
-    # dlopen + fork + sh  USB 
+    # Give dlopen + fork + sh time to start before polling over USB
     time.sleep(0.9)
 
     t0 = time.time()
@@ -564,13 +537,13 @@ def sh(cmd, timeout=25.0):
             resp, d = read(R_OUT)
             errors = 0
         except Exception:
-            #  USB out.txt 
+            # A USB drop does not stop the script: reconnect and keep polling out.txt
             errors += 1
             if errors == 2 and _reconnect():
                 errors = 0
                 continue
             if errors >= 4:
-                return -3, 'USB  out.txt '
+                return -3, f'USB connection lost while waiting for {R_OUT}'
             time.sleep(0.6)
             continue
 

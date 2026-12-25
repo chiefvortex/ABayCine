@@ -18,7 +18,6 @@ import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-RELOC_LAYOUT = HERE / "include" / "reference_layout_ilce7c.txt"
 
 OUT_DIR = HERE / "build"
 WORK_DIR = OUT_DIR / "_work"
@@ -108,24 +107,17 @@ def main(argv: list[str] | None = None) -> None:
         "-fno-stack-protector", "-fomit-frame-pointer",
         "-fpie", "-fvisibility=hidden",
         "-Wall", "-Wextra", "-Werror", "-Wno-unused-parameter",
-        "-DA7C_FW_203=1",
         "-Iinclude",
     ]
 
-    c_files = ["ui_cine.c", "cine_telemetry.c", "cine_falsecolor.c", "cine_ogtag.c", "cine_menu.c", "cine_lookpicker.c", "cine_double.c", "main.c"]
+    sources = ["ui_cine.c", "cine_telemetry.c", "cine_falsecolor.c", "cine_ogtag.c", "cine_menu.c", "cine_lookpicker.c", "cine_double.c", "main.c", "cine_trampoline.S"]
     objs: list[str] = []
-    for cf in c_files:
-        obj_rel = f"build/_work/{Path(cf).stem}.o"
-        run([*cc, *cflags, "-c", f"src/{cf}", "-o", obj_rel], cwd=HERE)
+    for src in sources:
+        obj_rel = f"build/_work/{Path(src).stem}.o"
+        run([*cc, *cflags, "-c", f"src/{src}", "-o", obj_rel], cwd=HERE)
         if readelf:
             check_relocs(readelf, obj_rel)
         objs.append(obj_rel)
-
-    s_obj_rel = "build/_work/cine_trampoline.o"
-    run([*cc, *cflags, "-c", "src/cine_trampoline.S", "-o", s_obj_rel], cwd=HERE)
-    if readelf:
-        check_relocs(readelf, s_obj_rel)
-    objs.append(s_obj_rel)
 
     if args.compile_only:
         print(f"\nCOMPILE OK: {len(objs)} objects in {WORK_DIR}")

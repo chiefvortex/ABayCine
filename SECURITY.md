@@ -4,8 +4,8 @@
 
 | Version | Camera / Firmware | Supported |
 | :--- | :--- | :---: |
-| `v4.3.x` (Beta) | Sony ILCE-7C — FW `2.03` (`39119_08.2026013101`) | ✅ |
-| `< v4.3` | Sony ILCE-7C — FW `2.03` | ❌ |
+| `v4.5` (Beta) | Sony ILCE-7C — FW `2.03` (`39119_08.2026013101`) | ✅ |
+| `< v4.5` | Sony ILCE-7C — FW `2.03` | ❌ |
 | Other models / FWs | Any other Sony body or firmware version | ❌ |
 
 ## Hardware Safety Principles

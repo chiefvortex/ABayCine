@@ -21,7 +21,7 @@ def main() -> None:
         "--onefile",
         "--windowed",
         f"--name={exe_name}",
-        f"--icon={ico}",  # G:/ABayCine/ui/abaycine.ico
+        f"--icon={ico}",
         f"--add-data={(HERE / 'ui').as_posix()};ui",
         f"--add-data={(HERE / 'payload').as_posix()};payload",
         f"--add-data={(HERE / 'lut_packs_56').as_posix()};lut_packs_56",
@@ -33,7 +33,6 @@ def main() -> None:
         "--hidden-import=usb.util",
         "--hidden-import=usb.backend.libusb1",
         "--hidden-import=usb.backend.libusb0",
-        "--hidden-import=libusb_package",
         str(HERE / "app.py"),
     ]
     print("+", " ".join(cmd), flush=True)

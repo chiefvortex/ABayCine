@@ -19,11 +19,12 @@ static int inq_pop(struct cine_app *app, uint32_t *out_key) {
     return 1;
 }
 
-static void destroy_ticker_layer(void *sys, uint32_t id) {
-    if (!sys || !id) return;
-    if (((create_layer_fn)FN_WS_GET_LAYER)(sys, (const uint32_t *)&id)) {
-        ((create_layer_fn)FN_WS_DESTROY_LAYER)(sys, (const uint32_t *)&id);
-    }
+/* Show the Cine Menu. State only (no GPU calls), so the input thread may call it too. */
+static void cine_menu_open(struct cine_app *app) {
+    app->hud_suppressed = 0u;
+    app->active_view = CINE_VIEW_MENU;
+    app->cm_focus_col = 0;
+    app->dirty = 1u;
 }
 
 /* =========================================================================
@@ -36,7 +37,6 @@ static void cine_tick(void *self) {
 
     uint32_t now = cine_now_ms();
 
-    /* 1. Drain thread-safe key event queue */
     uint32_t key = 0u;
     while (inq_pop(app, &key)) {
         if (app->active_view == CINE_VIEW_MENU) {
@@ -70,7 +70,7 @@ static void cine_tick(void *self) {
 
     int on_liveview = (!app->playback_active);
 
-    /* 3. Direct Touchscreen & Edge-Swipe Gestures (independent of Menu Touch Full) */
+    /* Direct Touchscreen & Edge-Swipe Gestures (independent of Menu Touch Full) */
     if (app->ws_sys) {
         short tx = 32767, ty = 32767;
         ((mouse_pos_fn)FN_WS_MOUSE_POS)(app->ws_sys, 0u, &tx, &ty);
@@ -105,10 +105,7 @@ static void cine_tick(void *self) {
                         app->swipe_mode = 0u;
                         app->wait_touch_release = 1u;
                         app->touch_down = 0;
-                        app->hud_suppressed = 0u;
-                        app->active_view = CINE_VIEW_MENU;
-                        app->cm_focus_col = 0;
-                        app->dirty = 1u;
+                        cine_menu_open(app);
                     }
                 }
             } else {
@@ -132,20 +129,20 @@ static void cine_tick(void *self) {
             } else if (st != 5 && app->touch_down) {
                 app->touch_down = 0;
                 if (app->active_view == CINE_VIEW_MENU) {
-                    cine_menu_handle_touch(app, app->touch_x, app->touch_y, 1);
+                    cine_menu_handle_touch(app, app->touch_x, app->touch_y);
                 } else if (app->active_view == CINE_VIEW_PICKER) {
-                    cine_lp_handle_touch(app, app->touch_x, app->touch_y, 1);
+                    cine_lp_handle_touch(app, app->touch_x, app->touch_y);
                 } else if (app->active_view == CINE_VIEW_DOUBLE || app->active_view == CINE_VIEW_DBL_PREV) {
-                    cine_dbl_handle_touch(app, app->touch_x, app->touch_y, 1);
+                    cine_dbl_handle_touch(app, app->touch_x, app->touch_y);
                 } else if (app->active_view == CINE_VIEW_BIG6) {
-                    cine_big6_handle_touch(app, app->touch_x, app->touch_y, 1);
+                    cine_big6_handle_touch(app, app->touch_x, app->touch_y);
                 }
             }
             app->last_touch_state = (uint32_t)st;
         }
     }
 
-    /* 3b. Auto-return to BIG 6 HOME after user confirms/cancels Sony ISO/WB/Shutter view */
+    /* Auto-return to BIG 6 HOME after user confirms/cancels Sony ISO/WB/Shutter view */
     if (app->big6_reopen_at_ms && now >= app->big6_reopen_at_ms) {
         app->big6_reopen_at_ms = 0u;
         if (!app->playback_active && app->active_view == CINE_VIEW_NONE) {
@@ -157,22 +154,21 @@ static void cine_tick(void *self) {
         }
     }
 
-    /* 3c. Non-blocking incremental Double Exposure worker & Auto 2-Shot watcher */
+    /* Non-blocking incremental Double Exposure worker & Auto 2-Shot watcher */
     if (app->dbl_busy || app->dbl_auto_stage > 0 || app->dbl_saved_until_ms) {
         cine_dbl_tick(app);
     }
 
-    /* 3c. Live Big 6 Telemetry & REC Auto AWB/AE Lock (~250ms throttle) */
+    /* Live Big 6 Telemetry & REC Auto AWB/AE Lock (cine_tel_tick throttles itself) */
     if (app->rec_tally != 0 || app->rec_lock_mode != 0 || app->active_view == CINE_VIEW_BIG6) {
         cine_tel_tick(app);
     }
 
-    /* 3d. Hardware LCD False Color watcher (re-applies if Sony resets panel after EVF) */
+    /* Hardware LCD False Color watcher (re-applies if Sony resets panel after EVF) */
     if (app->fc_mode > 0) {
         cine_fc_tick(app);
     }
 
-    /* 4. Redraw only when dirty */
     if (app->dirty) {
         app->dirty = 0u;
         if (app->active_view == CINE_VIEW_MENU) {
@@ -247,11 +243,6 @@ uint32_t cine_event_push_hook(void *mgr, void *ev, int notify) {
         return cine_orig_event_push(mgr, ev, notify);
     }
 
-    /* Record last physical press key ID (0x15010xx2) for 4 SYS key inspector */
-    if ((id & 0xffff000fu) == 0x15010002u) {
-        app->last_key_id = id;
-    }
-
     int pb_live = ((*(const volatile uint32_t *)PLAYBACK_STATE_ADDR) == 0x100u);
 
     /* Overlay closed: if user was in Sony ISO/WB/Shutter launched from BIG 6, return to BIG 6 on OK/MENU */
@@ -286,10 +277,7 @@ uint32_t cine_event_push_hook(void *mgr, void *ev, int notify) {
     } else if (!pb_live && !app->playback_active && app->opt_hold_trash) {
         if (id == KEY_TRASH_PRESS) {
             /* Instant short-press Trash/C -> open Cine Menu (works in Photo & Movie modes!) */
-            app->hud_suppressed = 0u;
-            app->active_view = CINE_VIEW_MENU;
-            app->cm_focus_col = 0;
-            app->dirty = 1u;
+            cine_menu_open(app);
             return 0u;
         } else if (id == KEY_TRASH_REL) {
             return 0u;
@@ -303,15 +291,11 @@ uint32_t cine_event_push_hook(void *mgr, void *ev, int notify) {
  * Ticker Setup & SMOD v2 Lifecycle Entry
  * ========================================================================= */
 static int setup_runtime(struct cine_app *app) {
-    if (app->attached) return 0;
-
     void *sys = ((ws_inst_fn)FN_WS_GET_INSTANCE)();
     if ((uintptr_t)sys < 0x10000u) return -1;
-    void *keys = ((ws_inst_fn)FN_INFRA_GET_INST)();
-    if ((uintptr_t)keys < 0x10000u) return -2;
+    if ((uintptr_t)((ws_inst_fn)FN_INFRA_GET_INST)() < 0x10000u) return -2;
 
     app->ws_sys = sys;
-    app->infra_keys = keys;
     app->ui_tid = cine_tid();
 
     int urc = ui_init(&app->ui, sys, "CINE_A7C_V3_UI");
@@ -327,7 +311,7 @@ static int setup_runtime(struct cine_app *app) {
     *(uintptr_t **)app->ticker_buf = (uintptr_t *)app->ticker_vtable + 2;
 
     app->ticker_layer_id = ((id_fn)FN_ID_GEN)("CINE_A7C_V3_TICK");
-    destroy_ticker_layer(sys, app->ticker_layer_id);
+    destroy_layer_if_present(sys, app->ticker_layer_id);
     app->ticker_layer = ((create_layer_fn)FN_WS_CREATE_LAYER)(sys, &app->ticker_layer_id);
     if (!app->ticker_layer) return -6;
     ((bool_fn)FN_LAYER_SET_CLEAR)(app->ticker_layer, 0);
@@ -340,13 +324,12 @@ static int setup_runtime(struct cine_app *app) {
 }
 
 static void teardown_runtime(struct cine_app *app) {
-    if (!app->attached) return;
-    if (app->ticker_layer) ((bool_fn)FN_LAYER_SET_ACTIVE)(app->ticker_layer, 0);
+    ((bool_fn)FN_LAYER_SET_ACTIVE)(app->ticker_layer, 0);
     ((bool_fn)FN_WGT_SET_ANIMATE)(app->ticker_buf, 0);
     ui_teardown(&app->ui);
-    if (app->orig_ticker_vptr) *(uintptr_t **)app->ticker_buf = (uintptr_t *)app->orig_ticker_vptr;
+    *(uintptr_t **)app->ticker_buf = (uintptr_t *)app->orig_ticker_vptr;
     ((unary_fn)FN_WIDGET_DTOR)(app->ticker_buf);
-    destroy_ticker_layer(app->ws_sys, app->ticker_layer_id);
+    destroy_layer_if_present(app->ws_sys, app->ticker_layer_id);
     app->attached = 0;
     app->ticker_layer = 0;
 }
@@ -369,11 +352,8 @@ int cine_life(int on) {
 
     if (app->magic == CINE_MAGIC && app->attached) {
         /* Re-entering from Mods tab: open Cine Menu cleanly */
-        app->hud_suppressed = 0u;
         app->playback_active = 0u;
-        app->active_view = CINE_VIEW_MENU;
-        app->cm_focus_col = 0;
-        app->dirty = 1u;
+        cine_menu_open(app);
         return 0;
     }
 

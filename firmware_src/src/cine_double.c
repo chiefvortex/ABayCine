@@ -2,22 +2,13 @@
  * CineA7C v3 — In-Camera 24MP Double Exposure Studio (Pure-RAM, Non-Blocking)
  * - Blends the 2 newest JPEGs from A:/DCIM/ into A:/DOUBLE/DBL_XXXX.JPG
  * - Uses streaming 16-row MCU strips (< 1.2 MB temp mmap2, freed immediately)
- * - Processes 2 strips per UI tick so camera LCD & watchdog never stall
+ * - Processes 24 MCU rows (DCT path) or 4 strips per UI tick so camera LCD & watchdog never stall
  */
 #include "cine_state.h"
 #include "dbl_jpeg.h"
 
-#define DB_X        52
-#define DB_Y        50
-#define DB_W        536
-#define DB_H        380
-#define DB_CLOSE_X  (DB_X + DB_W - 44)
-#define DB_CLOSE_Y  (DB_Y + 12)
-#define DB_CLOSE_W  30
-#define DB_CLOSE_H  28
-
-#define DB_PREV_X   (DB_X + DB_W - 148)
-#define DB_PREV_Y   (DB_Y + 12)
+#define DB_PREV_X   (UI_DLG_X + UI_DLG_W - 148)
+#define DB_PREV_Y   (UI_DLG_Y + 12)
 #define DB_PREV_W   96
 #define DB_PREV_H   28
 
@@ -31,7 +22,7 @@
 #define DB_ROW_GAP  8
 #define DB_ROWS     4
 
-/* Temporary mmap2 workspace (~1.1 MB) allocated ONLY while blending */
+/* Temporary mmap2 workspace (~0.66 MB) allocated ONLY while blending */
 struct dbl_work {
     struct dbl_fsys fs;
     struct jdec     dec_a;
@@ -45,39 +36,10 @@ struct dbl_work {
     uint8_t         strip_b[DBL_MAX_WIDTH * 16u * 3u];
 };
 
-static inline long dbl_sc6(long nr, long a0, long a1, long a2, long a3, long a4, long a5) {
-    register long r7 __asm__("r7") = nr;
-    register long r0 __asm__("r0") = a0;
-    register long r1 __asm__("r1") = a1;
-    register long r2 __asm__("r2") = a2;
-    register long r3 __asm__("r3") = a3;
-    register long r4 __asm__("r4") = a4;
-    register long r5 __asm__("r5") = a5;
-    __asm__ volatile("svc #0"
-                     : "+r"(r0)
-                     : "r"(r1), "r"(r2), "r"(r3), "r"(r4), "r"(r5), "r"(r7)
-                     : "memory");
-    return r0;
-}
-
-static inline void *dbl_mmap_work(uint32_t sz) {
-    uint32_t aligned = (sz + 4095u) & ~4095u;
-    long p = dbl_sc6(ZSD_NR_MMAP2, 0, (long)aligned, ZSD_PROT_RW, ZSD_MAP_PRIV_ANON, -1, 0);
-    if (p < 0 && p > -4096) return (void *)0;
-    return (void *)(uintptr_t)p;
-}
-
-static inline void dbl_munmap_work(void *ptr, uint32_t sz) {
-    if (!ptr) return;
-    uint32_t aligned = (sz + 4095u) & ~4095u;
-    (void)cine_sc2(ZSD_NR_MUNMAP, (long)(uintptr_t)ptr, (long)aligned);
-}
-
 static const char *dbl_mode_str(int m) {
     static const char kModes[DBL_BLEND_COUNT][10] = {
         "SCREEN", "AVERAGE", "BRIGHT", "ADDITIVE", "DARK"
     };
-    if (m < 0 || m >= DBL_BLEND_COUNT) return "SCREEN";
     return kModes[m];
 }
 
@@ -85,13 +47,11 @@ static const char *dbl_mix_str(int idx) {
     static const char kMix[10][6] = {
         "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%"
     };
-    if (idx < 0 || idx >= 10) return "100%";
     return kMix[idx];
 }
 
 static uint32_t dbl_mix_alpha256(int idx) {
     static const uint16_t kA[10] = { 26u, 51u, 77u, 102u, 128u, 154u, 179u, 205u, 230u, 256u };
-    if (idx < 0 || idx >= 10) return 256u;
     return kA[idx];
 }
 
@@ -100,7 +60,7 @@ static void dbl_set_status(struct cine_app *app, const char *msg) {
 }
 
 /* =========================================================================
- * GPU Bitmap Layer (GEN_CacheInsImg 480x320) for Ghost Overlay & Preview
+ * GPU Bitmap Layer (GEN_CacheInsImg 240x160) for Ghost Overlay & Preview
  * ========================================================================= */
 void cine_dbl_bmp_set_visible(struct cine_app *app, int vis) {
     if (!app->dbl_bmp_ready || !app->dbl_bmp_layer) return;
@@ -114,9 +74,7 @@ static int dbl_bmp_ensure(struct cine_app *app) {
     if (!app->ws_sys) return -1;
 
     uint32_t lid = ((id_fn)FN_ID_GEN)("CINE_DBL_BMP");
-    if (((create_layer_fn)FN_WS_GET_LAYER)(app->ws_sys, &lid)) {
-        ((create_layer_fn)FN_WS_DESTROY_LAYER)(app->ws_sys, &lid);
-    }
+    destroy_layer_if_present(app->ws_sys, lid);
     void *layer = ((create_layer_fn)FN_WS_CREATE_LAYER)(app->ws_sys, &lid);
     if (!layer) return -2;
     ((bool_fn)FN_LAYER_SET_CLEAR)(layer, 0);
@@ -146,11 +104,7 @@ static void dbl_bmp_teardown(struct cine_app *app) {
     if (!app->dbl_bmp_ready) return;
     cine_dbl_bmp_set_visible(app, 0);
     ((unary_fn)FN_CIMG_DTOR)(app->dbl_bmp_wgt);
-    if (app->ws_sys && app->dbl_bmp_layer_id) {
-        if (((create_layer_fn)FN_WS_GET_LAYER)(app->ws_sys, &app->dbl_bmp_layer_id)) {
-            ((create_layer_fn)FN_WS_DESTROY_LAYER)(app->ws_sys, &app->dbl_bmp_layer_id);
-        }
-    }
+    destroy_layer_if_present(app->ws_sys, app->dbl_bmp_layer_id);
     app->dbl_bmp_layer = (void *)0;
     app->dbl_bmp_layer_id = 0u;
     app->dbl_bmp_ready = 0;
@@ -301,7 +255,7 @@ static void dbl_abort_job(struct cine_app *app, const char *msg) {
         jdec_close(&w->dec_a);
         jdec_close(&w->dec_b);
         if (w->enc.fh) (void)jenc_close(&w->enc);
-        dbl_munmap_work(w, (uint32_t)sizeof(*w));
+        zsd_munmap_anon(w, (uint32_t)sizeof(*w));
         app->dbl_work = (void *)0;
     }
     app->dbl_busy = 0;
@@ -320,7 +274,7 @@ static void dbl_scan_pair(struct cine_app *app) {
                                       &diag);
     if (rc == 0) {
         app->dbl_pair_ok = 1;
-        dbl_set_status(app, "Ready: Press BLEND & SAVE to merge last 2 JPGs");
+        dbl_set_status(app, "Ready: Press BLEND LAST 2 JPGs NOW");
     } else {
         app->dbl_pair_ok = 0;
         app->dbl_name_a[0] = '\0';
@@ -340,20 +294,7 @@ static void dbl_scan_pair(struct cine_app *app) {
 }
 
 void cine_dbl_init(struct cine_app *app) {
-    app->dbl_mode = DBL_BLEND_SCREEN;
     app->dbl_mix_idx = 9; /* 100% default */
-    app->dbl_cursor = 0;  /* Focus Auto 2-Shot */
-    app->dbl_busy = 0;
-    app->dbl_pct = 0;
-    app->dbl_pair_ok = 0;
-    app->dbl_auto_stage = 0;
-    app->dbl_last_poll_ms = 0u;
-    app->dbl_saved_until_ms = 0u;
-    app->dbl_work = (void *)0;
-    app->dbl_baseline[0] = '\0';
-    app->dbl_name_a[0] = '\0';
-    app->dbl_name_b[0] = '\0';
-    app->dbl_status[0] = '\0';
 }
 
 void cine_dbl_open(struct cine_app *app) {
@@ -379,7 +320,7 @@ static void dbl_start_blend(struct cine_app *app) {
         if (!app->dbl_pair_ok) { app->dirty = 1u; return; }
     }
 
-    struct dbl_work *w = (struct dbl_work *)dbl_mmap_work((uint32_t)sizeof(*w));
+    struct dbl_work *w = (struct dbl_work *)zsd_mmap_anon((uint32_t)sizeof(*w));
     if (!w) {
         dbl_set_status(app, "Out of RAM (mmap2 failed)");
         app->dirty = 1u;
@@ -417,10 +358,7 @@ static void dbl_start_blend(struct cine_app *app) {
                    w->dec_b.comp[1].h == 1u && w->dec_b.comp[1].v == 1u);
     uint8_t y_hv = can_dct ? (uint8_t)((w->dec_a.comp[0].h << 4) | w->dec_a.comp[0].v) : 0x22u;
 
-    if (dbl_next_output_path(&w->fs, app->dbl_path_a[0], app->dbl_out_path, app->dbl_out_name) != 0) {
-        dbl_abort_job(app, "Cannot create A:/DOUBLE/");
-        return;
-    }
+    dbl_next_output_path(&w->fs, app->dbl_path_a[0], app->dbl_out_path, app->dbl_out_name);
     if (jenc_open_sub(&w->enc, &w->fs, app->dbl_out_path, w->dec_a.width, w->dec_a.height, y_hv) != 0) {
         dbl_abort_job(app, "Failed to create output JPG");
         return;
@@ -500,7 +438,6 @@ void cine_dbl_tick(struct cine_app *app) {
         }
 
         int32_t pct = (int32_t)(((uint32_t)w->cur_y * 100u) / (uint32_t)w->out_h);
-        if (pct > 100) pct = 100;
         if (pct != app->dbl_pct) {
             app->dbl_pct = pct;
             app->dirty = 1u;
@@ -510,7 +447,7 @@ void cine_dbl_tick(struct cine_app *app) {
             jdec_close(&w->dec_a);
             jdec_close(&w->dec_b);
             int enc_rc = jenc_close(&w->enc);
-            dbl_munmap_work(w, (uint32_t)sizeof(*w));
+            zsd_munmap_anon(w, (uint32_t)sizeof(*w));
             app->dbl_work = (void *)0;
             app->dbl_busy = 0;
             if (enc_rc == 0) {
@@ -546,7 +483,7 @@ void cine_dbl_tick(struct cine_app *app) {
             if (dbl_str_cmp_ci(nb, app->dbl_baseline) != 0) {
                 dbl_str_copy(app->dbl_baseline, sizeof(app->dbl_baseline), nb);
                 if (app->dbl_auto_stage == 1) {
-                    /* Shot 1 captured! Lock Photo A and show 38% Ghost Overlay on Live View! */
+                    /* Shot 1 captured! Lock Photo A and show ~55% Ghost Overlay on Live View! */
                     dbl_str_copy(app->dbl_path_a, sizeof(app->dbl_path_a), pb);
                     dbl_str_copy(app->dbl_name_a, sizeof(app->dbl_name_a), nb);
                     app->dbl_auto_stage = 2;
@@ -568,7 +505,7 @@ void cine_dbl_tick(struct cine_app *app) {
     }
 }
 
-static void dbl_toggle_auto(struct cine_app *app) {
+void cine_dbl_toggle_auto(struct cine_app *app) {
     if (app->dbl_auto_stage > 0) {
         app->dbl_auto_stage = 0;
         cine_dbl_bmp_set_visible(app, 0);
@@ -588,14 +525,10 @@ static void dbl_toggle_auto(struct cine_app *app) {
     app->dirty = 1u;
 }
 
-void cine_dbl_toggle_auto(struct cine_app *app) {
-    dbl_toggle_auto(app);
-}
-
 static void dbl_activate_row(struct cine_app *app, int row, int dir) {
     if (app->dbl_busy) return;
     if (row == 0) {
-        dbl_toggle_auto(app);
+        cine_dbl_toggle_auto(app);
         return;
     } else if (row == 1) {
         app->dbl_mode = (app->dbl_mode + DBL_BLEND_COUNT + dir) % DBL_BLEND_COUNT;
@@ -645,16 +578,15 @@ void cine_dbl_handle_key(struct cine_app *app, uint32_t key) {
     }
 }
 
-void cine_dbl_handle_touch(struct cine_app *app, int x, int y, int pressed) {
-    if (!pressed) return;
+void cine_dbl_handle_touch(struct cine_app *app, int x, int y) {
     if (app->active_view == CINE_VIEW_DBL_PREV) {
         cine_dbl_bmp_set_visible(app, 0);
         app->active_view = (app->dbl_auto_stage > 0) ? CINE_VIEW_NONE : CINE_VIEW_DOUBLE;
         app->dirty = 1u;
         return;
     }
-    if (!ui_in_rect(x, y, DB_X, DB_Y, DB_W, DB_H) ||
-        ui_in_rect(x, y, DB_CLOSE_X, DB_CLOSE_Y, DB_CLOSE_W, DB_CLOSE_H)) {
+    if (!ui_in_rect(x, y, UI_DLG_X, UI_DLG_Y, UI_DLG_W, UI_DLG_H) ||
+        ui_in_rect(x, y, UI_DLG_CLOSE_X, UI_DLG_CLOSE_Y, UI_DLG_CLOSE_W, UI_DLG_CLOSE_H)) {
         if (app->dbl_busy) {
             dbl_abort_job(app, "Cancelled by user");
             return;
@@ -702,24 +634,14 @@ void cine_dbl_render(struct cine_app *app) {
         return;
     }
 
-    ui_rounded_box(ui, DB_X, DB_Y, DB_W, DB_H, CINE_COL_BG_GLASS, CINE_COL_BORDER);
-
-    ui_rounded_pill(ui, DB_X + 16, DB_Y + 16, 6, 18, CINE_COL_AMBER);
-    ui_text(ui, DB_X + 30, DB_Y + 10, 290, 30, "DOUBLE EXPOSURE STUDIO",
-            CINE_COL_TEXT_WHITE, HALIGN_LEFT, 0.80f);
+    ui_dialog_frame(ui, "DOUBLE EXPOSURE STUDIO", 290, 0.80f);
 
     ui_rounded_pill(ui, DB_PREV_X, DB_PREV_Y, DB_PREV_W, DB_PREV_H, CINE_COL_AMBER_DIM);
     ui_text(ui, DB_PREV_X, DB_PREV_Y, DB_PREV_W, DB_PREV_H, "PREVIEW",
             CINE_COL_TEXT_WHITE, HALIGN_CENTER, 0.70f);
 
-    ui_rounded_pill(ui, DB_CLOSE_X, DB_CLOSE_Y, DB_CLOSE_W, DB_CLOSE_H, CINE_COL_BG_CARD);
-    ui_text(ui, DB_CLOSE_X, DB_CLOSE_Y, DB_CLOSE_W, DB_CLOSE_H, "X",
-            CINE_COL_TEXT_WHITE, HALIGN_CENTER, 0.78f);
-
-    ui_rect(ui, DB_X + 14, DB_Y + 46, DB_W - 28, 1, CINE_COL_BORDER, 0, 0);
-
     /* Source Pair Banner */
-    ui_rounded_pill(ui, DB_ROW_X, DB_Y + 58, DB_ROW_W, 34, CINE_COL_BG_CARD);
+    ui_rounded_pill(ui, DB_ROW_X, UI_DLG_Y + 58, DB_ROW_W, 34, CINE_COL_BG_CARD);
     char pair[72];
     int pp = 0;
     if (app->dbl_pair_ok) {
@@ -730,7 +652,7 @@ void cine_dbl_render(struct cine_app *app) {
     } else {
         (void)cine_str_append(pair, 0, sizeof(pair), "No 2 JPGs found in A:/DCIM/ (Shoot 2 photos first)");
     }
-    ui_text(ui, DB_ROW_X + 12, DB_Y + 58, DB_ROW_W - 24, 34, pair,
+    ui_text(ui, DB_ROW_X + 12, UI_DLG_Y + 58, DB_ROW_W - 24, 34, pair,
             app->dbl_pair_ok ? CINE_COL_AMBER : CINE_COL_TEXT_DIM, HALIGN_CENTER, 0.68f);
 
     /* 4 Interactive Rows */
@@ -768,17 +690,16 @@ void cine_dbl_render(struct cine_app *app) {
     }
 
     /* Progress bar (when busy or 100%) */
-    int bar_y = DB_Y + DB_H - 54;
+    int bar_y = UI_DLG_Y + UI_DLG_H - 54;
     ui_rounded_pill(ui, DB_ROW_X, bar_y, DB_ROW_W, 12, CINE_COL_BG_CARD);
     if (app->dbl_pct > 0) {
         int fill_w = (DB_ROW_W * app->dbl_pct) / 100;
         if (fill_w < 12) fill_w = 12;
-        if (fill_w > DB_ROW_W) fill_w = DB_ROW_W;
         ui_rounded_pill(ui, DB_ROW_X, bar_y, fill_w, 12, CINE_COL_AMBER);
     }
 
     /* Status line */
-    ui_text(ui, DB_X + 16, DB_Y + DB_H - 32, DB_W - 32, 24,
+    ui_text(ui, UI_DLG_X + 16, UI_DLG_Y + UI_DLG_H - 32, UI_DLG_W - 32, 24,
             app->dbl_status, CINE_COL_TEXT_DIM, HALIGN_CENTER, 0.65f);
 
     ui_end_frame(ui);

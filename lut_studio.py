@@ -5,7 +5,6 @@ Pure Python stdlib (zero numpy/scipy dependency) for fast PyInstaller bundling.
 from __future__ import annotations
 
 import ctypes
-import math
 import os
 import struct
 import zlib
@@ -17,81 +16,9 @@ ZVC_HDR_MAGIC = b"ZVLOOK01"
 ZVC_REC_BYTES = 2156
 ZVC_MAX_SLOTS = 18
 
-# Built-in reference presets (Matrix 3x3 scaled by 1024 + 96-point gamma 0..1023)
-BUILTIN_PRESETS = [
-    {
-        "id": "kodak_portra_400",
-        "name": "Kodak Portra 400",
-        "color": "#e07a5f",
-        "matrix": [1055, -8, -23, 12, 999, 13, -7, 38, 993],
-        "gamma": None,  # computed below
-        "curve_params": (1.06, 0.04, 0.96),
-    },
-    {
-        "id": "kodak_gold_200",
-        "name": "Kodak Gold 200",
-        "color": "#f2cc8f",
-        "matrix": [1085, 22, -40, 18, 1015, -10, -25, 20, 940],
-        "gamma": None,
-        "curve_params": (1.12, 0.02, 0.98),
-    },
-    {
-        "id": "cinestill_800t",
-        "name": "CineStill 800T",
-        "color": "#ef476f",
-        "matrix": [995, -25, 45, -12, 1020, 20, 15, 45, 1090],
-        "gamma": None,
-        "curve_params": (1.15, 0.03, 0.97),
-    },
-    {
-        "id": "kodak_2383_cine",
-        "name": "Kodak 2383 Cinema",
-        "color": "#d4a373",
-        "matrix": [1090, -42, -24, -18, 1042, 0, -20, 28, 1016],
-        "gamma": None,
-        "curve_params": (1.22, 0.02, 0.99),
-    },
-    {
-        "id": "fuji_eterna_cine",
-        "name": "Fuji Eterna Cinema",
-        "color": "#2a9d8f",
-        "matrix": [985, 18, 21, 14, 1012, -2, 8, 32, 984],
-        "gamma": None,
-        "curve_params": (0.94, 0.05, 0.94),
-    },
-]
-
-
-def _make_s_curve(contrast: float = 1.0, lift: float = 0.0, gain: float = 1.0) -> list[int]:
-    out: list[int] = []
-    for i in range(96):
-        x = i / 95.0
-        # Smooth S-curve around 0.5
-        if x <= 0.5:
-            y = 0.5 * ((2.0 * x) ** contrast)
-        else:
-            y = 1.0 - 0.5 * ((2.0 * (1.0 - x)) ** contrast)
-        y = lift + y * (gain - lift)
-        out.append(max(0, min(1023, int(round(y * 1023.0)))))
-    return out
-
-
 def get_builtin_presets() -> list[dict[str, Any]]:
     from builtin_18_looks import BUILTIN_18_LOOKS
-    return [
-        {
-            "id": p["id"],
-            "name": p["name"],
-            "color": p["color"],
-            "source": p["source"],
-            "matrix": list(p["matrix"]),
-            "chroma": list(p["chroma"]),
-            "gamma": list(p["gamma"]),
-            "has_grid": p["has_grid"],
-            "grid": list(p["grid"]),
-        }
-        for p in BUILTIN_18_LOOKS
-    ]
+    return BUILTIN_18_LOOKS
 
 
 def _trilinear(table: list[tuple[float, float, float]], size: int, r: float, g: float, b: float) -> tuple[float, float, float]:
@@ -406,28 +333,18 @@ def pack_zvlook_bin(looks: list[dict[str, Any]]) -> bytes:
         has_grid = 1 if lk.get("has_grid") else 0
         struct.pack_into("<I", rec, 100, has_grid)
 
-        mat = [max(-4096, min(4096, int(v))) for v in (lk.get("matrix") or [1024, 0, 0, 0, 1024, 0, 0, 0, 1024])[:9]]
-        while len(mat) < 9:
-            mat.append(0)
+        # pack_into raises on a wrong element count, so a malformed look fails instead of being padded
+        mat = [max(-4096, min(4096, int(v))) for v in lk["matrix"]]
         struct.pack_into("<9h", rec, 112, *mat)
 
-        ch = list(lk.get("chroma") or [0, 0, 0, 0, 128, 128, 128, 128])[:8]
-        while len(ch) < 8:
-            ch.append(0)
-        for c in range(4):
-            ch[c] = max(-256, min(255, int(ch[c])))
-        for c in range(4, 8):
-            ch[c] = max(0, min(255, int(ch[c])))
+        ch = [max(-256, min(255, int(v))) for v in lk["chroma"][:4]]
+        ch += [max(0, min(255, int(v))) for v in lk["chroma"][4:]]
         struct.pack_into("<8h", rec, 132, *ch)
 
-        gam = [max(0, min(1023, int(v))) for v in (lk.get("gamma") or _make_s_curve(1.0))[:96]]
-        while len(gam) < 96:
-            gam.append(1023)
+        gam = [max(0, min(1023, int(v))) for v in lk["gamma"]]
         struct.pack_into("<96I", rec, 148, *gam)
 
-        grid = [int(v) & 0x007F7F7F for v in (lk.get("grid") or [0] * 405)[:405]]
-        while len(grid) < 405:
-            grid.append(0)
+        grid = [int(v) & 0x007F7F7F for v in lk["grid"]]
         struct.pack_into("<405I", rec, 532, *grid)
 
         rcrc = zlib.crc32(rec[: ZVC_REC_BYTES - 4]) & 0xFFFFFFFF

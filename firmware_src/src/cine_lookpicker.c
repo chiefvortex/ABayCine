@@ -1,6 +1,6 @@
 /*
  * CineA7C v3 — Independent Cine LookPicker (HUD v3 — Luxury Cinema Edition)
- * - Leica / ARRI inspired Obsidian / Graphite / Champagne Gold restyle (1:1 with lookpicker_mockup.html)
+ * - Leica / ARRI inspired Obsidian / Graphite / Champagne Gold restyle
  * - 4 x sleek translucent Obsidian Glass docks (alpha=215) let Live View softly show through
  * - Real-hardware a7C touch dead-zone safe margin: all buttons insetted 10-12px from bezel edges
  * - 1px hairline cinema viewfinder frame around unobstructed center Live View
@@ -18,34 +18,22 @@
 #include "cine_lut_ext.h"
 #include "zvc_sd.h"
 
-#define ZVC_PKT_BYTES      2048u
-#undef ZVC_CATALOG_DIGEST
-#define ZVC_CATALOG_DIGEST 0x41423536u /* "AB56" */
-
 _Static_assert(sizeof(struct zvc_sd_ctx) <= LP_SD_BUF_BYTES, "sd_buf too small");
 #define APP_SD(a) ((struct zvc_sd_ctx *)(void *)(a)->sd_buf)
 
-/* =========================================================================
- * Exact Luxury Cinema Geometry (640x480, Obsidian Glass Docks alpha=215,
- * 10-12px Touch Dead-Zone Safe Margin, Rounded Pills)
- * Sony a7C LCD ignores taps within ~8px of bezel edges -> every interactive
- * button is inset 10-12px from all 4 screen edges and made chunkier.
- * ========================================================================= */
+/* Sony a7C LCD ignores taps within ~8px of bezel edges -> every interactive
+ * button is inset 10-12px from all 4 screen edges and made chunkier. */
 
-/* 1. Top Dock (x=0, y=0, w=640, h=54) — tabs y=10..48, 10px below top edge, 12px clear right */
+/* 1. Top Dock — tabs 10px below top edge, 12px clear right */
 #define TOP_Y           0
 #define TOP_H           54
 #define TOP_TAB_Y       10
 #define TOP_TAB_H       38
-#define TOP_DONE_X      526
-#define TOP_DONE_Y      10
-#define TOP_DONE_W      102
-#define TOP_DONE_H      38
 #define TOP_UNDER_Y     (TOP_TAB_Y + TOP_TAB_H - 2)
 #define TOP_BTN_COUNT   8
 #define TOP_DONE_IDX    7
 
-/* 2. Left Look Dock (x=0, y=54, w=196, h=344) — 6 cards: x=12, w=174, h=48, y=60+r*54..378 */
+/* 2. Left Look Dock — 6 cards */
 #define LEFT_DOCK_X     0
 #define LEFT_DOCK_Y     54
 #define LEFT_DOCK_W     196
@@ -60,7 +48,7 @@ _Static_assert(sizeof(struct zvc_sd_ctx) <= LP_SD_BUF_BYTES, "sd_buf too small")
 #define LIST_SB_W       3
 #define LIST_ACCENT_W   3
 
-/* 3. Right Vertical Slider Dock (x=552, y=54, w=88, h=344) */
+/* 3. Right Vertical Slider Dock */
 #define RIGHT_DOCK_X    552
 #define RIGHT_DOCK_Y    54
 #define RIGHT_DOCK_W    88
@@ -86,7 +74,7 @@ _Static_assert(sizeof(struct zvc_sd_ctx) <= LP_SD_BUF_BYTES, "sd_buf too small")
 #define SLD_KNOB_H      10
 #define SLD_MINUS_Y     340
 
-/* 4. Bottom Tune Dock (x=0, y=398, w=640, h=82) — 12px clear of left & bottom edges */
+/* 4. Bottom Tune Dock — 12px clear of left & bottom edges */
 #define BOT_DOCK_Y      398
 #define BOT_DOCK_H      82
 #define BOT_Y           406
@@ -101,7 +89,7 @@ _Static_assert(sizeof(struct zvc_sd_ctx) <= LP_SD_BUF_BYTES, "sd_buf too small")
 #define TILE_ACCENT_DX  13
 #define TILE_ACCENT_W   56
 
-/* 5. Optional Center Status Toast (x=250, y=66, w=240, h=28) */
+/* 5. Optional Center Status Toast */
 #define TOAST_X         250
 #define TOAST_Y         66
 #define TOAST_W         240
@@ -122,7 +110,7 @@ static const unsigned char kLuxTxtDim[4]    = { 123, 134, 152, 255 }; /* #7B8698
 static const unsigned char kLuxTxtSoft[4]   = { 226, 232, 240, 255 }; /* #E2E8F0 soft white */
 static const unsigned char kLuxTxtPure[4]   = { 248, 250, 252, 255 }; /* #F8FAFC crisp white */
 
-/* Top bar buttons: x, w, label (OFF..SD tabs + DONE pill), x=12..628 (12px clear of edges) */
+/* Top bar buttons: x, w, label (OFF..SD tabs + DONE pill), 12px clear of edges */
 static const int16_t kTopX[TOP_BTN_COUNT] = { 12, 72, 132, 210, 288, 366, 444, 526 };
 static const int16_t kTopW[TOP_BTN_COUNT] = { 56, 56, 74, 74, 74, 74, 66, 102 };
 static const char    kTopLbl[TOP_BTN_COUNT][8] = {
@@ -134,17 +122,9 @@ static const int8_t  kTopTabFilter[TOP_BTN_COUNT] = {
     LP_FILTER_CINE, LP_FILTER_FILM, -2, -3
 };
 
-/* 10 Tune axes in navigation order (page 1 first 6, page 2 last 4) */
+/* 10 Tune axes in navigation order (page 1: first 6; page 2: last 4 + RESET, A/B) */
 static const uint8_t kTuneOrder[LP_NUM_PARAMS] = {
     PAR_STRENGTH, PAR_CONTRAST, PAR_HIGHLIGHT, PAR_SHADOW, PAR_FADE, PAR_SATURATION,
-    PAR_WB_BA, PAR_WB_GM, PAR_SPLIT_SH, PAR_SPLIT_HI
-};
-/* Bottom Tune Page 1 tiles: STR, CON, HI, SHD, FAD, SAT */
-static const uint8_t kPage1Tiles[TILE_COUNT] = {
-    PAR_STRENGTH, PAR_CONTRAST, PAR_HIGHLIGHT, PAR_SHADOW, PAR_FADE, PAR_SATURATION
-};
-/* Bottom Tune Page 2 axis tiles: B-A, G-M, SP-S, SP-H (+ RESET, A/B specials) */
-static const uint8_t kPage2Tiles[4] = {
     PAR_WB_BA, PAR_WB_GM, PAR_SPLIT_SH, PAR_SPLIT_HI
 };
 /* Axis short names indexed by PAR_* id */
@@ -157,9 +137,7 @@ static int32_t zvc_write_reg(uint32_t fd, uint32_t arg1, uint32_t arg2) {
 }
 
 /* Pack the 6 active hardware ISP axes into the zvc_fl4_fw203.ko register word.
- * The 4 extended axes (wb_ba/wb_gm/split_sh/split_hi) are persisted in
- * app->slot_adj[] for the upcoming 10-axis kernel driver and intentionally
- * do NOT change this 32-bit word (keeps old zvc_fl4_fw203.ko 100% compatible). */
+ * The 4 extended axes are baked into the packet instead, so this word stays zvc_fl4_fw203.ko compatible. */
 static uint32_t zvc_pack_adj(const struct lp_slot_adj *a) {
     uint32_t con = (uint32_t)(cine_clamp((int32_t)a->contrast, -9, 9) + 9);
     uint32_t sat = (uint32_t)(cine_clamp((int32_t)a->saturation, -9, 9) + 9);
@@ -181,24 +159,17 @@ static void lp_reset_adj(struct lp_slot_adj *a) {
     a->wb_gm      = 0;
     a->split_sh   = 0;
     a->split_hi   = 0;
-    a->pad[0]     = 0u;
-    a->pad[1]     = 0u;
 }
 
 static void lp_reset_all_adj(struct cine_app *app) {
     for (int i = 0; i < LP_TOTAL_ITEMS; i++) lp_reset_adj(&app->slot_adj[i]);
 }
 
-static char lp_lower(char c) {
-    return (c >= 'A' && c <= 'Z') ? (char)(c + 32) : c;
-}
-
 static int lp_contains_ci(const char *hay, const char *needle) {
-    if (!hay || !needle || !needle[0]) return 0;
     for (int i = 0; hay[i]; i++) {
         int k = 0;
         while (needle[k] && hay[i + k] &&
-               lp_lower(hay[i + k]) == lp_lower(needle[k])) {
+               zsd_lower(hay[i + k]) == zsd_lower(needle[k])) {
             k++;
         }
         if (!needle[k]) return 1;
@@ -207,7 +178,6 @@ static int lp_contains_ci(const char *hay, const char *needle) {
 }
 
 static uint8_t lp_classify_look_name(const char *name) {
-    if (!name || !name[0]) return 0u;
     if (lp_contains_ci(name, "fuji") || lp_contains_ci(name, "provia") ||
         lp_contains_ci(name, "velvia") || lp_contains_ci(name, "astia") ||
         lp_contains_ci(name, "classic") || lp_contains_ci(name, "pro neg") ||
@@ -240,22 +210,14 @@ static uint8_t lp_classify_look_name(const char *name) {
 }
 
 static void lp_load_builtin_names(struct cine_app *app) {
-    (void)cine_utf8_copy(app->look_names[0], 0, 32, "Stock (Off)", 31);
-    app->look_cat[0] = 0u;
     for (uint32_t i = 0u; i < CINE_LUT56_COUNT; i++) {
         (void)cine_utf8_copy(app->look_names[i + 1u], 0, 32, cine_lut56_names[i], 31);
         app->look_cat[i + 1u] = cine_lut56_cats[i];
     }
-    for (int i = (int)CINE_LUT56_COUNT + 1; i < LP_TOTAL_ITEMS; i++) {
-        app->look_names[i][0] = '\0';
-        app->look_cat[i] = 0u;
-    }
 }
 
 static int32_t lp_ui_slot_count(const struct cine_app *app) {
-    return (app->lp_active_count >= 1 && app->lp_active_count <= LP_MAX_SLOTS)
-               ? app->lp_active_count
-               : (int32_t)CINE_LUT56_COUNT;
+    return app->lp_active_count;
 }
 
 static int lp_total_items(const struct cine_app *app) {
@@ -266,9 +228,7 @@ static int lp_total_items(const struct cine_app *app) {
 static int lp_filter_match(const struct cine_app *app, int32_t slot) {
     if (slot <= 0) return 0;
     if (app->lp_filter <= LP_FILTER_ALL) return 1;
-    uint8_t cat = app->look_cat[slot];
-    return cat >= LP_FILTER_FUJI && cat <= LP_FILTER_FILM &&
-           (int32_t)cat == app->lp_filter;
+    return (int32_t)app->look_cat[slot] == app->lp_filter;
 }
 
 static int lp_filtered_count(const struct cine_app *app) {
@@ -337,10 +297,8 @@ void cine_lp_update_status(struct cine_app *app) {
 }
 
 static int32_t lp_ensure_catalog(struct cine_app *app) {
-    if (zvc_write_reg(ZVC_FD_CATALOG, app->lp_cur_digest, ZVC_CATALOG_VERIFY) == 0) {
+    if (zvc_write_reg(ZVC_FD_CATALOG, ZVC_CATALOG_DIGEST, ZVC_CATALOG_VERIFY) == 0) {
         app->lp_catalog_ready = 1;
-        app->lp_cur_digest = ZVC_CATALOG_DIGEST;
-        app->lp_last_rc = 0;
         return 0;
     }
 
@@ -348,31 +306,19 @@ static int32_t lp_ensure_catalog(struct cine_app *app) {
      * ALWAYS triggers sel != prev_sel (flags |= 8) and increments grid_gen! */
     int32_t rc = zvc_write_reg(ZVC_FD_CATALOG, 0u, 2u);
     if (rc == 0) {
-        cine_memcpy(app->pkt_buf, cine_lut56_pkts[0], ZVC_PKT_BYTES);
+        cine_memcpy(app->pkt_buf, cine_lut56_pkts[0], LP_PKT_BYTES);
         app->pkt_buf[0] = 0u; app->pkt_buf[1] = 0u; app->pkt_buf[2] = 0u; app->pkt_buf[3] = 0u;
-        rc = zvc_write_reg(ZVC_FD_LOAD, (uint32_t)(uintptr_t)app->pkt_buf, ZVC_PKT_BYTES);
+        rc = zvc_write_reg(ZVC_FD_LOAD, (uint32_t)(uintptr_t)app->pkt_buf, LP_PKT_BYTES);
     }
     if (rc == 0) {
         app->pkt_buf[0] = 1u; app->pkt_buf[1] = 0u; app->pkt_buf[2] = 0u; app->pkt_buf[3] = 0u;
-        rc = zvc_write_reg(ZVC_FD_LOAD, (uint32_t)(uintptr_t)app->pkt_buf, ZVC_PKT_BYTES);
+        rc = zvc_write_reg(ZVC_FD_LOAD, (uint32_t)(uintptr_t)app->pkt_buf, LP_PKT_BYTES);
     }
     if (rc == 0) {
         rc = zvc_write_reg(ZVC_FD_CATALOG, ZVC_CATALOG_DIGEST, ZVC_CATALOG_COMMIT);
     }
-    if (rc == 0) {
-        app->lp_catalog_ready = 1;
-        app->lp_cur_digest = ZVC_CATALOG_DIGEST;
-    }
-    app->lp_last_rc = rc;
+    if (rc == 0) app->lp_catalog_ready = 1;
     return rc;
-}
-
-static int32_t lp_write_proc_lut(const uint8_t *pkt2048) {
-    int32_t fd = (int32_t)cine_sc3(5 /* __NR_open */, (long)"/proc/cine_lut", 1 /* O_WRONLY */, 0);
-    if (fd < 0) return fd;
-    int32_t wr = (int32_t)cine_sc3(4 /* __NR_write */, (long)fd, (long)pkt2048, (long)ZVC_PKT_BYTES);
-    (void)cine_sc3(6 /* __NR_close */, (long)fd, 0, 0);
-    return (wr == (int32_t)ZVC_PKT_BYTES) ? 0 : -5;
 }
 
 int32_t cine_lp_apply_slot(struct cine_app *app, int32_t slot) {
@@ -380,22 +326,18 @@ int32_t cine_lp_apply_slot(struct cine_app *app, int32_t slot) {
     int32_t target = cine_clamp(slot, 0, max_slot);
     if (!app->lp_catalog_ready) (void)lp_ensure_catalog(app);
 
-    if (target == 0) {
-        int32_t rc = zvc_write_reg(ZVC_FD_APPLY, ZVC_NEUTRAL_WORD, 0u);
-        app->lp_last_rc = rc;
-        return rc;
-    }
+    if (target == 0) return zvc_write_reg(ZVC_FD_APPLY, ZVC_NEUTRAL_WORD, 0u);
 
     const uint8_t *base;
     if (app->lp_custom_pack && app->lp_sd_pkts) {
-        base = app->lp_sd_pkts + (uint32_t)(target - 1) * ZVC_PKT_BYTES;
+        base = app->lp_sd_pkts + (uint32_t)(target - 1) * LP_PKT_BYTES;
     } else {
         base = cine_lut56_pkts[target - 1];
     }
-    cine_memcpy(app->pkt_buf, base, ZVC_PKT_BYTES);
+    cine_memcpy(app->pkt_buf, base, LP_PKT_BYTES);
     const struct lp_slot_adj *a = &app->slot_adj[target];
     cine_lut_apply_ext_pkt(app->pkt_buf, a->wb_ba, a->wb_gm, a->split_sh, a->split_hi);
-    (void)lp_write_proc_lut(app->pkt_buf);
+    (void)cine_proc_write("/proc/cine_lut", app->pkt_buf, LP_PKT_BYTES);
 
     /* Alternate Slot 1 <-> Slot 2 so zvc_fl4 publish() ALWAYS increments grid_gen */
     app->lp_nav_dir = (app->lp_nav_dir == 1) ? 2 : 1;
@@ -404,10 +346,9 @@ int32_t cine_lp_apply_slot(struct cine_app *app, int32_t slot) {
     int32_t rc = zvc_write_reg(ZVC_FD_APPLY, word, zslot);
     if (rc == -22) {
         (void)lp_ensure_catalog(app);
-        (void)lp_write_proc_lut(app->pkt_buf);
+        (void)cine_proc_write("/proc/cine_lut", app->pkt_buf, LP_PKT_BYTES);
         rc = zvc_write_reg(ZVC_FD_APPLY, word, zslot);
     }
-    app->lp_last_rc = rc;
     return rc;
 }
 
@@ -429,17 +370,20 @@ static void lp_sync_pack_scroll(struct cine_app *app) {
     app->lp_pack_scroll = cine_clamp(app->lp_pack_scroll, 0, max_scroll);
 }
 
-static void lp_select_slot(struct cine_app *app, int32_t slot) {
-    int total = lp_total_items(app);
-    slot = cine_clamp(slot, 0, total - 1);
+/* Make slot the active look, push it to the hardware and refresh the status text */
+static void lp_commit_slot(struct cine_app *app, int32_t slot) {
     app->lp_ab_orig = 0;
-    app->lp_cursor = slot;
     app->lp_sel = slot;
-    if (slot > 0) app->lp_last_sel = slot;
-    lp_sync_scroll(app);
+    app->lp_cursor = slot;
     (void)cine_lp_apply_slot(app, slot);
     cine_lp_update_status(app);
     app->dirty = 1u;
+}
+
+static void lp_select_slot(struct cine_app *app, int32_t slot) {
+    if (slot > 0) app->lp_last_sel = slot;
+    lp_commit_slot(app, slot);
+    lp_sync_scroll(app);
 }
 
 static void lp_reveal_cursor(struct cine_app *app) {
@@ -450,7 +394,6 @@ static void lp_reveal_cursor(struct cine_app *app) {
 }
 
 static void lp_set_filter(struct cine_app *app, int32_t filter) {
-    filter = cine_clamp(filter, LP_FILTER_ALL, LP_FILTER_FILM);
     app->lp_tab = LP_TAB_LOOKS;
     app->lp_focus_col = 0; /* Zone 1: Brand & Look browsing */
     app->lp_filter = filter;
@@ -517,13 +460,14 @@ static int32_t lp_get_param(const struct lp_slot_adj *a, int idx) {
     return (int32_t)a->split_hi;
 }
 
-static void lp_set_param(struct cine_app *app, int idx, int32_t val) {
-    if (idx < 0 || idx >= LP_NUM_PARAMS) return;
+/* Active slot, else the last active one (slot 1 if that is gone from this pack) */
+static int32_t lp_active_slot(const struct cine_app *app) {
     int32_t slot = (app->lp_sel > 0) ? app->lp_sel : app->lp_last_sel;
-    if (slot < 1 || slot > lp_ui_slot_count(app)) slot = 1;
-    app->lp_sel = slot;
-    app->lp_cursor = slot;
-    app->lp_ab_orig = 0;
+    return (slot < 1 || slot > lp_ui_slot_count(app)) ? 1 : slot;
+}
+
+static void lp_set_param(struct cine_app *app, int idx, int32_t val) {
+    int32_t slot = lp_active_slot(app);
     struct lp_slot_adj *a = &app->slot_adj[slot];
     int32_t v = cine_clamp(val, lp_param_min(idx), lp_param_max(idx));
     if (idx == PAR_CONTRAST)        a->contrast   = (int8_t)v;
@@ -536,21 +480,13 @@ static void lp_set_param(struct cine_app *app, int idx, int32_t val) {
     else if (idx == PAR_WB_GM)      a->wb_gm      = (int8_t)v;
     else if (idx == PAR_SPLIT_SH)   a->split_sh   = (int8_t)v;
     else                            a->split_hi   = (int8_t)v;
-    (void)cine_lp_apply_slot(app, slot);
-    cine_lp_update_status(app);
-    app->dirty = 1u;
+    lp_commit_slot(app, slot);
 }
 
 void cine_lp_reset_active_adj(struct cine_app *app) {
-    int32_t slot = (app->lp_sel > 0) ? app->lp_sel : app->lp_last_sel;
-    if (slot < 1 || slot > lp_ui_slot_count(app)) slot = 1;
-    app->lp_ab_orig = 0;
-    app->lp_sel = slot;
-    app->lp_cursor = slot;
+    int32_t slot = lp_active_slot(app);
     lp_reset_adj(&app->slot_adj[slot]);
-    (void)cine_lp_apply_slot(app, slot);
-    cine_lp_update_status(app);
-    app->dirty = 1u;
+    lp_commit_slot(app, slot);
 }
 
 static void lp_toggle_ab(struct cine_app *app) {
@@ -585,28 +521,21 @@ static void lp_sync_tune_page(struct cine_app *app) {
 /* Enter Zone 2 (Bottom Tune Bar); if Stock OFF, restore lp_last_sel first */
 static void lp_enter_zone2(struct cine_app *app) {
     if (app->lp_sel == 0) {
-        int32_t slot = app->lp_last_sel;
-        if (slot < 1 || slot > lp_ui_slot_count(app)) slot = 1;
-        lp_select_slot(app, slot);
+        lp_select_slot(app, lp_active_slot(app));
         lp_reveal_cursor(app);
     }
-    lp_sync_tune_page(app);
     app->lp_focus_col = 1;
     app->dirty = 1u;
 }
 
 /* Step the active Tune axis by delta (clamped to its hardware range) */
 static void lp_adjust_tune(struct cine_app *app, int delta) {
-    int32_t slot = (app->lp_sel > 0) ? app->lp_sel : app->lp_last_sel;
-    if (slot < 1 || slot > lp_ui_slot_count(app)) slot = 1;
-    int param = cine_clamp(app->lp_tune_idx, 0, LP_NUM_PARAMS - 1);
-    int cur = lp_get_param(&app->slot_adj[slot], param);
-    lp_set_param(app, param, cur + delta);
+    int cur = lp_get_param(&app->slot_adj[lp_active_slot(app)], app->lp_tune_idx);
+    lp_set_param(app, app->lp_tune_idx, cur + delta);
 }
 
 /* Select a Tune axis (touch tile) and focus Zone 2 */
 static void lp_select_tune(struct cine_app *app, int32_t param) {
-    param = cine_clamp(param, 0, LP_NUM_PARAMS - 1);
     lp_enter_zone2(app);
     app->lp_tune_idx = param;
     lp_sync_tune_page(app);
@@ -617,7 +546,7 @@ static void lp_select_tune(struct cine_app *app, int32_t param) {
 static void lp_toggle_tune_page(struct cine_app *app) {
     int32_t page = (app->lp_tune_scroll == 0) ? 1 : 0;
     if (lp_param_page(app->lp_tune_idx) != page) {
-        app->lp_tune_idx = (int32_t)((page == 0) ? kPage1Tiles[0] : kPage2Tiles[0]);
+        app->lp_tune_idx = (int32_t)kTuneOrder[page * TILE_COUNT];
     }
     app->lp_tune_scroll = page;
     app->dirty = 1u;
@@ -674,26 +603,24 @@ static void lp_enter_import(struct cine_app *app) {
     app->dirty = 1u;
 }
 
+/* Back to the Look list on slot 1 with neutral adjustments after the pack changed */
+static void lp_finish_pack_import(struct cine_app *app) {
+    lp_reset_all_adj(app);
+    app->lp_last_sel = 1;
+    app->lp_scroll = 0;
+    app->lp_filter = LP_FILTER_ALL;
+    app->lp_focus_col = 0;
+    app->lp_tab = LP_TAB_LOOKS;
+    lp_commit_slot(app, 1);
+}
+
 __attribute__((noinline))
 static void lp_import_pack(struct cine_app *app, int32_t pack_idx) {
     if (pack_idx <= 0) {
         app->lp_custom_pack = 0;
-        app->lp_pack_applied = 0;
         app->lp_active_count = (int32_t)CINE_LUT56_COUNT;
         lp_load_builtin_names(app);
-        lp_reset_all_adj(app);
-        app->lp_ab_orig = 0;
-        app->lp_sel = app->lp_cursor = 1;
-        app->lp_last_sel = 1;
-        app->lp_scroll = 0;
-        app->lp_filter = LP_FILTER_ALL;
-        app->lp_focus_col = 0;
-        app->lp_tab = LP_TAB_LOOKS;
-        lp_sync_tune_page(app);
-        (void)cine_lp_apply_slot(app, 1);
-        (void)cine_str_append(app->pack_banner, 0, 36, "Loaded Built-in 56");
-        cine_lp_update_status(app);
-        app->dirty = 1u;
+        lp_finish_pack_import(app);
         return;
     }
 
@@ -712,7 +639,7 @@ static void lp_import_pack(struct cine_app *app, int32_t pack_idx) {
         app->dirty = 1u;
         return;
     }
-    uint32_t blen = 0u, cnt = 0u, fcrc = 0u;
+    uint32_t blen = 0u, cnt = 0u;
     int rrc = zvc_sd_read_pack(APP_SD(app), pack_idx - 1, buf, ZVC_BUNDLE_MAX_BYTES, &blen);
     if (rrc != 0) {
         zsd_munmap_anon(buf, 65536u);
@@ -720,7 +647,7 @@ static void lp_import_pack(struct cine_app *app, int32_t pack_idx) {
         app->dirty = 1u;
         return;
     }
-    int vrc = zvc_bundle_validate(buf, blen, &cnt, &fcrc);
+    int vrc = zvc_bundle_validate(buf, blen, &cnt);
     if (vrc != 0) {
         zsd_munmap_anon(buf, 65536u);
         (void)cine_str_append(app->pack_banner, 0, 36,
@@ -729,38 +656,19 @@ static void lp_import_pack(struct cine_app *app, int32_t pack_idx) {
         return;
     }
 
-    (void)cine_utf8_copy(app->look_names[0], 0, 32, "Stock (Off)", 31);
-    app->look_cat[0] = 0u;
     for (uint32_t i = 0u; i < cnt; i++) {
         const uint8_t *rec = buf + ZVC_BUNDLE_HDR_BYTES + i * ZVC_BUNDLE_REC_BYTES;
-        zvc_bundle_build_pkt(rec, i, app->lp_sd_pkts + i * ZVC_PKT_BYTES);
+        zvc_bundle_build_pkt(rec, i, app->lp_sd_pkts + i * LP_PKT_BYTES);
         const char *rname = (const char *)(rec + 32u);
         if (!rname[0]) rname = (const char *)rec;
         (void)cine_utf8_copy(app->look_names[i + 1u], 0, 32, rname, 31);
         app->look_cat[i + 1u] = lp_classify_look_name(rname);
     }
-    for (uint32_t i = cnt; i < (uint32_t)LP_MAX_SLOTS; i++) {
-        app->look_names[i + 1u][0] = '\0';
-        app->look_cat[i + 1u] = 0u;
-    }
     zsd_munmap_anon(buf, 65536u);
 
     app->lp_active_count = (int32_t)cnt;
     app->lp_custom_pack = 1;
-    app->lp_pack_applied = pack_idx;
-    lp_reset_all_adj(app);
-    app->lp_ab_orig = 0;
-    app->lp_sel = app->lp_cursor = 1;
-    app->lp_last_sel = 1;
-    app->lp_scroll = 0;
-    app->lp_filter = LP_FILTER_ALL;
-    app->lp_focus_col = 0;
-    app->lp_tab = LP_TAB_LOOKS;
-    lp_sync_tune_page(app);
-    (void)cine_lp_apply_slot(app, 1);
-    (void)cine_str_append(app->pack_banner, 0, 36, "Imported SD pack OK");
-    cine_lp_update_status(app);
-    app->dirty = 1u;
+    lp_finish_pack_import(app);
 }
 
 /* STR -> 100%, FAD -> 0, B-A -> B3/0/A3, G-M -> G3/0/M3, others -> +2/0/-2 */
@@ -793,7 +701,6 @@ void cine_lp_init(struct cine_app *app) {
     lp_load_builtin_names(app);
     app->lp_active_count = (int32_t)CINE_LUT56_COUNT;
     app->lp_catalog_ready = 0;
-    app->lp_cur_digest = ZVC_CATALOG_DIGEST;
     app->lp_tab = LP_TAB_LOOKS;
     app->lp_focus_col = 0; /* Zone 1 default */
     app->lp_cursor = 0;
@@ -802,16 +709,13 @@ void cine_lp_init(struct cine_app *app) {
     app->lp_scroll = 0;
     app->lp_filter = LP_FILTER_ALL;
     app->lp_nav_dir = 0;
-    app->lp_nav_ms = 0u;
     app->lp_ab_orig = 0;
     app->lp_tune_idx = PAR_STRENGTH;
     app->lp_tune_scroll = 0;
     app->lp_pack_cursor = 0;
     app->lp_pack_scroll = 0;
-    app->lp_pack_applied = 0;
     app->lp_custom_pack = 0;
     app->lp_sd_pkts = 0;
-    (void)cine_str_append(app->pack_banner, 0, 36, "SD /ZVC/*.BIN");
     cine_lp_update_status(app);
 }
 
@@ -821,10 +725,6 @@ void cine_lp_open(struct cine_app *app) {
     app->lp_ab_orig = 0;
     app->lp_focus_col = 0; /* Zone 1: Brand & Look List on open */
     app->lp_cursor = app->lp_sel;
-    if (app->lp_tune_idx < 0 || app->lp_tune_idx >= LP_NUM_PARAMS) {
-        app->lp_tune_idx = PAR_STRENGTH;
-    }
-    lp_sync_tune_page(app);
     lp_reveal_cursor(app);
     (void)lp_ensure_catalog(app);
     app->dirty = 1u;
@@ -932,14 +832,9 @@ void cine_lp_handle_key(struct cine_app *app, uint32_t key) {
     }
 }
 
-/* =========================================================================
- * Touch Controls — Luxury Cinema Geometry (10-12px Safe Margin, Chunkier Pills)
- * Every hitbox generously covers the dock padding around its visual button.
- * ========================================================================= */
-void cine_lp_handle_touch(struct cine_app *app, int x, int y, int pressed) {
-    if (!pressed) return;
-
-    /* 1. Top Dock (y < 54): OFF..SD flat tabs (y=10, h=38) + DONE pill (526, 10, 102, 38)
+/* Every hitbox generously covers the dock padding around its visual button. */
+void cine_lp_handle_touch(struct cine_app *app, int x, int y) {
+    /* 1. Top Dock: OFF..SD flat tabs + DONE pill
      * Generous hitboxes: full dock height, split at the gap midpoints between tabs. */
     if (y < TOP_H) {
         for (int i = 0; i < TOP_BTN_COUNT; i++) {
@@ -972,8 +867,8 @@ void cine_lp_handle_touch(struct cine_app *app, int x, int y, int pressed) {
         return;
     }
 
-    /* 2. Bottom Tune Dock (y >= 398): TUNE pill (12, 406, 78, 62) + 6 Tune tiles (x=96+i*88, 406, 82, 62)
-     * Generous hitboxes: TUNE covers x < 92, each tile extends to the gap midpoints. */
+    /* 2. Bottom Tune Dock: TUNE pill + 6 Tune tiles
+     * Generous hitboxes: TUNE covers the left margin, each tile extends to the gap midpoints. */
     if (y >= BOT_DOCK_Y) {
         if (x < (TILE_X0 - 4)) {
             lp_toggle_tune_page(app);
@@ -985,10 +880,9 @@ void cine_lp_handle_touch(struct cine_app *app, int x, int y, int pressed) {
             int hx0 = (i == 0) ? (TILE_X0 - 4) : (tx - TILE_GAP / 2);
             int hx1 = (i == TILE_COUNT - 1) ? 640 : (tx + TILE_W + TILE_GAP / 2);
             if (x < hx0 || x >= hx1) continue;
-            if (app->lp_tune_scroll == 0) {
-                lp_select_tune(app, (int32_t)kPage1Tiles[i]);
-            } else if (i < 4) {
-                lp_select_tune(app, (int32_t)kPage2Tiles[i]);
+            int ti = app->lp_tune_scroll * TILE_COUNT + i;
+            if (ti < LP_NUM_PARAMS) {
+                lp_select_tune(app, (int32_t)kTuneOrder[ti]);
             } else if (i == 4) {
                 lp_enter_zone2(app);
                 cine_lp_reset_active_adj(app); /* RESET -> ZERO */
@@ -1002,7 +896,7 @@ void cine_lp_handle_touch(struct cine_app *app, int x, int y, int pressed) {
         return;
     }
 
-    /* 3. Left Look Dock (x < 196, y=54..398): 6 Look / SD Pack cards (x=12, w=174, h=48, y=60+r*54)
+    /* 3. Left Look Dock: 6 Look / SD Pack cards
      * Generous hitboxes: full dock width and gap midpoints (first to dock top, last to dock bottom). */
     if (x < LEFT_DOCK_W && y >= LEFT_DOCK_Y && y < (LEFT_DOCK_Y + LEFT_DOCK_H)) {
         for (int r = 0; r < LP_ROWS; r++) {
@@ -1030,10 +924,9 @@ void cine_lp_handle_touch(struct cine_app *app, int x, int y, int pressed) {
         return;
     }
 
-    /* 4. Right Slider Dock (x >= 552, y=54..398): readout (554,58,76), [+] (562,106,64,40),
-     * track (592,156,4,174), [-] (562,340,64,40). Generous full-width hit zones. */
+    /* 4. Right Slider Dock: readout, [+], track, [-]. Generous full-width hit zones. */
     if (x >= RIGHT_DOCK_X && y >= RIGHT_DOCK_Y && y < (RIGHT_DOCK_Y + RIGHT_DOCK_H)) {
-        int param = cine_clamp(app->lp_tune_idx, 0, LP_NUM_PARAMS - 1);
+        int param = app->lp_tune_idx;
         if (y < 152) {
             lp_enter_zone2(app);
             lp_adjust_tune(app, +1); /* [+] pill + padding above it */
@@ -1053,7 +946,7 @@ void cine_lp_handle_touch(struct cine_app *app, int x, int y, int pressed) {
         return;
     }
 
-    /* 5. Open Center Live View (x=196..552, y=54..398): instant A/B compare! */
+    /* 5. Open Center Live View: instant A/B compare! */
     lp_toggle_ab(app);
 }
 
@@ -1089,29 +982,29 @@ void cine_lp_render(struct cine_app *app) {
     ui_begin_frame(ui);
 
     int in_sd = (app->lp_tab == LP_TAB_IMPORT) ? 1 : 0;
-    int32_t active_slot = (app->lp_sel > 0) ? app->lp_sel : app->lp_last_sel;
-    if (active_slot < 1 || active_slot > lp_ui_slot_count(app)) active_slot = 1;
-    int param = cine_clamp(app->lp_tune_idx, 0, LP_NUM_PARAMS - 1);
-    const struct lp_slot_adj *adj = &app->slot_adj[active_slot];
+    int param = app->lp_tune_idx;
+    const struct lp_slot_adj *adj = &app->slot_adj[lp_active_slot(app)];
 
     /* ---------- 0. FOUR OBSIDIAN GLASS DOCKS (alpha=215) + 1px VIEWFINDER HAIRLINES (8 panels) ---------- */
-    ui_rect(ui, 0, TOP_Y, 640, TOP_H, kLuxDock, 0, 0);                                 /* Top Dock (0,0,640,54) */
-    ui_rect(ui, LEFT_DOCK_X, LEFT_DOCK_Y, LEFT_DOCK_W, LEFT_DOCK_H, kLuxDock, 0, 0);   /* Left Look Dock (0,54,196,344) */
-    ui_rect(ui, RIGHT_DOCK_X, RIGHT_DOCK_Y, RIGHT_DOCK_W, RIGHT_DOCK_H, kLuxDock, 0, 0); /* Right Slider Dock (552,54,88,344) */
-    ui_rect(ui, 0, BOT_DOCK_Y, 640, BOT_DOCK_H, kLuxDock, 0, 0);                       /* Bottom Tune Dock (0,398,640,82) */
-    ui_rect(ui, 196, 54, 356, 1, kLuxHairline, 0, 0);                                  /* Frame top (196..552, y=54) */
-    ui_rect(ui, 196, 397, 356, 1, kLuxHairline, 0, 0);                                 /* Frame bottom (196..552, y=397) */
-    ui_rect(ui, 196, 54, 1, 344, kLuxHairline, 0, 0);                                  /* Frame left (x=196) */
-    ui_rect(ui, 551, 54, 1, 344, kLuxHairline, 0, 0);                                  /* Frame right (x=551) */
+    const int frame_x = LEFT_DOCK_X + LEFT_DOCK_W;
+    const int frame_w = RIGHT_DOCK_X - frame_x;
+    ui_rect(ui, 0, TOP_Y, 640, TOP_H, kLuxDock, 0, 0);
+    ui_rect(ui, LEFT_DOCK_X, LEFT_DOCK_Y, LEFT_DOCK_W, LEFT_DOCK_H, kLuxDock, 0, 0);
+    ui_rect(ui, RIGHT_DOCK_X, RIGHT_DOCK_Y, RIGHT_DOCK_W, RIGHT_DOCK_H, kLuxDock, 0, 0);
+    ui_rect(ui, 0, BOT_DOCK_Y, 640, BOT_DOCK_H, kLuxDock, 0, 0);
+    ui_rect(ui, frame_x, LEFT_DOCK_Y, frame_w, 1, kLuxHairline, 0, 0);
+    ui_rect(ui, frame_x, BOT_DOCK_Y - 1, frame_w, 1, kLuxHairline, 0, 0);
+    ui_rect(ui, frame_x, LEFT_DOCK_Y, 1, LEFT_DOCK_H, kLuxHairline, 0, 0);
+    ui_rect(ui, RIGHT_DOCK_X - 1, LEFT_DOCK_Y, 1, LEFT_DOCK_H, kLuxHairline, 0, 0);
 
     /* ---------- 1. TOP BAR: 7 flat tabs + 2px gold underline + DONE pill (10 panels, 8 labels) ---------- */
     for (int i = 0; i < TOP_BTN_COUNT; i++) {
         if (i == TOP_DONE_IDX) {
             /* DONE: bright white pill when hardware-focused (lp_focus_col == 2), else Champagne Gold */
             int done_focus = (app->lp_focus_col == 2);
-            ui_rounded_pill(ui, TOP_DONE_X, TOP_DONE_Y, TOP_DONE_W, TOP_DONE_H,
+            ui_rounded_pill(ui, kTopX[i], TOP_TAB_Y, kTopW[i], TOP_TAB_H,
                             done_focus ? kLuxTxtPure : kLuxGold);
-            ui_text(ui, TOP_DONE_X, TOP_DONE_Y, TOP_DONE_W, TOP_DONE_H, kTopLbl[i],
+            ui_text(ui, kTopX[i], TOP_TAB_Y, kTopW[i], TOP_TAB_H, kTopLbl[i],
                     CINE_COL_TEXT_DARK, HALIGN_CENTER, 0.72f);
             continue;
         }
@@ -1169,7 +1062,7 @@ void cine_lp_render(struct cine_app *app) {
     int32_t max_v = lp_param_max(param);
     int bipolar = (min_v < 0);
 
-    /* Top axis readout (554, 58, 76): axis name in gold + formatted value in crisp white */
+    /* Top axis readout: axis name in gold + formatted value in crisp white */
     char vbuf[16];
     lp_format_param_val(vbuf, 16, param, pval);
     ui_text(ui, SLD_HDR_X, SLD_HDR_Y, SLD_HDR_W, SLD_HDR_NAME_H, kParamShort[param],
@@ -1177,17 +1070,17 @@ void cine_lp_render(struct cine_app *app) {
     ui_text(ui, SLD_HDR_X, SLD_HDR_VAL_Y, SLD_HDR_W, SLD_HDR_VAL_H, vbuf,
             kLuxTxtPure, HALIGN_CENTER, 0.78f);
 
-    /* [+] pill (562, 106, 64, 40) — 14px clear of right edge */
+    /* [+] pill — 14px clear of right edge */
     ui_rounded_pill(ui, SLD_PLUS_X, SLD_PLUS_Y, SLD_BTN_W, SLD_BTN_H, kLuxCardIdle);
     ui_text(ui, SLD_PLUS_X, SLD_PLUS_Y, SLD_BTN_W, SLD_BTN_H, "+",
             kLuxTxtSoft, HALIGN_CENTER, 0.90f);
 
-    /* Sleek 4px vertical track (592, 156, 4, 174) + 1px zero tick + 4px gold fill + pill thumb */
+    /* Sleek 4px vertical track + 1px zero tick + 4px gold fill + pill thumb */
     ui_rect(ui, SLD_TRK_X, SLD_TRK_Y, SLD_TRK_W, SLD_TRK_H, kLuxTrack, 0, 0);
     int32_t span = max_v - min_v;
     int knob_y = SLD_TRK_Y + SLD_TRK_H - (int)(((pval - min_v) * SLD_TRK_H) / span);
     if (bipolar) {
-        int mid_y = SLD_TRK_Y + SLD_TRK_H / 2; /* 243 */
+        int mid_y = SLD_TRK_Y + SLD_TRK_H / 2;
         ui_rect(ui, SLD_ZERO_X, mid_y, SLD_ZERO_W, 1, kLuxZero, 0, 0);
         int fy = (knob_y < mid_y) ? knob_y : mid_y;
         int fh = (knob_y < mid_y) ? (mid_y - knob_y) : (knob_y - mid_y);
@@ -1203,12 +1096,12 @@ void cine_lp_render(struct cine_app *app) {
     ui_rounded_pill(ui, SLD_KNOB_X, knob_y - SLD_KNOB_H / 2, SLD_KNOB_W, SLD_KNOB_H,
                     kLuxTxtPure);
 
-    /* [-] pill (562, 340, 64, 40) — 14px clear of right edge */
+    /* [-] pill — 14px clear of right edge */
     ui_rounded_pill(ui, SLD_PLUS_X, SLD_MINUS_Y, SLD_BTN_W, SLD_BTN_H, kLuxCardIdle);
     ui_text(ui, SLD_PLUS_X, SLD_MINUS_Y, SLD_BTN_W, SLD_BTN_H, "-",
             kLuxTxtSoft, HALIGN_CENTER, 0.90f);
 
-    /* ---------- 4. BOTTOM TUNE DOCK (y=398..480): TUNE pill (12,406,78,62) + 6 tiles (96+i*88, 406, 82, 62) + gold accent (15 panels, 14 labels) ---------- */
+    /* ---------- 4. BOTTOM TUNE DOCK: TUNE pill + 6 tiles + gold accent (15 panels, 14 labels) ---------- */
     ui_rounded_pill(ui, PAGE_X, BOT_Y, PAGE_W, BOT_H, kLuxGoldSoft);
     ui_text(ui, PAGE_X, BOT_Y + 8, PAGE_W, 20, "TUNE",
             kLuxGold, HALIGN_CENTER, 0.62f);
@@ -1218,11 +1111,9 @@ void cine_lp_render(struct cine_app *app) {
 
     for (int i = 0; i < TILE_COUNT; i++) {
         int tx = TILE_X0 + i * TILE_STEP;
-        if (app->lp_tune_scroll == 0 ||
-            (app->lp_tune_scroll == 1 && i < 4)) {
-            int pidx = (app->lp_tune_scroll == 0)
-                           ? (int)kPage1Tiles[i]
-                           : (int)kPage2Tiles[i];
+        int ti = app->lp_tune_scroll * TILE_COUNT + i;
+        if (ti < LP_NUM_PARAMS) {
+            int pidx = (int)kTuneOrder[ti];
             int is_active = (pidx == param);
             int32_t v = lp_get_param(adj, pidx);
             int changed = (v != lp_param_default(pidx));
@@ -1262,7 +1153,7 @@ void cine_lp_render(struct cine_app *app) {
         }
     }
 
-    /* ---------- 5. OPTIONAL CENTER STATUS TOAST (x=250, y=66, w=240, h=28 — 2 panels, 1 label) ---------- */
+    /* ---------- 5. OPTIONAL CENTER STATUS TOAST (2 panels, 1 label) ---------- */
     if (app->lp_ab_orig) {
         ui_rounded_pill(ui, TOAST_X, TOAST_Y, TOAST_W, TOAST_H, kLuxRed);
         ui_text(ui, TOAST_X, TOAST_Y, TOAST_W, TOAST_H, "A/B · ORIGINAL",

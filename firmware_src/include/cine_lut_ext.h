@@ -2,8 +2,7 @@
  * CineA7C v3 — 4-Axis Extended Color Math on 2048-byte zvc_fl4 LUT packets
  *
  * Pure C, freestanding: zero libc, zero float, ARMv7 Thumb-2 friendly.
- * Header-only (static inline) so it can be included by the future 10-axis
- * kernel driver / user-space layer without adding link-time symbols.
+ * Runs in user space on a finished packet before it is written to /proc/cine_lut.
  *
  * Packet layout (exact parity with zvc_bundle_build_pkt() in zvc_sd.h):
  *   pkt[0..3]     uint32_t slot_idx            (untouched)
@@ -33,8 +32,6 @@
 
 #define CINE_LUT_EXT_OFF_HAS_GRID  4u
 #define CINE_LUT_EXT_OFF_MAT       8u
-#define CINE_LUT_EXT_OFF_COEF      26u
-#define CINE_LUT_EXT_OFF_GAMMA     44u
 #define CINE_LUT_EXT_OFF_GRID      428u
 #define CINE_LUT_EXT_GRID_CELLS    81
 #define CINE_LUT_EXT_GRID_SLICES   5
@@ -88,14 +85,7 @@ static inline void cine_lut_apply_ext_pkt(uint8_t *pkt,
                                           int wb_ba, int wb_gm,
                                           int split_sh, int split_hi)
 {
-    if (!pkt) return;
     if (wb_ba == 0 && wb_gm == 0 && split_sh == 0 && split_hi == 0) return;
-
-    /* Hardware range guards (-5..+5) */
-    wb_ba    = cine_lut_ext_clamp_i(wb_ba, -5, 5);
-    wb_gm    = cine_lut_ext_clamp_i(wb_gm, -5, 5);
-    split_sh = cine_lut_ext_clamp_i(split_sh, -5, 5);
-    split_hi = cine_lut_ext_clamp_i(split_hi, -5, 5);
 
     /* ---- 1. WB Blue <-> Amber + Green <-> Magenta on mat3x3 (Q10) ---- */
     if (wb_ba != 0 || wb_gm != 0) {

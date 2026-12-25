@@ -3,7 +3,7 @@
  */
 #include "ui_cine.h"
 
-static void destroy_layer_if_present(void *sys, uint32_t id) {
+void destroy_layer_if_present(void *sys, uint32_t id) {
     if (!sys || !id) return;
     if (((create_layer_fn)FN_WS_GET_LAYER)(sys, (const uint32_t *)&id)) {
         ((create_layer_fn)FN_WS_DESTROY_LAYER)(sys, (const uint32_t *)&id);
@@ -43,7 +43,6 @@ static int init_one_label(void *buf, uint32_t layer_id) {
 }
 
 int ui_init(struct ui_ctx *ui, void *ws_sys, const char *layer_name) {
-    if (ui->attached) return 0;
     ui->system = ws_sys;
     ui->layer_id = ((id_fn)FN_ID_GEN)(layer_name);
     destroy_layer_if_present(ws_sys, ui->layer_id);
@@ -56,18 +55,13 @@ int ui_init(struct ui_ctx *ui, void *ws_sys, const char *layer_name) {
         init_one_panel(ui->panels[i], ui->layer_id);
     }
     for (int i = 0; i < UI_MAX_LABELS; i++) {
-        ui->label_cache[i][0] = '\0';
         if (init_one_label(ui->labels[i], ui->layer_id) != 0) return -4;
     }
     ui->attached = 1;
-    ui->layer_visible = 0;
-    ui->used_panels = 0;
-    ui->used_labels = 0;
     return 0;
 }
 
 void ui_teardown(struct ui_ctx *ui) {
-    if (!ui->attached) return;
     if (ui->layer) ((bool_fn)FN_LAYER_SET_ACTIVE)(ui->layer, 0);
     for (int i = UI_MAX_LABELS - 1; i >= 0; i--) {
         ((unary_fn)FN_LABEL_DTOR)(ui->labels[i]);
@@ -78,21 +72,12 @@ void ui_teardown(struct ui_ctx *ui) {
     destroy_layer_if_present(ui->system, ui->layer_id);
     ui->attached = 0;
     ui->layer = 0;
-    ui->layer_visible = 0;
 }
 
 void ui_set_visible(struct ui_ctx *ui, int visible) {
-    if (!ui->attached || !ui->layer) return;
     int v = visible ? 1 : 0;
     if (v) ((unary_fn)FN_LAYER_MOVE_LAST)(ui->layer);
     ((bool_fn)FN_LAYER_SET_ACTIVE)(ui->layer, v);
-    ui->layer_visible = v;
-}
-
-void ui_raise_top(struct ui_ctx *ui) {
-    if (!ui->attached || !ui->layer || !ui->layer_visible) return;
-    ((unary_fn)FN_LAYER_MOVE_LAST)(ui->layer);
-    ((bool_fn)FN_LAYER_SET_ACTIVE)(ui->layer, 1);
 }
 
 void ui_begin_frame(struct ui_ctx *ui) {
@@ -162,32 +147,6 @@ void ui_rounded_pill(struct ui_ctx *ui, int x, int y, int w, int h,
     ui_rect(ui, x,     y + 2, w,     h - 4, fill, 0, 0);
 }
 
-void ui_slider(struct ui_ctx *ui, int x, int y, int w, int h,
-               int val, int min_v, int max_v, int bipolar, int active) {
-    ui_rounded_pill(ui, x, y, w, h, CINE_COL_BG_DARK);
-    if (max_v <= min_v) return;
-    val = cine_clamp(val, min_v, max_v);
-    const unsigned char *col = active ? CINE_COL_AMBER : CINE_COL_AMBER_DIM;
-
-    if (bipolar) {
-        int mid = x + w / 2;
-        ui_rect(ui, mid, y - 2, 2, h + 4, CINE_COL_BORDER, 0, 0);
-        int span = (max_v - min_v) / 2;
-        if (span <= 0) span = 1;
-        int px = (val * (w / 2)) / span;
-        if (px > 0) {
-            ui_rect(ui, mid, y + 1, px, h - 2, col, 0, 0);
-        } else if (px < 0) {
-            ui_rect(ui, mid + px, y + 1, -px, h - 2, col, 0, 0);
-        }
-    } else {
-        int fw = ((val - min_v) * w) / (max_v - min_v);
-        if (fw > 2) {
-            ui_rounded_pill(ui, x, y, fw, h, col);
-        }
-    }
-}
-
 static int str_eq(const char *a, const char *b) {
     while (*a && *b) {
         if (*a != *b) return 0;
@@ -217,4 +176,18 @@ void ui_text(struct ui_ctx *ui, int x, int y, int w, int h,
         cine_utf8_copy(ui->label_cache[idx], 0, 56, txt, 55);
         ((text_fn)FN_LABEL_SET_TEXT)(l, ui->label_cache[idx]);
     }
+}
+
+void ui_dialog_frame(struct ui_ctx *ui, const char *title, int title_w, float title_scale) {
+    ui_rounded_box(ui, UI_DLG_X, UI_DLG_Y, UI_DLG_W, UI_DLG_H, CINE_COL_BG_GLASS, CINE_COL_BORDER);
+
+    ui_rounded_pill(ui, UI_DLG_X + 16, UI_DLG_Y + 16, 6, 18, CINE_COL_AMBER);
+    ui_text(ui, UI_DLG_X + 30, UI_DLG_Y + 10, title_w, 30, title,
+            CINE_COL_TEXT_WHITE, HALIGN_LEFT, title_scale);
+
+    ui_rounded_pill(ui, UI_DLG_CLOSE_X, UI_DLG_CLOSE_Y, UI_DLG_CLOSE_W, UI_DLG_CLOSE_H, CINE_COL_BG_CARD);
+    ui_text(ui, UI_DLG_CLOSE_X, UI_DLG_CLOSE_Y, UI_DLG_CLOSE_W, UI_DLG_CLOSE_H, "X",
+            CINE_COL_TEXT_WHITE, HALIGN_CENTER, 0.78f);
+
+    ui_rect(ui, UI_DLG_X + 14, UI_DLG_Y + 46, UI_DLG_W - 28, 1, CINE_COL_BORDER, 0, 0);
 }

@@ -1,7 +1,7 @@
 """
 ABayCine — Sony ILCE-7C FW 2.03 (39119_08.2026013101) Deployer
 Supports:
-  1. RAM Preview (0 bytes written to Flash)
+  1. RAM Preview (mods live in /tmp_bt RAM; only small transfer helpers go to /tmp/jiritsu on flash)
   2. Auto-Boot Install (with zvc_fl4_fw203.ko + CineA7C_v3.mod)
   3. 100% Stock Restore
 """
@@ -32,29 +32,16 @@ def check_camera_usb() -> dict:
     """Detect Sony ILCE-7C over USB (Mass Storage 0x0D29 or Service Mode 0x0336)."""
     try:
         import usb.core
-        dev = usb.core.find(idVendor=SONY_VID, idProduct=PID_MSC)
-        if dev is not None:
-            return {
-                "connected": True,
-                "pid": "0x0D29",
-                "mode": "Mass Storage",
-                "ready": True,
-            }
-        dev = usb.core.find(idVendor=SONY_VID, idProduct=PID_SERVICE)
-        if dev is not None:
-            return {
-                "connected": True,
-                "pid": "0x0336",
-                "mode": "Service Mode",
-                "ready": True,
-            }
+        for pid, mode in ((PID_MSC, "Mass Storage"), (PID_SERVICE, "Service Mode")):
+            if usb.core.find(idVendor=SONY_VID, idProduct=pid) is not None:
+                return {"connected": True, "pid": f"0x{pid:04X}", "mode": mode, "ready": True}
         return {"connected": False, "pid": "", "mode": "Disconnected", "ready": False}
     except Exception as exc:
         return {"connected": False, "pid": "", "mode": f"USB Error: {exc}", "ready": False}
 
 
 class CamTransport:
-    """Thin wrapper over bundled fw203_vendor/cam.py."""
+    """Thin wrapper over bundled vendor/cam.py."""
 
     def __init__(self) -> None:
         vendor_dir = resource_dir() / "vendor"
@@ -68,19 +55,7 @@ class CamTransport:
 
     def reset_conn(self) -> None:
         """Release any stale cached USB handle so replugging works without restarting the app."""
-        try:
-            old = getattr(self._cam, "_conn", None)
-            if old is not None:
-                try:
-                    old.stop()
-                except Exception:
-                    pass
-        except Exception:
-            pass
-        try:
-            self._cam._conn = None
-        except Exception:
-            pass
+        self._cam._release()
 
     def run_sh(self, cmd: str) -> tuple[int, str]:
         try:
@@ -89,9 +64,7 @@ class CamTransport:
             if not self._cam._reconnect():
                 raise RuntimeError("USB connection lost and reconnect failed")
             res = self._cam.sh(cmd)
-        if isinstance(res, tuple):
-            return (int(res[0]), str(res[1] or ""))
-        return (0, str(res or ""))
+        return res
 
     def write_file(self, remote_path: str, data: bytes) -> None:
         b64 = base64.b64encode(data).decode("ascii")
@@ -101,10 +74,9 @@ class CamTransport:
             self.run_sh(f"printf '%s' '{chunk}' | busybox base64 -d >> {remote_path}")
 
     def read_file(self, remote_path: str) -> bytes:
-        res = self._cam.read(remote_path)
-        data = res[1] if isinstance(res, tuple) else res
+        _, data = self._cam.read(remote_path)
         if data:
-            return data if isinstance(data, bytes) else str(data).encode("latin1")
+            return data
         _, out = self.run_sh(f"cat {remote_path}")
         return out.encode("latin1")
 

@@ -4,7 +4,7 @@
  * - Supports Sony ILCE-7C Baseline JPEGs: 4:2:2, 4:2:0, 4:4:4, 4:4:0 + DRI/RST markers
  * - 5 Blend Modes: SCREEN, AVERAGE (weighted), LIGHTEN, ADD, DARKEN
  * - Outputs standard Baseline JFIF 4:2:0 JPEG (Quality ~93) directly via libInfraFsys.so
- * - 100% freestanding ARMv7 Thumb-2, zero libc, zero heap/malloc (uses caller mmap2 workspace)
+ * - 100% freestanding ARMv7 Thumb-2, zero libc, zero heap/malloc (mmap2 workspaces only)
  */
 #ifndef DBL_JPEG_H
 #define DBL_JPEG_H
@@ -498,6 +498,33 @@ static void jdec_close(struct jdec *d) {
     }
 }
 
+/* Resync on RSTn when a restart interval ends, then count this MCU against the next one */
+static inline void jdec_restart_if_due(struct jdec *d) {
+    if (!d->restart_interval) return;
+    if (d->mcus_until_rst == 0) {
+        if (!d->rst_seen) {
+            /* Scan forward to RST0..RST7 marker if not already hit */
+            for (;;) {
+                int b = jdec_get_byte(d);
+                if (b < 0) break;
+                if (b == 0xFF) {
+                    int n = jdec_get_byte(d);
+                    while (n == 0xFF) n = jdec_get_byte(d);
+                    if (n < 0 || (n >= 0xD0 && n <= 0xD7) || n == 0xD9) break;
+                }
+            }
+        }
+        d->rst_seen = 0;
+        d->bitcnt = 0;
+        d->bitbuf = 0;
+        d->comp[0].dc_pred = 0;
+        d->comp[1].dc_pred = 0;
+        d->comp[2].dc_pred = 0;
+        d->mcus_until_rst = d->restart_interval;
+    }
+    d->mcus_until_rst--;
+}
+
 /* Decode 1 MCU row (d->mcu_h scanlines) into RGB24 strip (stride = out_w * 3) */
 __attribute__((optimize("O2")))
 static int jdec_decode_mcu_row(struct jdec *d, uint8_t *rgb_out, uint32_t out_w) {
@@ -511,30 +538,7 @@ static int jdec_decode_mcu_row(struct jdec *d, uint8_t *rgb_out, uint32_t out_w)
     int h1 = d->comp[1].h, v1 = d->comp[1].v;
 
     for (uint16_t mx = 0; mx < d->mcus_x; mx++) {
-        if (d->restart_interval) {
-            if (d->mcus_until_rst == 0) {
-                if (!d->rst_seen) {
-                    /* Scan forward to RST0..RST7 marker if not already hit */
-                    for (;;) {
-                        int b = jdec_get_byte(d);
-                        if (b < 0) break;
-                        if (b == 0xFF) {
-                            int n = jdec_get_byte(d);
-                            while (n == 0xFF) n = jdec_get_byte(d);
-                            if (n < 0 || (n >= 0xD0 && n <= 0xD7) || n == 0xD9) break;
-                        }
-                    }
-                }
-                d->rst_seen = 0;
-                d->bitcnt = 0;
-                d->bitbuf = 0;
-                d->comp[0].dc_pred = 0;
-                d->comp[1].dc_pred = 0;
-                d->comp[2].dc_pred = 0;
-                d->mcus_until_rst = d->restart_interval;
-            }
-            d->mcus_until_rst--;
-        }
+        jdec_restart_if_due(d);
 
         /* Y blocks */
         for (int vy = 0; vy < v0; vy++) {
@@ -696,7 +700,6 @@ struct jenc {
     uint32_t         bitbuf;
     int              bitcnt;
     uint16_t         width;
-    uint16_t         height;
     int32_t          dc_prev[3];
     uint16_t         dc_y_code[12], dc_c_code[12];
     uint8_t          dc_y_len[12],  dc_c_len[12];
@@ -748,7 +751,7 @@ static void jenc_build_huff(const uint8_t *bits16, const uint8_t *vals,
     }
 }
 
-/* Fast integer 8x8 FDCT (Loeffler 11-bit fixed point) */
+/* Fast integer 8x8 FDCT (Loeffler, 13-bit fixed point) */
 static void jenc_fdct8x8(int32_t *data) {
     for (int r = 0; r < 8; r++) {
         int32_t *d = data + r * 8;
@@ -814,60 +817,7 @@ static inline int jenc_bitlen(int v) {
     return n;
 }
 
-static void jenc_write_block(struct jenc *e, int32_t *blk, int comp_idx) {
-    jenc_fdct8x8(blk);
-    const uint16_t *qtr  = (comp_idx == 0) ? e->qt_y_recip : e->qt_c_recip;
-    const uint16_t *dc_c = (comp_idx == 0) ? e->dc_y_code  : e->dc_c_code;
-    const uint8_t  *dc_l = (comp_idx == 0) ? e->dc_y_len   : e->dc_c_len;
-    const uint16_t *ac_c = (comp_idx == 0) ? e->ac_y_code  : e->ac_c_code;
-    const uint8_t  *ac_l = (comp_idx == 0) ? e->ac_y_len   : e->ac_c_len;
-
-    int32_t q[64];
-    for (int i = 0; i < 64; i++) {
-        int32_t v = blk[kJpgZigZag[i]];
-        int32_t r = (int32_t)qtr[i];
-        q[i] = (v >= 0) ? ((v * r + 32768) >> 16) : -((-v * r + 32768) >> 16);
-    }
-
-    /* DC */
-    int diff = q[0] - e->dc_prev[comp_idx];
-    e->dc_prev[comp_idx] = q[0];
-    int nb = jenc_bitlen(diff);
-    if (nb > 11) nb = 11;
-    jenc_put_bits(e, dc_c[nb], dc_l[nb]);
-    if (nb > 0) {
-        int val = (diff < 0) ? (diff + (1 << nb) - 1) : diff;
-        jenc_put_bits(e, (uint32_t)val, nb);
-    }
-
-    /* AC */
-    int last_nz = 63;
-    while (last_nz > 0 && q[last_nz] == 0) last_nz--;
-    int zrun = 0;
-    for (int i = 1; i <= last_nz; i++) {
-        int v = q[i];
-        if (v == 0) {
-            zrun++;
-            if (zrun == 16) {
-                jenc_put_bits(e, ac_c[0xF0], ac_l[0xF0]);
-                zrun = 0;
-            }
-        } else {
-            int sz = jenc_bitlen(v);
-            if (sz > 10) sz = 10;
-            uint8_t sym = (uint8_t)((zrun << 4) | sz);
-            jenc_put_bits(e, ac_c[sym], ac_l[sym]);
-            int val = (v < 0) ? (v + (1 << sz) - 1) : v;
-            jenc_put_bits(e, (uint32_t)val, sz);
-            zrun = 0;
-        }
-    }
-    if (last_nz < 63) {
-        jenc_put_bits(e, ac_c[0x00], ac_l[0x00]); /* EOB */
-    }
-}
-
-/* Encode a pre-computed zigzag DCT block directly (no FDCT! Used by ~2s DCT AVERAGE) */
+/* Quantize and Huffman-code one zigzag DCT block (called directly by the ~2s DCT AVERAGE) */
 static void jenc_write_dct_zz(struct jenc *e, const int32_t *zz_deq, int comp_idx) {
     const uint16_t *qtr  = (comp_idx == 0) ? e->qt_y_recip : e->qt_c_recip;
     const uint16_t *dc_c = (comp_idx == 0) ? e->dc_y_code  : e->dc_c_code;
@@ -913,6 +863,13 @@ static void jenc_write_dct_zz(struct jenc *e, const int32_t *zz_deq, int comp_id
     if (last_nz < 63) jenc_put_bits(e, ac_c[0x00], ac_l[0x00]);
 }
 
+static void jenc_write_block(struct jenc *e, int32_t *blk, int comp_idx) {
+    int32_t zz[64];
+    jenc_fdct8x8(blk);
+    for (int i = 0; i < 64; i++) zz[i] = blk[kJpgZigZag[i]];
+    jenc_write_dct_zz(e, zz, comp_idx);
+}
+
 /* Blend 1 MCU row directly in DCT domain (NO IDCT, NO RGB, NO FDCT -> ~2s for 24MP 4:2:2!) */
 __attribute__((optimize("O2")))
 static int dbl_dct_blend_mcu_row(struct jdec *da, struct jdec *db, struct jenc *e, uint32_t alpha256) {
@@ -920,28 +877,16 @@ static int dbl_dct_blend_mcu_row(struct jdec *da, struct jdec *db, struct jenc *
     int32_t wb = (int32_t)(alpha256 >> 1);
     int32_t wa = 256 - wb;
     int32_t ba[64], bb[64], bo[64];
-    int n_y  = da->comp[0].h * da->comp[0].v;
-    int n_cb = da->comp[1].h * da->comp[1].v;
-    int n_cr = da->comp[2].h * da->comp[2].v;
 
     for (uint16_t mx = 0; mx < da->mcus_x; mx++) {
-        for (int b = 0; b < n_y; b++) {
-            jdec_decode_block_dct(da, &da->comp[0], ba);
-            jdec_decode_block_dct(db, &db->comp[0], bb);
-            for (int k = 0; k < 64; k++) bo[k] = (ba[k] * wa + bb[k] * wb + 128) >> 8;
-            jenc_write_dct_zz(e, bo, 0);
-        }
-        for (int b = 0; b < n_cb; b++) {
-            jdec_decode_block_dct(da, &da->comp[1], ba);
-            jdec_decode_block_dct(db, &db->comp[1], bb);
-            for (int k = 0; k < 64; k++) bo[k] = (ba[k] * wa + bb[k] * wb + 128) >> 8;
-            jenc_write_dct_zz(e, bo, 1);
-        }
-        for (int b = 0; b < n_cr; b++) {
-            jdec_decode_block_dct(da, &da->comp[2], ba);
-            jdec_decode_block_dct(db, &db->comp[2], bb);
-            for (int k = 0; k < 64; k++) bo[k] = (ba[k] * wa + bb[k] * wb + 128) >> 8;
-            jenc_write_dct_zz(e, bo, 2);
+        for (int ci = 0; ci < 3; ci++) {
+            int nb = da->comp[ci].h * da->comp[ci].v;
+            for (int b = 0; b < nb; b++) {
+                jdec_decode_block_dct(da, &da->comp[ci], ba);
+                jdec_decode_block_dct(db, &db->comp[ci], bb);
+                for (int k = 0; k < 64; k++) bo[k] = (ba[k] * wa + bb[k] * wb + 128) >> 8;
+                jenc_write_dct_zz(e, bo, ci);
+            }
         }
     }
     da->cur_mcu_y++;
@@ -955,7 +900,6 @@ static int jenc_open_sub(struct jenc *e, struct dbl_fsys *fs, const char *path,
     for (uint32_t i = 0; i < sizeof(*e); i++) p[i] = 0;
     e->fs = fs;
     e->width = width;
-    e->height = height;
     uint32_t fh = 0u;
     if (dbl_fsys_open_write(fs, path, &fh) != 0) return -1;
     e->fh = (int)fh;
@@ -1083,9 +1027,9 @@ static int jenc_close(struct jenc *e) {
 }
 
 /* =========================================================================
- * 4. Ultra-Fast 1/8-Scale DC JPEG Thumbnail -> RGBA32 GPU Bitmap (~0.25s!)
- *    Decodes ONLY DC coefficients (zero IDCT!) directly into dst_px (dst_w x dst_h)
- *    with alpha (e.g. 96 for Ghost Overlay on Live View, 255 for Full Preview).
+ * 4. 1/8-Scale DC JPEG Thumbnail -> RGBA32 GPU Bitmap (~5-10s for 24MP)
+ *    Huffman-decodes every coefficient but uses only DC (zero IDCT) for dst_px (dst_w x dst_h)
+ *    with alpha (e.g. 140 for Ghost Overlay on Live View, 255 for Full Preview).
  * ========================================================================= */
 struct dbl_dc_tmp {
     struct jdec d;
@@ -1121,29 +1065,7 @@ static int dbl_decode_dc_rgba(struct dbl_fsys *fs, const char *path,
 
     for (uint16_t my = 0; my < d->mcus_y; my++) {
         for (uint16_t mx = 0; mx < d->mcus_x; mx++) {
-            if (d->restart_interval) {
-                if (d->mcus_until_rst == 0) {
-                    if (!d->rst_seen) {
-                        for (;;) {
-                            int b = jdec_get_byte(d);
-                            if (b < 0) break;
-                            if (b == 0xFF) {
-                                int n = jdec_get_byte(d);
-                                while (n == 0xFF) n = jdec_get_byte(d);
-                                if (n < 0 || (n >= 0xD0 && n <= 0xD7) || n == 0xD9) break;
-                            }
-                        }
-                    }
-                    d->rst_seen = 0;
-                    d->bitcnt = 0;
-                    d->bitbuf = 0;
-                    d->comp[0].dc_pred = 0;
-                    d->comp[1].dc_pred = 0;
-                    d->comp[2].dc_pred = 0;
-                    d->mcus_until_rst = d->restart_interval;
-                }
-                d->mcus_until_rst--;
-            }
+            jdec_restart_if_due(d);
 
             int32_t blk[64];
             for (int vy = 0; vy < v0; vy++) {

@@ -3,13 +3,12 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>ABayCine v4.4.1 — Sony α7C Cinema Suite</title>
+  <title>ABayCine v4.5 — Sony α7C Cinema Suite</title>
   <style>
     :root {
       --bg: #0c0f15;
       --sidebar: #11151e;
       --card: #151a24;
-      --card-2: #191f2b;
       --border: rgba(255, 255, 255, 0.08);
       --border-hi: rgba(235, 134, 82, 0.45);
       --accent: #e8844c;
@@ -152,26 +151,6 @@
     }
     .tab-pane { display: none; flex: 1; flex-direction: column; gap: 12px; min-height: 0; }
     .tab-pane.active { display: flex; }
-
-    /* Pills Strip */
-    .pills {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-    }
-    .pill {
-      display: inline-flex;
-      align-items: center;
-      gap: 6px;
-      padding: 6px 11px;
-      border-radius: 8px;
-      background: var(--card);
-      border: 1px solid var(--border);
-      font-size: 11.5px;
-      font-weight: 600;
-      color: #dbe4f0;
-    }
-    .pill i { font-style: normal; color: var(--accent-2); }
 
     /* Cards & Grids */
     .mod-grid {
@@ -666,7 +645,7 @@
           <div class="logo">α7C</div>
           <div>
             <h1>ABayCine</h1>
-            <span>v4.4.1 · Cinema Suite</span>
+            <span>v4.5 · Cinema Suite</span>
           </div>
         </div>
         <nav class="nav">
@@ -709,7 +688,7 @@
             <div class="card-title">Quick Camera Controls</div>
             <ul class="feat-list">
               <li><span class="feat-ico">⚙</span><span><b>Press Trash / C Button:</b> Open ABayCine 5-Tab Menu</span></li>
-              <li><span class="feat-ico">👉</span><span><b>Swipe Left Edge → Right:</b> Open Live LookPicker (18 LUTs)</span></li>
+              <li><span class="feat-ico">👉</span><span><b>Swipe Left Edge → Right:</b> Open Live LookPicker (56 LUTs)</span></li>
               <li><span class="feat-ico">👇</span><span><b>Swipe Top Edge → Down:</b> Open ABayCine Menu anywhere</span></li>
               <li><span class="feat-ico">🔋</span><span><b>Pull Battery 5s:</b> Instant 100% Stock (Pure-RAM mode)</span></li>
             </ul>
@@ -755,7 +734,7 @@
         <div class="console-card">
           <div class="console-hdr">ACTIVITY CONSOLE LOG</div>
           <div id="logBox" class="log-box">
-            <div id="logReadyLine">[READY] ABayCine v4.4.1 ready. Power on to Live View, then connect USB (Mass Storage).</div>
+            <div id="logReadyLine">[READY] ABayCine v4.5 ready. Power on to Live View, then connect USB (Mass Storage).</div>
           </div>
         </div>
       </section>
@@ -821,7 +800,7 @@
 
         <div class="statusbar">
           <span id="sndStatus">Import a shutter audio clip, preview how it sounds on α7C, then push directly to SD:/SOUNDS/.</span>
-          <span>ABayCine v4.4.1 · <b>READY</b></span>
+          <span>ABayCine v4.5 · <b>READY</b></span>
         </div>
       </section>
 
@@ -833,7 +812,7 @@
             <h2>LUT Library (ZVC LOOKS)</h2>
             <button class="drop-btn" onclick="importLuts()">
               <strong>⬆ Import .CUBE / .BIN</strong>
-              <span>Hỗ trợ 1D/3D .CUBE (17/33/65) &amp; gói .BIN</span>
+              <span>Supports 1D/3D .CUBE (17/33/65) &amp; .BIN packs</span>
             </button>
             <div id="lutList" class="lut-list"></div>
             <div class="sd-row">
@@ -861,12 +840,12 @@
               </div>
               <div class="canvas-wrap">
                 <canvas id="lutCanvas" width="520" height="235"></canvas>
-                <span class="tag-l">Gốc (Stock)</span>
+                <span class="tag-l">Original (Stock)</span>
                 <span id="tagRight" class="tag-r">Kodak Portra 400 (100%)</span>
               </div>
               <div class="sliders">
                 <div class="sl-grp">
-                  <label><span>Strength (Độ đậm)</span><b id="valStr">100%</b></label>
+                  <label><span>Strength</span><b id="valStr">100%</b></label>
                   <input id="slStr" type="range" min="0" max="100" value="100" oninput="renderPreview()" />
                 </div>
                 <div class="sl-grp">
@@ -890,8 +869,8 @@
         </div>
 
         <div class="statusbar">
-          <span id="lutStatus">Chọn file .CUBE / .BIN rồi bấm Push to /ZVC/ để chép thẳng vào thẻ nhớ SD.</span>
-          <span>ABayCine v4.4.1 · <b>READY</b></span>
+          <span id="lutStatus">Import .CUBE / .BIN files, then click Push to /ZVC/ to write directly to your SD card.</span>
+          <span>ABayCine v4.5 · <b>READY</b></span>
         </div>
       </section>
     </main>
@@ -925,7 +904,7 @@
         featTitle: 'Quick Camera Controls',
         feats: [
           '<b>Press Trash / C Button:</b> Open ABayCine 5-Tab Menu',
-          '<b>Swipe Left Edge → Right:</b> Open Live LookPicker (18 LUTs)',
+          '<b>Swipe Left Edge → Right:</b> Open Live LookPicker (56 LUTs)',
           '<b>Swipe Top Edge → Down:</b> Open ABayCine Menu anywhere',
           '<b>Pull Battery 5s:</b> Instant 100% Stock (Pure-RAM mode)',
         ],
@@ -940,7 +919,7 @@
         guideOgText: 'Toggle Open Gate ON/OFF <b>only in Photo mode (P/A/S/M)</b>, then switch to <b>Movie 4K 24p NTSC</b>.',
         guideResetTitle: '3. Full Cold Reset',
         guideResetText: 'If frozen: pull battery → power ON <b>5s</b> → power OFF → wait <b>10s</b> → reinsert battery.',
-        logReady: '[READY] ABayCine v4.4.1 ready. Power on to Live View, then connect USB (Mass Storage).',
+        logReady: '[READY] ABayCine v4.5 ready. Power on to Live View, then connect USB (Mass Storage).',
         lutTitle: 'LUT Library (ZVC LOOKS)',
         dropStrong: '⬆ Import .CUBE / .BIN',
         dropSpan: 'Supports 1D/3D .CUBE (17/33/65) &amp; .BIN packs',
@@ -995,7 +974,7 @@
         featTitle: 'Phím tắt nhanh trên máy ảnh',
         feats: [
           '<b>Bấm nút Trash / C:</b> Mở nhanh Menu 5-Tab ABayCine',
-          '<b>Vuốt mép trái → phải:</b> Mở bảng chọn 18 LUTs trực tiếp',
+          '<b>Vuốt mép trái → phải:</b> Mở bảng chọn 56 LUTs trực tiếp',
           '<b>Vuốt mép trên → xuống:</b> Mở Menu ABayCine ở Live View',
           '<b>Tháo pin 5 giây:</b> Về zin 100% tức thì (chế độ Pure-RAM)',
         ],
@@ -1010,7 +989,7 @@
         guideOgText: 'Chỉ bật/tắt Open Gate <b>ở chế độ Ảnh (P/A/S/M)</b>, sau đó chuyển sang <b>Quay phim 4K 24p NTSC</b>.',
         guideResetTitle: '3. Cold Reset khi máy bị treo',
         guideResetText: 'Nếu bị treo: tháo pin → bật nguồn <b>5 giây</b> → tắt nguồn → chờ <b>10 giây</b> → lắp pin lại.',
-        logReady: '[SẴN SÀNG] ABayCine v4.4.1 sẵn sàng. Bật máy lên Live View rồi cắm cáp USB (Mass Storage).',
+        logReady: '[SẴN SÀNG] ABayCine v4.5 sẵn sàng. Bật máy lên Live View rồi cắm cáp USB (Mass Storage).',
         lutTitle: 'Thư viện LUT (ZVC LOOKS)',
         dropStrong: '⬆ Nạp file .CUBE / .BIN',
         dropSpan: 'Hỗ trợ 1D/3D .CUBE (17/33/65) &amp; gói .BIN',
@@ -1049,36 +1028,32 @@
       }
     };
 
+    // Elements whose id is also their I18N key
+    const I18N_TEXT_IDS = [
+      'navColor', 'navSound', 'navMod', 'mRam', 'mAuto', 'btnInstall', 'btnRestore', 'guideTitle',
+      'guideSub', 'guideUsbTitle', 'guideOgTitle', 'guideResetTitle', 'lutStatus', 'sndLibTitle',
+      'sndDropStrong', 'sndDropSpan', 'sndOutLabel', 'btnPushSnd', 'sndPrevTitle', 'btnPlayOrig',
+      'btnPlayCam', 'lblSndStart', 'lblSndDur', 'lblSndGain', 'lblSndFade', 'sndStatus'
+    ];
+    const I18N_HTML_IDS = ['guideUsbText', 'guideOgText', 'guideResetText', 'btnSaveSnd'];
+
     function setLang(l) {
       lang = l;
       const t = I18N[l];
       document.getElementById('langEn').classList.toggle('active', l === 'en');
       document.getElementById('langVi').classList.toggle('active', l === 'vi');
-      document.getElementById('navColor').textContent = t.navColor;
-      document.getElementById('navSound').textContent = t.navSound;
-      document.getElementById('navMod').textContent = t.navMod;
+      for (const id of I18N_TEXT_IDS) document.getElementById(id).textContent = t[id];
+      for (const id of I18N_HTML_IDS) document.getElementById(id).innerHTML = t[id];
       document.querySelector('#tabMod .card-title').textContent = t.deployTitle;
       document.querySelector('#tabMod .card-sub').textContent = t.deploySub;
       document.querySelector('#tabMod .label-sm').textContent = t.modeLabel;
-      document.getElementById('mRam').textContent = t.mRam;
-      document.getElementById('mAuto').textContent = t.mAuto;
       document.getElementById('modeHint').textContent = installMode === 'ram' ? t.hintRam : t.hintAuto;
-      document.getElementById('btnInstall').textContent = t.btnInstall;
       document.querySelector('.ready-note').textContent = t.readyNote;
       document.querySelectorAll('#tabMod .card-title')[1].textContent = t.featTitle;
       const lis = document.querySelectorAll('.feat-list li span:last-child');
       t.feats.forEach((html, i) => { if (lis[i]) lis[i].innerHTML = html; });
       document.querySelector('.restore-bar h3').textContent = t.restTitle;
       document.querySelector('.restore-bar p').innerHTML = t.restSub;
-      document.getElementById('btnRestore').textContent = t.btnRestore;
-      document.getElementById('guideTitle').textContent = t.guideTitle;
-      document.getElementById('guideSub').textContent = t.guideSub;
-      document.getElementById('guideUsbTitle').textContent = t.guideUsbTitle;
-      document.getElementById('guideUsbText').innerHTML = t.guideUsbText;
-      document.getElementById('guideOgTitle').textContent = t.guideOgTitle;
-      document.getElementById('guideOgText').innerHTML = t.guideOgText;
-      document.getElementById('guideResetTitle').textContent = t.guideResetTitle;
-      document.getElementById('guideResetText').innerHTML = t.guideResetText;
       document.querySelector('#tabColor .lut-lib h2').textContent = t.lutTitle;
       document.querySelector('#tabColor .drop-btn strong').textContent = t.dropStrong;
       document.querySelector('#tabColor .drop-btn span').innerHTML = t.dropSpan;
@@ -1089,26 +1064,9 @@
       document.getElementById('btnResetChart').textContent = t.btnChart;
       document.querySelector('.tag-l').textContent = t.tagOrig;
       const sls = document.querySelectorAll('#tabColor .sl-grp label span');
-      if (sls[0]) sls[0].textContent = t.lblStr;
-      if (sls[1]) sls[1].textContent = t.lblSplit;
-      document.getElementById('lutStatus').textContent = t.lutStatus;
-      // Shutter Sound tab i18n
-      document.getElementById('sndLibTitle').textContent = t.sndLibTitle;
-      document.getElementById('sndDropStrong').textContent = t.sndDropStrong;
-      document.getElementById('sndDropSpan').textContent = t.sndDropSpan;
-      document.getElementById('sndOutLabel').textContent = t.sndOutLabel;
-      document.getElementById('btnPushSnd').textContent = t.btnPushSnd;
-      document.getElementById('btnSaveSnd').innerHTML = t.btnSaveSnd;
-      document.getElementById('sndPrevTitle').textContent = t.sndPrevTitle;
-      document.getElementById('btnPlayOrig').textContent = t.btnPlayOrig;
-      document.getElementById('btnPlayCam').textContent = t.btnPlayCam;
-      document.getElementById('lblSndStart').textContent = t.lblSndStart;
-      document.getElementById('lblSndDur').textContent = t.lblSndDur;
-      document.getElementById('lblSndGain').textContent = t.lblSndGain;
-      document.getElementById('lblSndFade').textContent = t.lblSndFade;
-      document.getElementById('sndStatus').textContent = t.sndStatus;
-      const rl = document.getElementById('logReadyLine');
-      if (rl) rl.textContent = t.logReady;
+      sls[0].textContent = t.lblStr;
+      sls[1].textContent = t.lblSplit;
+      document.getElementById('logReadyLine').textContent = t.logReady;
       document.getElementById('usbSub').textContent = lastUsb.connected ? t.usbConn(lastUsb.mode) : t.usbWait;
     }
 
@@ -1233,6 +1191,8 @@
       renderPreview();
     }
 
+    const MAX_PACK_SLOTS = 18; // lut_studio.ZVC_MAX_SLOTS
+
     async function importLuts() {
       if (!window.pywebview || !window.pywebview.api) return;
       const res = await window.pywebview.api.browse_lut_files();
@@ -1242,13 +1202,13 @@
       }
       if (res.looks && res.looks.length) {
         for (const lk of res.looks) {
-          if (looks.length >= 18) looks.shift();
+          if (looks.length >= MAX_PACK_SLOTS) looks.shift();
           looks.push(lk);
         }
         selectedIdx = looks.length - 1;
         renderLutList();
         renderPreview();
-        document.getElementById('lutStatus').textContent = `Loaded +${res.looks.length} LUT(s) (${looks.length}/18 slots).`;
+        document.getElementById('lutStatus').textContent = `Loaded +${res.looks.length} LUT(s) (${looks.length}/${MAX_PACK_SLOTS} slots).`;
       }
     }
 
@@ -1280,7 +1240,6 @@
       const drives = await window.pywebview.api.list_sd_drives();
       for (const id of ['sdSelect', 'sdSelectSound']) {
         const sel = document.getElementById(id);
-        if (!sel) continue;
         sel.innerHTML = '';
         if (!drives || !drives.length) {
           sel.innerHTML = `<option value="">${I18N[lang].noSd}</option>`;
@@ -1298,7 +1257,7 @@
     async function pushToSD() {
       if (!window.pywebview || !window.pywebview.api) return;
       const drive = document.getElementById('sdSelect').value;
-      const res = await window.pywebview.api.push_luts_to_sd(looks, drive, 'ABAYCINE.BIN');
+      const res = await window.pywebview.api.push_luts_to_sd(looks, drive);
       if (res.ok) {
         document.getElementById('lutStatus').textContent = `✓ Đã chép ${res.count} LUT (${res.bytes}B) -> ${res.path}`;
       } else {
@@ -1701,7 +1660,7 @@
     async function pushSoundToSD() {
       if (!snd.bin || !window.pywebview || !window.pywebview.api) return;
       const drive = document.getElementById('sdSelectSound').value;
-      const fname = document.getElementById('sndOutName').value || '01_shutter.bin';
+      const fname = document.getElementById('sndOutName').value;
       const res = await window.pywebview.api.push_sound_to_sd(bytesToB64(snd.bin), drive, fname);
       document.getElementById('sndStatus').textContent = res.ok
         ? `✓ Saved ${res.bytes} B -> ${res.path}`
@@ -1710,7 +1669,7 @@
 
     async function exportSoundBin() {
       if (!snd.bin || !window.pywebview || !window.pywebview.api) return;
-      const fname = document.getElementById('sndOutName').value || '01_shutter.bin';
+      const fname = document.getElementById('sndOutName').value;
       const res = await window.pywebview.api.export_sound_bin(bytesToB64(snd.bin), fname);
       if (res.ok && !res.cancelled) {
         document.getElementById('sndStatus').textContent = `✓ Exported ${res.bytes} B -> ${res.path}`;
@@ -1721,13 +1680,11 @@
 
     async function initApp() {
       setLang('en');
-      if (window.pywebview && window.pywebview.api) {
-        looks = await window.pywebview.api.get_builtin_luts();
-        renderLutList();
-        renderPreview();
-        pollUsb();
-        refreshSD();
-      }
+      looks = await window.pywebview.api.get_builtin_luts();
+      renderLutList();
+      renderPreview();
+      pollUsb();
+      refreshSD();
     }
 
     setInterval(pollUsb, 1800);
