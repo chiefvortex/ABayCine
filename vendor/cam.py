@@ -423,9 +423,33 @@ def cmd_restore(dev, confirm=False, force=False):
     print(f'  resp={resp} ({time.time()-t0:.1f}s)')
     if resp != 1:
         die('')
-    resp, back = read(f'/dev/{dev}')
-    ok = resp == 1 and back == blob
-    print(f'   md5={md5(back)}  : {ok}')
+    remote_digest = None
+    if len(blob) > 2 * 1024 * 1024:
+        import shlex
+        qdev = shlex.quote(f'/dev/{dev}')
+        try:
+            m_code, m_out = sh(
+                f'sync; (busybox md5sum {qdev} || md5sum {qdev}) 2>/dev/null',
+                timeout=120,
+            )
+        except (Exception, SystemExit):
+            m_code, m_out = -1, ''
+        if m_code == 0 and m_out:
+            for _ln in m_out.splitlines():
+                _parts = _ln.strip().split(None, 1)
+                if _parts and len(_parts[0]) == 32:
+                    _cand = _parts[0].lower()
+                    if all(_c in '0123456789abcdef' for _c in _cand):
+                        if len(_parts) == 1 or _parts[1].strip().lstrip('*') == f'/dev/{dev}':
+                            remote_digest = _cand
+                            break
+    if remote_digest is not None:
+        ok = remote_digest == md5(blob)
+    else:
+        resp, back = read(f'/dev/{dev}')
+        ok = resp == 1 and back == blob
+        remote_digest = md5(back if back is not None else b'')
+    print(f'   md5={remote_digest}  : {ok}')
     if not ok:
         die('', 2)
 
@@ -944,22 +968,70 @@ def _pnp_restart():
 
      True=False=
     """
-    rc, out = _run(['powershell', '-NoProfile', '-Command',
-                    "Get-PnpDevice -PresentOnly | ? {$_.InstanceId -like '*VID_054C*'} "
-                    "| % {$_.InstanceId}"], timeout=40)
-    ids = [l.strip() for l in out.splitlines() if l.strip()]
+    if os.name != 'nt':
+        return False
+    import re
+    try:
+        rc, out = _run(['pnputil', '/enum-devices', '/connected'], timeout=20)
+    except Exception:
+        rc, out = -1, ''
+    ids = []
+    if rc == 0 and out.strip():
+        for l in out.splitlines():
+            sep = ':' if ':' in l else ('\uff1a' if '\uff1a' in l else '')
+            v = l.split(sep, 1)[1].strip() if (sep and '\\' not in l.split(sep, 1)[0]) else l.strip()
+            if 'vid_054c' in v.lower() and re.match(r'^[A-Za-z0-9_]+\\[^\\\s]+\\.+$', v):
+                if v not in ids:
+                    ids.append(v)
+    else:
+        try:
+            rc, out = _run(['powershell', '-NoProfile', '-Command',
+                            "Get-PnpDevice -PresentOnly | ? {$_.InstanceId -like '*VID_054C*'} "
+                            "| % {$_.InstanceId}"], timeout=40)
+        except Exception:
+            rc, out = -1, ''
+        ids = ([l.strip() for l in out.splitlines() if l.strip() and 'vid_054c' in l.lower()]
+               if rc == 0 else [])
     if not ids:
         print(f'   PnP rc={rc}')
         return False
     for iid in ids:
-        rc, msg = _run(['pnputil', '/restart-device', iid], timeout=60)
+        try:
+            rc, msg = _run(['pnputil', '/restart-device', iid], timeout=60)
+        except Exception as e:
+            rc, msg = -1, str(e)
         tail = [l for l in msg.strip().splitlines() if l.strip()]
         print(f'  restart {iid}: {tail[-1] if tail else "?"}')
-        if '' in msg or 'Access is denied' in msg or rc != 0:
+        if rc != 0 or 'access is denied' in msg.lower() or '拒绝访问' in msg:
             print('    PowerShell :')
             print(f'     pnputil /restart-device "{iid}"')
             return False
-    time.sleep(3)
+    from jiritsu_lib import SVC_PID, present, probe_usb_state
+    t0 = time.time()
+    slept = 0.0
+    delay = 0.05
+    while True:
+        try:
+            pids = present()
+        except OSError:
+            pids = []
+        if pids:
+            pid = SVC_PID if SVC_PID in pids else pids[0]
+            try:
+                st = probe_usb_state(pid)
+            except TypeError:
+                st = probe_usb_state()
+            except OSError:
+                st = 'hung'
+            if st == 'ok':
+                break
+        rem = 3.0 - max(time.time() - t0, slept)
+        if rem <= 0:
+            break
+        dt = min(delay, rem)
+        time.sleep(dt)
+        slept += dt
+        delay = min(delay * 1.5, 0.25)
     return True
 
 
@@ -1405,8 +1477,31 @@ def cmd_tail(remote, nbytes=4096):
 
 def cmd_grep(pattern, remote, ignore_case=False):
     """"""
+    import re
+    import shlex
+    if _is_jiritsu_path(remote):
+        resp, d = read(remote)
+        if resp == 1:
+            text = (d or b'').decode('utf-8', 'replace')
+            if '\r' in text:
+                text = text.replace('\r\n', '\n')
+                if text.endswith('\r'):
+                    text = text[:-1]
+            lines = (text[:-1].split('\n') if text.endswith('\n')
+                     else (text.split('\n') if text else []))
+            flags = re.IGNORECASE if ignore_case else 0
+            try:
+                rx = re.compile(pattern, flags)
+                match = rx.search
+            except re.error:
+                needle = pattern.lower() if ignore_case else pattern
+                match = (lambda s: needle in s.lower()) if ignore_case else (lambda s: needle in s)
+            out_lines = [f'{idx}:{ln}' for idx, ln in enumerate(lines, 1) if match(ln)]
+            if out_lines:
+                sys.stdout.write('\n'.join(out_lines) + '\n')
+            return
     flag = '-i ' if ignore_case else ''
-    _sh(f"grep -n {flag}'{pattern}' {remote}")
+    _sh(f'grep -n {flag}-e {shlex.quote(pattern)} {shlex.quote(remote)}')
 
 
 def cmd_lsr(root='/', pattern=None, limit=2000):
