@@ -75,8 +75,42 @@ class UsbBackend(BaseUsbBackend):
   self.dev.clear_halt(ep)
 
  def read(self, ep, length, timeout=None):
+  use_int = getattr(self, '_read_int_only', None)
+  if use_int is None:
+   ann = getattr(self.dev.read, '__annotations__', None)
+   code = getattr(self.dev.read, '__code__', None)
+   argc = getattr(code, 'co_argcount', 0) if code is not None else 0
+   use_int = bool(
+    isinstance(ann, dict)
+    and isinstance(argc, int)
+    and argc >= 3
+    and ann.get(code.co_varnames[2]) in (int, 'int')
+   )
+   self._read_int_only = use_int
   try:
-   return self.dev.read(ep, length, timeout).tobytes()
+   if use_int:
+    return self.dev.read(ep, length, timeout).tobytes()
+   bufs = getattr(self, '_read_bufs', None)
+   if bufs is None:
+    bufs = {}
+    self._read_bufs = bufs
+   buf = bufs.get(length)
+   if buf is None:
+    from array import array
+    if len(bufs) >= 16:
+     bufs.clear()
+    buf = array('B', b'\x00' * max(0, length))
+    bufs[length] = buf
+   try:
+    n = self.dev.read(ep, buf, timeout)
+   except TypeError:
+    self._read_int_only = True
+    return self.dev.read(ep, length, timeout).tobytes()
+   if isinstance(n, int):
+    return b'' if n <= 0 else memoryview(buf)[:n].tobytes()
+   if hasattr(n, 'tobytes'):
+    return n.tobytes()
+   return bytes(n)
   except usb.core.USBError:
    raise GenericUsbException()
 
