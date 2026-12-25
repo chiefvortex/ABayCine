@@ -47,6 +47,8 @@ class STORAGE_DEVICE_NUMBER(Structure):
   ('PartitionNumber', ULONG),
  ]
 
+_CDB16 = c_ubyte * 16
+_UBYTE1 = c_ubyte * 1
 
 class MscContext(BaseUsbContext):
  def __init__(self):
@@ -101,10 +103,10 @@ class _MscDriver(BaseMscDriver):
   sptd = SCSI_PASS_THROUGH_DIRECT_WITH_BUFFER(sptd = SCSI_PASS_THROUGH_DIRECT(
    Length = sizeof(SCSI_PASS_THROUGH_DIRECT),
    DataIn = direction,
-   DataTransferLength = sizeof(data) if data else 0,
-   DataBuffer = cast(data, c_void_p),
+   DataTransferLength = data[1] if type(data) is tuple else (sizeof(data) if data else 0),
+   DataBuffer = (addressof(data[0]) if type(data[0]) is _UBYTE1 else (c_void_p.from_buffer_copy(data[0]) if type(data[0]) is c_char_p else cast(data[0], c_void_p))) if type(data) is tuple else cast(data, c_void_p),
    CdbLength = len(command),
-   Cdb = (c_ubyte * 16).from_buffer_copy(command.ljust(16, b'\0')),
+   Cdb = _CDB16.from_buffer_copy(command if len(command) == 16 else (command if type(command) is bytes else bytes(command)).ljust(16, b'\0')),
    TimeOutValue = 5,
    SenseInfoLength = SCSI_PASS_THROUGH_DIRECT_WITH_BUFFER.ucSenseBuf.size,
    SenseInfoOffset = SCSI_PASS_THROUGH_DIRECT_WITH_BUFFER.ucSenseBuf.offset,
@@ -123,8 +125,27 @@ class _MscDriver(BaseMscDriver):
   return self._sendScsiCommand(command, SCSI_IOCTL_DATA_UNSPECIFIED, None)
 
  def sendWriteCommand(self, command, data):
-  buffer = (c_ubyte * len(data)).from_buffer_copy(data)
-  return self._sendScsiCommand(command, SCSI_IOCTL_DATA_OUT, buffer)
+  raw = mv = payload = None
+  if type(data) is bytes:
+   n = len(data)
+   payload = (c_char_p(data), n) if n else None
+  elif type(data) is bytearray:
+   n = len(data)
+   payload = (_UBYTE1.from_buffer(data), n) if n else None
+  else:
+   mv = data if type(data) is memoryview else memoryview(data)
+   n = mv.nbytes
+   if not n:
+    payload = None
+   elif not mv.readonly and mv.contiguous:
+    payload = (_UBYTE1.from_buffer(mv), n)
+   else:
+    raw = mv.tobytes()
+    payload = (c_char_p(raw), n)
+  try:
+   return self._sendScsiCommand(command, SCSI_IOCTL_DATA_OUT, payload)
+  finally:
+   payload = raw = mv = None
 
  def sendReadCommand(self, command, size):
   buffer = (c_ubyte * size)()
