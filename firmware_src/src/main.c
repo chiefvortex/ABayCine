@@ -158,17 +158,21 @@ static void cine_tick(void *self) {
     }
 
     /* 3c. Non-blocking incremental Double Exposure worker & Auto 2-Shot watcher */
-    if (app->dbl_busy || app->dbl_auto_stage > 0 || app->dbl_saved_until_ms) {
+    if (app->dbl_busy ||
+        (app->dbl_saved_until_ms && (int32_t)(now - app->dbl_saved_until_ms) >= 0) ||
+        (app->dbl_auto_stage > 0 && !app->playback_active && (now - app->dbl_last_poll_ms) >= 700u)) {
         cine_dbl_tick(app);
     }
 
     /* 3c. Live Big 6 Telemetry & REC Auto AWB/AE Lock (~250ms throttle) */
-    if (app->rec_tally != 0 || app->rec_lock_mode != 0 || app->active_view == CINE_VIEW_BIG6) {
+    if ((app->rec_tally != 0 || app->rec_lock_mode != 0 || app->active_view == CINE_VIEW_BIG6) &&
+        (now - app->tel_last_ms) >= ((app->active_view == CINE_VIEW_BIG6) ? 33u : 220u)) {
         cine_tel_tick(app);
     }
 
     /* 3d. Hardware LCD False Color watcher (re-applies if Sony resets panel after EVF) */
-    if (app->fc_mode > 0) {
+    if (app->fc_mode > 0 && app->fc_panel_va && app->fc_bak_valid &&
+        (now - app->fc_last_ms) >= 200u) {
         cine_fc_tick(app);
     }
 
@@ -179,9 +183,13 @@ static void cine_tick(void *self) {
             cine_dbl_bmp_set_visible(app, 0);
             cine_menu_render(app);
         } else if (app->active_view == CINE_VIEW_PICKER) {
+            app->big6_valid = 0u;
+            app->hud_valid = 0u;
             cine_dbl_bmp_set_visible(app, 0);
             cine_lp_render(app);
         } else if (app->active_view == CINE_VIEW_DOUBLE || app->active_view == CINE_VIEW_DBL_PREV) {
+            app->big6_valid = 0u;
+            app->hud_valid = 0u;
             cine_dbl_render(app);
         } else if (app->active_view == CINE_VIEW_BIG6) {
             cine_dbl_bmp_set_visible(app, 0);

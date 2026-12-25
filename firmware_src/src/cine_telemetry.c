@@ -50,18 +50,32 @@ static int tel_hex_val(char c) {
     return -1;
 }
 
-static int tel_str_has(const char *line, int len, const char *sub) {
-    int sl = 0;
-    while (sub[sl]) sl++;
-    if (sl <= 0 || len < sl) return 0;
-    for (int i = 0; i <= len - sl; i++) {
-        int ok = 1;
-        for (int j = 0; j < sl; j++) {
-            if (line[i + j] != sub[j]) { ok = 0; break; }
-        }
-        if (ok) return 1;
+static uintptr_t tel_match_vu2_line(const char *line, int lpos) {
+    static const char kVu2[15] = {
+        'v', 'i', 'e', 'w', 'U', 'n', 'i', 'f', 'i', 'e', 'd', '2', '.', 's', 'o'
+    };
+    if (lpos > 0 && line[lpos - 1] == '\r') lpos--;
+    if (lpos < 32 || line[lpos - 1] != 'o' || line[lpos - 4] != '2') return 0u;
+    for (int j = 0; j < 15; j++) {
+        if (line[lpos - 15 + j] != kVu2[j]) return 0u;
     }
-    return 0;
+    uintptr_t addr = 0u;
+    int k = 0;
+    while (k < lpos) {
+        int hv = tel_hex_val(line[k]);
+        if (hv < 0) break;
+        addr = (addr << 4) | (uintptr_t)hv;
+        k++;
+    }
+    if (k <= 0 || addr < 0x00100000u || k >= lpos || line[k] != '-') return 0u;
+    int sp = k + 1;
+    while (sp < lpos && line[sp] != ' ') sp++;
+    if (sp + 5 >= lpos) return 0u;
+    if (line[sp + 1] != 'r' || line[sp + 2] != '-' ||
+        line[sp + 3] != 'x' || line[sp + 4] != 'p' || line[sp + 5] != ' ') {
+        return 0u;
+    }
+    return addr;
 }
 
 /* Parse /proc/self/maps once to locate viewUnified2.so r-xp base address */
@@ -69,37 +83,53 @@ static uintptr_t tel_find_vu2_base(void) {
     long fd = cine_sc3(5 /* open */, (long)"/proc/self/maps", 0 /* O_RDONLY */, 0);
     if (fd < 0) return 0u;
 
-    char buf[512];
-    char line[200];
-    int lpos = 0;
+    char buf[256 + 4096] __attribute__((aligned(4)));
+    int carry = 0, retries = 0;
     uintptr_t found = 0u;
 
     for (;;) {
-        long n = cine_sc3(3 /* read */, fd, (long)buf, (long)sizeof(buf));
-        if (n <= 0) break;
-        for (long i = 0; i < n; i++) {
-            char c = buf[i];
-            if (c == '\n') {
-                line[lpos] = '\0';
-                if (tel_str_has(line, lpos, "viewUnified2.so") &&
-                    tel_str_has(line, lpos, " r-xp ")) {
-                    uintptr_t addr = 0u;
-                    for (int k = 0; k < lpos; k++) {
-                        int hv = tel_hex_val(line[k]);
-                        if (hv < 0) break;
-                        addr = (addr << 4) | (uintptr_t)hv;
-                    }
-                    if (addr >= 0x00100000u) {
-                        found = addr;
-                        break;
-                    }
-                }
-                lpos = 0;
-            } else if (lpos < (int)sizeof(line) - 1) {
-                line[lpos++] = c;
+        long n = cine_sc3(3 /* read */, fd, (long)(buf + carry), 4096);
+        if (n == -4 || n == -11) {
+            if (++retries <= 32) continue;
+            break;
+        }
+        if (n <= 0) {
+            if (n == 0 && carry > 0) {
+                found = tel_match_vu2_line(buf, carry);
             }
+            break;
+        }
+        retries = 0;
+        int total = carry + (int)n;
+        int start = 0;
+        int i = carry;
+        while (i < total) {
+            if ((i & 3) == 0) {
+                while (i + 4 <= total) {
+                    uint32_t w = *(const uint32_t *)(const void *)(buf + i);
+                    uint32_t x = w ^ 0x0a0a0a0au;
+                    if (((x - 0x01010101u) & ~x & 0x80808080u) != 0u) break;
+                    i += 4;
+                }
+                if (i >= total) break;
+            }
+            if (buf[i] != '\n') { i++; continue; }
+            found = tel_match_vu2_line(buf + start, i - start);
+            if (found) break;
+            start = ++i;
         }
         if (found) break;
+        int rem = total - start;
+        if (rem <= 0) {
+            carry = 0;
+        } else if (rem <= 256) {
+            if (start > 0) cine_memcpy(buf, buf + start, (uint32_t)rem);
+            carry = rem;
+        } else {
+            if (start > 0) cine_memcpy(buf, buf + start, 64u);
+            cine_memcpy(buf + 64, buf + total - 192, 192u);
+            carry = 256;
+        }
     }
     (void)cine_sc3(6 /* close */, fd, 0, 0);
     return found;
@@ -344,7 +374,9 @@ void cine_tel_tick(struct cine_app *app) {
         int32_t sec = (int32_t)((now - app->tel_rec_start_ms) / 1000u);
         if (sec != app->tel_rec_sec) {
             app->tel_rec_sec = sec;
-            changed = 1;
+            if (in_big6 || (app->active_view == CINE_VIEW_NONE && app->rec_tally == 2)) {
+                changed = 1;
+            }
         }
     }
 
@@ -417,7 +449,7 @@ void cine_tel_tick(struct cine_app *app) {
             : (fn_bkup_read_t)FN_BKUP_READ;
         uint32_t mfmt = 0u;
         uint8_t  mfps = 0u, mbr = 0u, mpal = 0u;
-        if (bkup_fn(0x01071452, &mfmt) == 0) {
+        if (in_big6 && bkup_fn(0x01071452, &mfmt) == 0) {
             int fmt = (int)(mfmt & 0xFFu);
             (void)bkup_fn(0x010704fd, &mpal);
             if (fmt == 11) {

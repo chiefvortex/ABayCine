@@ -107,33 +107,70 @@ static void fc_unmap_panel(struct cine_app *app) {
     }
 }
 
+static uint32_t fc_pack_lut_word(const struct cine_app *app, int pal_idx, int c, int w) {
+    uint32_t word = app->fc_bak_lut[c][w];
+    int k_even = w * 2;
+    uint8_t idx_e = fc_pal_data[pal_idx][k_even];
+    if (idx_e != 0u) {
+        word = (word & ~0x7ffu) | ((uint32_t)kFcCol[idx_e][c] & 0x7ffu);
+    }
+    int k_odd = k_even + 1;
+    if (k_odd < 33) {
+        uint8_t idx_o = fc_pal_data[pal_idx][k_odd];
+        if (idx_o != 0u) {
+            word = (word & ~(0x7ffu << 16)) | (((uint32_t)kFcCol[idx_o][c] & 0x7ffu) << 16);
+        }
+    }
+    return word;
+}
+
 static void fc_write_palette(struct cine_app *app, int pal_idx) {
     if (!app->fc_panel_va || pal_idx < 0 || pal_idx >= 4) return;
     volatile uint32_t *yc = (volatile uint32_t *)(app->fc_panel_va + FC_YC_OFF);
-    /* 1. Kill chroma -> R = G = B = pure Y */
-    for (int i = 0; i < 4; i++) yc[i] = 0u;
+    int yc_clean = ((yc[0] | yc[1] | yc[2] | yc[3]) == 0u);
+    int can_diff = (yc_clean && app->fc_hw_pal >= 1 && app->fc_hw_pal <= 4);
+    int prev_pal = can_diff ? ((int)app->fc_hw_pal - 1) : -1;
 
-    /* 2. Write 3 x 33-knot RGB 1D LUT (even knot in bits 0..10, odd knot in bits 16..26) */
-    for (int c = 0; c < 3; c++) {
-        volatile uint32_t *lut = (volatile uint32_t *)(app->fc_panel_va + kLutChOff[c]);
+    if (prev_pal == pal_idx) return;
+
+    int wrote = 0;
+    uint32_t changed_w = 0x1ffffu;
+    if (!can_diff) {
+        /* 1. Kill chroma -> R = G = B = pure Y */
+        for (int i = 0; i < 4; i++) yc[i] = 0u;
+        wrote = 1;
+    } else {
+        changed_w = 0u;
         for (int w = 0; w < 17; w++) {
-            uint32_t word = app->fc_bak_lut[c][w];
-            int k_even = w * 2;
-            uint8_t idx_e = fc_pal_data[pal_idx][k_even];
-            if (idx_e != 0u) {
-                word = (word & ~0x7ffu) | ((uint32_t)kFcCol[idx_e][c] & 0x7ffu);
+            int ke = w * 2;
+            int diff = (fc_pal_data[pal_idx][ke] != fc_pal_data[prev_pal][ke]);
+            if (!diff && (ke + 1) < 33) {
+                diff = (fc_pal_data[pal_idx][ke + 1] != fc_pal_data[prev_pal][ke + 1]);
             }
-            int k_odd = k_even + 1;
-            if (k_odd < 33) {
-                uint8_t idx_o = fc_pal_data[pal_idx][k_odd];
-                if (idx_o != 0u) {
-                    word = (word & ~(0x7ffu << 16)) | (((uint32_t)kFcCol[idx_o][c] & 0x7ffu) << 16);
-                }
-            }
-            lut[w] = word;
+            if (diff) changed_w |= (1u << w);
+        }
+        if (!changed_w) {
+            app->fc_hw_pal = (int8_t)(pal_idx + 1);
+            return;
         }
     }
-    __sync_synchronize();
+
+    /* 2. Write 3 x 33-knot RGB 1D LUT (diff against active palette when yc[0..3] == 0) */
+    for (int c = 0; c < 3; c++) {
+        volatile uint32_t *lut = (volatile uint32_t *)(app->fc_panel_va + kLutChOff[c]);
+        uint32_t m = changed_w;
+        for (int w = 0; m != 0u && w < 17; w++, m >>= 1) {
+            if (!(m & 1u)) continue;
+            uint32_t word = fc_pack_lut_word(app, pal_idx, c, w);
+            if (prev_pal >= 0 && word == fc_pack_lut_word(app, prev_pal, c, w)) {
+                continue;
+            }
+            lut[w] = word;
+            wrote = 1;
+        }
+    }
+    app->fc_hw_pal = (int8_t)(pal_idx + 1);
+    if (wrote) __sync_synchronize();
 }
 
 static void fc_restore_stock(struct cine_app *app) {
@@ -146,7 +183,19 @@ static void fc_restore_stock(struct cine_app *app) {
     }
     volatile uint32_t *yc = (volatile uint32_t *)(app->fc_panel_va + FC_YC_OFF);
     for (int i = 0; i < 4; i++) yc[i] = app->fc_bak_yc[i];
+    app->fc_hw_pal = 0;
     __sync_synchronize();
+}
+
+#define CINE_FC_TEARDOWN_DEFINED 1
+void cine_fc_teardown(struct cine_app *app) {
+    if (app->fc_mode > 0 && app->fc_bak_valid) {
+        fc_restore_stock(app);
+    }
+    app->fc_mode = 0;
+    app->fc_bak_valid = 0;
+    app->fc_hw_pal = 0;
+    fc_unmap_panel(app);
 }
 
 void cine_fc_set_mode(struct cine_app *app, int mode) {
@@ -154,12 +203,13 @@ void cine_fc_set_mode(struct cine_app *app, int mode) {
     app->fc_mode = mode;
     if (mode == 0) {
         fc_restore_stock(app);
-        fc_unmap_panel(app);
         app->fc_bak_valid = 0;
+        app->fc_hw_pal = 0;
         return;
     }
     if (!fc_map_panel(app)) {
         app->fc_mode = 0;
+        app->fc_hw_pal = 0;
         return;
     }
     if (!app->fc_bak_valid) {
@@ -170,6 +220,7 @@ void cine_fc_set_mode(struct cine_app *app, int mode) {
             for (int w = 0; w < 17; w++) app->fc_bak_lut[c][w] = lut[w];
         }
         app->fc_bak_valid = 1;
+        app->fc_hw_pal = 0;
     }
     fc_write_palette(app, mode - 1);
     app->fc_last_ms = cine_now_ms();
@@ -183,7 +234,7 @@ void cine_fc_tick(struct cine_app *app) {
 
     /* If Sony reprogrammed the LCD (e.g. after EVF switch or menu/playback), re-apply instantly */
     volatile uint32_t *yc = (volatile uint32_t *)(app->fc_panel_va + FC_YC_OFF);
-    if (yc[0] != 0u || yc[1] != 0u) {
+    if ((yc[0] | yc[1] | yc[2] | yc[3]) != 0u) {
         fc_write_palette(app, app->fc_mode - 1);
     }
 }
