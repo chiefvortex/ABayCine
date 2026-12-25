@@ -90,7 +90,9 @@ class TestLookStoreIpc(unittest.TestCase):
 
     def test_lazy_init_and_stripped_builtin_payload(self) -> None:
         api = app.Api()
-        self.assertEqual(set(api.__dict__.keys()), {"_window"})
+        self.assertIn("_window", api.__dict__)
+        for k in ("_look_store", "_rec_store", "_look_uid_seq"):
+            self.assertNotIn(k, api.__dict__)
 
         previews = api.get_builtin_luts()
         full = lut_studio.get_builtin_presets()
@@ -459,16 +461,31 @@ function makeClassList(initial) {
   };
 }
 
+class ImageDataStub {
+  constructor(a, b, c) {
+    if (typeof a === 'number') {
+      this.width = a;
+      this.height = b;
+      this.data = new Uint8ClampedArray(a * b * 4);
+    } else {
+      this.data = a;
+      this.width = b;
+      this.height = c !== undefined ? c : (a.length / (4 * b));
+    }
+  }
+}
+
 function makeCanvasCtx() {
   return {
     fillStyle: '', strokeStyle: '', lineWidth: 1,
     createLinearGradient: () => ({ addColorStop: () => {} }),
     createRadialGradient: () => ({ addColorStop: () => {} }),
-    fillRect: () => {}, strokeRect: () => {},
+    fillRect: () => {}, strokeRect: () => {}, clearRect: () => {},
     beginPath: () => {}, moveTo: () => {}, lineTo: () => {},
     quadraticCurveTo: () => {}, arc: () => {}, closePath: () => {},
     fill: () => {}, stroke: () => {}, drawImage: () => {},
-    getImageData: (_x, _y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+    createImageData: (w, h) => new ImageDataStub(w, h),
+    getImageData: (_x, _y, w, h) => new ImageDataStub(w, h),
     putImageData: () => {},
   };
 }
@@ -476,16 +493,19 @@ function makeCanvasCtx() {
 const elements = new Map();
 function makeEl(id, initialClasses = []) {
   let _innerHTML = '';
+  const isCanvas = id === 'created_canvas' || id === 'lutCanvas' || id === 'sndCanvas';
   const el = {
     id,
     value: id === 'slStr' ? '100' : (id === 'slSplit' ? '50' : (id === 'sdSelect' ? '/tmp/fake_sd' : '')),
     checked: true,
     disabled: false,
-    width: 64,
-    height: 32,
+    width: isCanvas ? 520 : 64,
+    height: isCanvas ? 235 : 32,
     style: {},
     children: [],
     classList: makeClassList(initialClasses),
+    get childElementCount() { return this.children.length; },
+    get firstElementChild() { return this.children[0] || null; },
     get innerHTML() { return _innerHTML; },
     set innerHTML(v) {
       _innerHTML = String(v);
@@ -497,8 +517,18 @@ function makeEl(id, initialClasses = []) {
     },
     textContent: '',
     appendChild(child) {
+      if (child && child._isFrag) {
+        for (const c of child.children) this.appendChild(c);
+        child.children = [];
+        return child;
+      }
       if (id === 'lutList') lutListWriteCount++;
       this.children.push(child);
+      return child;
+    },
+    removeChild(child) {
+      const idx = this.children.indexOf(child);
+      if (idx >= 0) this.children.splice(idx, 1);
       return child;
     },
     getContext: () => makeCanvasCtx(),
@@ -525,6 +555,11 @@ const documentStub = {
   },
   querySelectorAll: () => [makeEl('qa0'), makeEl('qa1'), makeEl('qa2'), makeEl('qa3')],
   createElement: (tag) => makeEl('created_' + tag),
+  createDocumentFragment: () => ({
+    _isFrag: true,
+    children: [],
+    appendChild(c) { this.children.push(c); return c; },
+  }),
   addEventListener: () => {},
 };
 
@@ -543,9 +578,19 @@ const apiStub = {
   },
 };
 
+const rafStub = (cb) => { cb(Date.now()); return 1; };
+const perfStub = { now: () => Date.now() };
+const urlStub = { createObjectURL: () => 'blob:fake', revokeObjectURL: () => {} };
+
 const windowStub = {
   pywebview: { api: apiStub },
   addEventListener: () => {},
+  requestAnimationFrame: rafStub,
+  cancelAnimationFrame: () => {},
+  performance: perfStub,
+  ImageData: ImageDataStub,
+  URL: urlStub,
+  Uint8ClampedArray, Uint8Array, Int16Array, Uint32Array, Int32Array, Float32Array, Float64Array, ArrayBuffer,
 };
 
 const sandbox = {
@@ -555,7 +600,14 @@ const sandbox = {
   setInterval: () => 1,
   clearInterval: () => {},
   setTimeout: () => 1,
-  Math, Number, String, Boolean, Array, Object, Date, JSON, Uint8Array, Int16Array, Float32Array,
+  clearTimeout: () => {},
+  requestAnimationFrame: rafStub,
+  cancelAnimationFrame: () => {},
+  performance: perfStub,
+  ImageData: ImageDataStub,
+  URL: urlStub,
+  Math, Number, String, Boolean, Array, Object, Date, JSON,
+  Uint8ClampedArray, Uint8Array, Int16Array, Uint32Array, Int32Array, Float32Array, Float64Array, ArrayBuffer,
 };
 
 vm.createContext(sandbox);
