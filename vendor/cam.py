@@ -132,6 +132,7 @@ PARTS = {
 RESTORE_BLOCKED = {'nflasha5'}
 
 _conn = None
+_mounted_conn = None
 
 
 def _hard_recover():
@@ -141,8 +142,9 @@ def _hard_recover():
 
 
 def C():
-    global _conn
+    global _conn, _mounted_conn
     if _conn is None:
+        _mounted_conn = None
         import atexit
         from jiritsu_lib import connect_hardened
         #  0x0D95
@@ -161,7 +163,7 @@ def C():
 
 def _reconnect(attempts=3, timeout=45):
     """ /tmp/jiritsu"""
-    global _conn
+    global _conn, _mounted_conn
     from jiritsu_lib import connect_hardened
     print('', file=sys.stderr)
     try:
@@ -170,13 +172,15 @@ def _reconnect(attempts=3, timeout=45):
     except Exception:
         pass
     _conn = None
+    _mounted_conn = None
     _conn = connect_hardened(attempts=attempts, timeout=timeout, verbose=False)
     return _conn is not None
 
 
 def _release():
     """ USB"""
-    global _conn
+    global _conn, _mounted_conn
+    _mounted_conn = None
     if _conn is not None:
         try:
             _conn.stop()
@@ -208,20 +212,30 @@ def ensure_mount():
      0   JIRITSU_MOUNT(0x4002) 
     2.03  0xff01 Jiritsu 0x40 read_file/write_file
     """
+    global _mounted_conn
+    if _conn is None:
+        _mounted_conn = None
     j = C()
+    if j is not None and _mounted_conn is j:
+        return True
     st, _ = j.read_file('/tmp/jiritsu/tmmc.jit')
     if st == 0:
+        _mounted_conn = j
         return True
     if st == 0x10000006 and _probe_jiritsu_rw(j):
+        _mounted_conn = j
         return True
     st_m, _ = j.jiritsu(0x4002)
     time.sleep(0.6)
     st, _ = j.read_file('/tmp/jiritsu/tmmc.jit')
     if st == 0:
         print(' /tmp/jiritsu')
+        _mounted_conn = j
         return True
     if _probe_jiritsu_rw(j):
+        _mounted_conn = j
         return True
+    _mounted_conn = None
     print(f': /tmp/jiritsu MOUNT  '
           f'{("0x%08x" % st_m) if isinstance(st_m, int) else st_m}')
     return False
@@ -508,10 +522,15 @@ def deploy_payload(pad=0):
 
 def sh(cmd, timeout=25.0):
     """ (exit_code, output)"""
-    C()
+    global _mounted_conn
+    j = C()
     ensure_mount()
 
-    script = '#!/bin/sh\n' + cmd + f'\necho {SENTINEL}$?\n'
+    nonce = os.urandom(6).hex()
+    begin_mark = f'__CAM_B_{nonce}__'
+    done_mark = f'__CAM_E_{nonce}__:'
+    script = f'#!/bin/sh\necho {begin_mark}\n{cmd}\necho {done_mark}$?\n'
+    script_bytes = script.encode()
 
     # 
     try:
@@ -519,7 +538,11 @@ def sh(cmd, timeout=25.0):
     except Exception:
         pass
 
-    w_resp, _ = write(R_RUN, script.encode())
+    w_resp, _ = write(R_RUN, script_bytes)
+    if w_resp != 1 and _mounted_conn is j:
+        _mounted_conn = None
+        ensure_mount()
+        w_resp, _ = write(R_RUN, script_bytes)
     if w_resp != 1:
         return -1, (f' ({R_RUN} resp='
                     f'{("0x%08x" % w_resp) if isinstance(w_resp, int) else w_resp})')
@@ -528,44 +551,62 @@ def sh(cmd, timeout=25.0):
     if not (isinstance(st, int) and st == 0):
         return -1, f' status={("0x%08x" % st) if isinstance(st, int) else st}'
 
-    # dlopen + fork + sh  USB 
-    time.sleep(0.9)
-
     t0 = time.time()
+    last_trigger = t0
+    poll_delay = 0.08
     tried = 0
     errors = 0
+    started = False
     while time.time() - t0 < timeout:
+        time.sleep(poll_delay)
+        poll_delay = min(poll_delay * 1.6, 0.45)
         try:
             resp, d = read(R_OUT)
             errors = 0
         except Exception:
             #  USB out.txt 
             errors += 1
-            if errors == 2 and _reconnect():
-                errors = 0
-                continue
+            if errors == 2:
+                if _reconnect():
+                    errors = 0
+                    continue
+                return -3, 'USB  out.txt '
             if errors >= 4:
                 return -3, 'USB  out.txt '
             time.sleep(0.6)
             continue
 
-        if resp == 1 and d and SENTINEL.encode() in d:
+        if resp == 1 and d:
             text = d.decode('utf-8', 'replace')
-            idx = text.rfind(SENTINEL)
-            body = text[:idx]
-            tail = text[idx + len(SENTINEL):].strip()
-            try:
-                code = int(tail.split('\n')[0])
-            except Exception:
-                code = 0
-            return code, body
+            b_idx = text.rfind(begin_mark)
+            if b_idx >= 0:
+                started = True
+                after_begin = b_idx + len(begin_mark)
+                if text[after_begin:after_begin + 2] == '\r\n':
+                    body_start = after_begin + 2
+                elif text[after_begin:after_begin + 1] == '\n':
+                    body_start = after_begin + 1
+                else:
+                    body_start = after_begin
+                e_idx = text.find(done_mark, body_start)
+                if e_idx >= 0:
+                    tail = text[e_idx + len(done_mark):]
+                    nl_idx = tail.find('\n')
+                    if nl_idx >= 0:
+                        code_str = tail[:nl_idx].strip()
+                        if code_str:
+                            try:
+                                code = int(code_str)
+                            except ValueError:
+                                code = -1
+                            return code, text[body_start:e_idx]
 
         # 3  -> 
-        if time.time() - t0 > 3.0 and tried < 2:
+        if not started and time.time() - last_trigger > 3.0 and tried < 2:
             tried += 1
             deploy_payload(pad=tried * 4)
-            time.sleep(0.9)
-        time.sleep(0.5)
+            last_trigger = time.time()
+            poll_delay = 0.08
 
     return -2, (f' {timeout}s\n'
                 '   dlopen '
