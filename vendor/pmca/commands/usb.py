@@ -85,8 +85,141 @@ def installApp(dev, apkFile=None, appPackage=None, outFile=None):
   return result
 
 
+def _extractRawApkTargets(apkFile):
+ if type(apkFile) is io.BytesIO:
+  raw = apkFile.getvalue()
+ elif isinstance(apkFile, (bytes, bytearray)):
+  raw = bytes(apkFile)
+ else:
+  return None
+ n = len(raw)
+ if n < 22:
+  return None
+
+ minEocd = max(0, n - 65557)
+ eocd = raw.rfind(b'PK\x05\x06', minEocd)
+ if eocd < 0 or eocd + 22 > n:
+  return None
+ if eocd + 22 + struct.unpack_from('<H', raw, eocd + 20)[0] != n:
+  return None
+ if eocd >= 20 and raw[eocd - 20:eocd - 16] == b'PK\x06\x07':
+  return None
+
+ _sig, diskNo, cdDisk, diskEntries, totalEntries, cdSize, cdOffset, _cLen = struct.unpack_from('<4sHHHHIIH', raw, eocd)
+ if (
+  diskNo != 0 or cdDisk != 0 or diskEntries != totalEntries
+  or totalEntries == 0 or totalEntries == 0xFFFF
+  or cdSize == 0xFFFFFFFF or cdOffset == 0xFFFFFFFF
+  or cdSize < 46 or cdOffset + cdSize > eocd
+  or raw[cdOffset:cdOffset + 4] != b'PK\x01\x02'
+ ):
+  return None
+
+ cdEnd = cdOffset + cdSize
+ manifestHdr = -1
+ sPos = cdOffset
+ while True:
+  idx = raw.find(b'AndroidManifest.xml', sPos, cdEnd)
+  if idx < 0:
+   break
+  hPos = idx - 46
+  if hPos >= cdOffset and raw[hPos:hPos + 4] == b'PK\x01\x02':
+   fnLen, exLen, cmLen = struct.unpack_from('<HHH', raw, hPos + 28)
+   nextPos = hPos + 46 + fnLen + exLen + cmLen
+   if fnLen == 19 and nextPos <= cdEnd and (nextPos == cdEnd or raw[nextPos:nextPos + 4] == b'PK\x01\x02'):
+    if manifestHdr >= 0:
+     return None
+    manifestHdr = hPos
+  sPos = idx + 19
+ if manifestHdr < 0:
+  return None
+
+ rsaHdrs = []
+ sPos = cdOffset
+ while True:
+  idx = raw.find(b'META-INF/', sPos, cdEnd)
+  if idx < 0:
+   break
+  hPos = idx - 46
+  if hPos >= cdOffset and raw[hPos:hPos + 4] == b'PK\x01\x02':
+   fnLen, exLen, cmLen = struct.unpack_from('<HHH', raw, hPos + 28)
+   nextPos = hPos + 46 + fnLen + exLen + cmLen
+   if fnLen >= 13 and nextPos <= cdEnd and (nextPos == cdEnd or raw[nextPos:nextPos + 4] == b'PK\x01\x02'):
+    if raw[idx + fnLen - 4:idx + fnLen] == b'.RSA':
+     rsaHdrs.append((hPos, raw[idx:idx + fnLen]))
+  sPos = idx + 9
+
+ import zlib
+
+ def _extractEntry(hPos, expectedName):
+  _s, _vm, _vn, flags, method, _mt, _md, crc, compSz, uncompSz, fnLen, _ex, _cm, diskSt, _ia, _ea, lfhOff = struct.unpack_from('<4sHHHHHHIIIHHHHHII', raw, hPos)
+  if (
+   (flags & 0x0021) != 0
+   or method not in (0, 8)
+   or compSz == 0xFFFFFFFF or uncompSz == 0xFFFFFFFF
+   or lfhOff == 0xFFFFFFFF or diskSt == 0xFFFF
+   or lfhOff + 30 > cdOffset
+   or raw[lfhOff:lfhOff + 4] != b'PK\x03\x04'
+  ):
+   return False, None
+  _ls, _lv, lFlags, lMethod, _lt, _ld, _lc, _lcs, _lus, lFnLen, lExLen = struct.unpack_from('<4sHHHHHIIIHH', raw, lfhOff)
+  if (lFlags & 0x0021) != 0 or lMethod != method or lFnLen != fnLen:
+   return False, None
+  nameEnd = lfhOff + 30 + lFnLen
+  dataStart = nameEnd + lExLen
+  dataEnd = dataStart + compSz
+  if dataEnd > cdOffset or raw[lfhOff + 30:nameEnd] != expectedName:
+   return False, None
+  compData = raw[dataStart:dataEnd]
+  if method == 0:
+   if compSz != uncompSz:
+    return True, None
+   out = compData
+  else:
+   try:
+    out = zlib.decompress(compData, -15)
+   except zlib.error:
+    return True, None
+  if len(out) != uncompSz or (zlib.crc32(out) & 0xFFFFFFFF) != crc:
+   return True, None
+  return True, out
+
+ ok, manifestBytes = _extractEntry(manifestHdr, b'AndroidManifest.xml')
+ if not ok or manifestBytes is None:
+  return None
+ meta = ApkParser._parseAxmlMeta(manifestBytes)
+ if meta is None or meta[0] is None or meta[1] is None or meta[2] is None or meta[3] is None:
+  return None
+
+ certs = []
+ for hPos, rsaName in rsaHdrs:
+  rOk, rsaBytes = _extractEntry(hPos, rsaName)
+  if not rOk:
+   return None
+  if rsaBytes is None:
+   certs = None
+   break
+  parsedCerts = ApkParser._extractPkcs7Certs(rsaBytes)
+  if parsedCerts is None:
+   return None
+  certs.extend(parsedCerts)
+
+ return meta[0], meta[2], meta[1], meta[3], (None if certs is None else tuple(certs))
+
+
 def checkApk(apkFile):
  try:
+  fast = _extractRawApkTargets(apkFile) if type(apkFile) is io.BytesIO else None
+  if fast is not None:
+   pkg, verName, _verCode, sdk, certs = fast
+   print('%-9s%s' % ('Package: ', pkg))
+   print('%-9s%s' % ('Version: ', verName))
+   if sdk > 10:
+    print('Warning: This app might not be compatible with the device (minSdkVersion = %d)' % sdk)
+   if certs is None or len(certs) != 1:
+    print('Warning: Cannot read apk certificate')
+   return
+
   apk = ApkParser(apkFile)
 
   props = [

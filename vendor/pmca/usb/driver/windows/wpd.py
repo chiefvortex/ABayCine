@@ -90,6 +90,8 @@ def _listDevices():
 
  length = c_ulong(0)
  pdm.GetDevices(POINTER(c_wchar_p)(), pointer(length))
+ if not length.value:
+  return
  devices = (c_wchar_p * length.value)()
  pdm.GetDevices(devices, pointer(length))
 
@@ -158,13 +160,32 @@ class _MtpDriver(BaseMtpDriver):
 
  def sendWriteCommand(self, code, args, data):
   """Send a PTP/MTP command with write data phase"""
+  if type(data) is bytes:
+   n = len(data)
+   cBuf = c_char_p(data)
+   buf = cast(cBuf, POINTER(c_ubyte))
+  else:
+   mv = data if isinstance(data, memoryview) else memoryview(data)
+   n = mv.nbytes
+   if not n:
+    cBuf = c_char_p(b'')
+    buf = cast(cBuf, POINTER(c_ubyte))
+   elif not mv.readonly and mv.contiguous:
+    cBuf = mv
+    buf = (c_ubyte * n).from_buffer(mv)
+   else:
+    cBuf = None
+    buf = (c_ubyte * n).from_buffer_copy(mv)
   params = self._initInitialCommand(WPD_COMMAND_MTP_EXT_EXECUTE_COMMAND_WITH_DATA_TO_WRITE, code, args)
-  params.SetUnsignedLargeIntegerValue(WPD_PROPERTY_MTP_EXT_TRANSFER_TOTAL_DATA_SIZE, len(data))
+  params.SetUnsignedLargeIntegerValue(WPD_PROPERTY_MTP_EXT_TRANSFER_TOTAL_DATA_SIZE, n)
   result = self._send(params)
   context = self._getContext(result)
 
-  params = self._initDataCommand(WPD_COMMAND_MTP_EXT_WRITE_DATA, context, WPD_PROPERTY_MTP_EXT_TRANSFER_NUM_BYTES_TO_WRITE, data)
+  params = self._initCommandValues(WPD_COMMAND_MTP_EXT_WRITE_DATA, context)
+  params.SetUnsignedLargeIntegerValue(WPD_PROPERTY_MTP_EXT_TRANSFER_NUM_BYTES_TO_WRITE, n)
+  params.SetBufferValue(WPD_PROPERTY_MTP_EXT_TRANSFER_DATA, buf, n)
   result = self._send(params)
+  cBuf = None
 
   return self._readResponse(context)
 
