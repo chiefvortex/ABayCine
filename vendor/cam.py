@@ -802,16 +802,21 @@ def cmd_umount(mnt):
 
 def cmd_sd():
     """SD """
-    code, out = sh('cat /proc/partitions')
-    lines = [l for l in out.split('\n') if 'mmc' in l]
+    code, out = sh('cat /proc/partitions; echo __CAM_MOUNTS__; cat /proc/mounts')
+    if '__CAM_MOUNTS__' in out:
+        part_out, mount_out = out.split('__CAM_MOUNTS__', 1)
+    else:
+        part_out, mount_out = out, None
+    lines = [l for l in part_out.split('\n') if 'mmc' in l]
     if not lines:
         print(' mmc ')
         return
     print('== mmc  ==')
     for l in lines:
         print('  ' + l.strip())
-    code, out = sh('cat /proc/mounts')
-    mounted = [l for l in out.split('\n') if '/dev/mmc' in l]
+    if mount_out is None:
+        code, mount_out = sh('cat /proc/mounts')
+    mounted = [l for l in mount_out.split('\n') if '/dev/mmc' in l]
     if mounted:
         print('\n==  ==')
         for l in mounted:
@@ -908,22 +913,37 @@ def cmd_setting(args):
         if resp != 1:
             print(f'  X {name:14s} resp={resp}')
             continue
-        open(os.path.join(outdir, name), 'wb').write(d)
+        with open(os.path.join(outdir, name), 'wb') as fh:
+            fh.write(d)
         print(f'  OK {name:14s} {len(d):>9d}B  md5={md5(d)}')
     a = os.path.join(outdir, 'Backup.bin')
     b = os.path.join(outdir, 'Backup.bak')
     if os.path.exists(a) and os.path.exists(b):
-        x, y = open(a, 'rb').read(), open(b, 'rb').read()
+        with open(a, 'rb') as fa, open(b, 'rb') as fb:
+            x, y = fa.read(), fb.read()
         print()
         if len(x) != len(y):
             print(f'Backup.bin({len(x)}B) vs .bak({len(y)}B): ')
+        elif x == y:
+            print(f'Backup.bin vs .bak:  {len(x)}B 0B')
         else:
-            diffs = [i for i in range(len(x)) if x[i] != y[i]]
-            print(f'Backup.bin vs .bak:  {len(x)}B {len(diffs)}B')
-            if diffs:
-                i = diffs[0]
-                print(f'   @0x{i:x}  bin={x[i]:02x}  bak={y[i]:02x}')
-                print(f'   0x{diffs[0]:x} .. 0x{diffs[-1]:x}')
+            n = len(x)
+            mvx, mvy = memoryview(x), memoryview(y)
+            diff_count, first_idx, last_end, last_xor = 0, -1, -1, 0
+            for base in range(0, n, 4096):
+                end = base + 4096 if base + 4096 < n else n
+                if x[base:end] == y[base:end]:
+                    continue
+                m = end - base
+                xr = int.from_bytes(mvx[base:end], 'big') ^ int.from_bytes(mvy[base:end], 'big')
+                if first_idx < 0:
+                    first_idx = base + m - ((xr.bit_length() + 7) >> 3)
+                last_end, last_xor = end, xr
+                diff_count += m - xr.to_bytes(m, 'big').count(0)
+            last_idx = last_end - 1 - ((((last_xor & -last_xor).bit_length()) - 1) >> 3)
+            print(f'Backup.bin vs .bak:  {n}B {diff_count}B')
+            print(f'   @0x{first_idx:x}  bin={x[first_idx]:02x}  bak={y[first_idx]:02x}')
+            print(f'   0x{first_idx:x} .. 0x{last_idx:x}')
 
 
 def _run(cmd, timeout=60):
@@ -1024,15 +1044,33 @@ def cmd_slice(dev, offset, length, local=None):
     skip = offset // 512
     lead = offset % 512
     count = (lead + length + 511) // 512
-    out = f'{STAGE}/slice.bin'
-    _sh(f'mkdir -p {STAGE}', quiet=True)
-    code, _ = _sh(f'dd if={dev} of={out} bs=512 skip={skip} count={count} 2>/dev/null', quiet=True)
-    resp, d = read(out)
-    if resp != 1:
-        die('')
+    use_tmpfs = count * 512 <= 4 * 1024 * 1024
+    out = '/tmp/jiritsu/_slice.bin' if use_tmpfs else f'{STAGE}/slice.bin'
+    if count > 0 and skip % 128 == 0 and count % 128 == 0:
+        dd_cmd = f'dd if={dev} of={out} bs=65536 skip={skip // 128} count={count // 128} 2>/dev/null'
+    else:
+        dd_cmd = f'dd if={dev} of={out} bs=512 skip={skip} count={count} 2>/dev/null'
+    try:
+        _sh(dd_cmd if use_tmpfs else f'mkdir -p {STAGE} && {dd_cmd}', quiet=True)
+        resp, d = read(out)
+        if resp != 1:
+            die('')
+    finally:
+        if use_tmpfs:
+            if _conn is not None or 'connect_hardened' not in getattr(getattr(C, '__code__', None), 'co_names', ()):
+                try:
+                    C().delete_file(out)
+                except Exception:
+                    pass
+        else:
+            try:
+                _sh(f'rm -f {out}', quiet=True)
+            except Exception:
+                pass
     d = d[lead:lead + length]
     local = local or 'slice.bin'
-    open(local, 'wb').write(d)
+    with open(local, 'wb') as fh:
+        fh.write(d)
     print(f'{dev}[{offset:#x}:+{len(d)}] -> {local}  md5={md5(d)}')
 
 
@@ -1200,13 +1238,95 @@ def cmd_log(pull=False):
     if pull:
         outdir = os.path.join(EVIDENCE_DIR, 'log')
         os.makedirs(outdir, exist_ok=True)
+        class _StreamFileSink:
+            def __init__(self, fh):
+                self._fh = fh
+                self.nbytes = 0
+
+            def write(self, chunk):
+                total = len(chunk)
+                if total:
+                    self._fh.write(chunk)
+                    self.nbytes += total
+                return total
+
+            def reset(self):
+                self._fh.flush()
+                self._fh.seek(0)
+                self._fh.truncate(0)
+                self.nbytes = 0
+
         for name in ('AccessLog.dat', 'ThreadMonitor.bin'):
-            resp, d = read(f'/log/{name}')
-            if resp == 1:
-                open(os.path.join(outdir, name), 'wb').write(d)
-                print(f'   /log/{name}  {len(d)}B')
-            else:
-                print(f'  /log/{name}  resp={resp}')
+            remote = f'/log/{name}'
+            dst = os.path.join(outdir, name)
+            part = f'{dst}.part'
+            promoted = False
+            try:
+                can_stream = (
+                    _conn is not None
+                    or 'connect_hardened' not in getattr(getattr(C, '__code__', None), 'co_names', ())
+                    or 'file_read' in getattr(getattr(read, '__code__', None), 'co_names', ())
+                )
+                send_fn = getattr(getattr(C(), 'ch', None), 'sendSenserPacket', None) if can_stream else None
+                if callable(send_fn):
+                    enc = remote.encode('latin1')
+                    enc += b'\0' * (4 - len(enc) % 4)
+                    payload = struct.pack('<HH', 2, len(enc)) + enc
+                    with open(part, 'wb') as fh:
+                        sink = _StreamFileSink(fh)
+                        use_fallback = False
+                        for attempt in range(3):
+                            if attempt:
+                                sink.reset()
+                            try:
+                                resp, out = send_fn(0xff01, payload, oData=sink)
+                            except (TypeError, ValueError):
+                                if attempt == 0 and sink.nbytes == 0:
+                                    use_fallback = True
+                                    break
+                                raise
+                            except Exception:
+                                if attempt == 2:
+                                    raise
+                                time.sleep(0.6 * (attempt + 1))
+                            else:
+                                if not isinstance(resp, int):
+                                    if attempt == 0 and sink.nbytes == 0:
+                                        use_fallback = True
+                                    break
+                                if resp == 1 and out and sink.nbytes == 0:
+                                    sink.write(out)
+                                break
+                    if use_fallback:
+                        resp, d = read(remote)
+                        if resp == 1:
+                            with open(part, 'wb') as fh:
+                                fh.write(d)
+                            nbytes = len(d)
+                        else:
+                            nbytes = 0
+                    else:
+                        nbytes = sink.nbytes
+                else:
+                    resp, d = read(remote)
+                    if resp == 1:
+                        with open(part, 'wb') as fh:
+                            fh.write(d)
+                        nbytes = len(d)
+                    else:
+                        nbytes = 0
+                if resp == 1:
+                    os.replace(part, dst)
+                    promoted = True
+                    print(f'   /log/{name}  {nbytes}B')
+                else:
+                    print(f'  /log/{name}  resp={resp}')
+            finally:
+                if not promoted:
+                    try:
+                        os.remove(part)
+                    except OSError:
+                        pass
 
 
 SNAP_CMDS = [
@@ -1431,12 +1551,84 @@ def cmd_lsr(root='/', pattern=None, limit=2000):
 
 def cmd_md5(remote):
     """ md5 md5sum """
-    caps = _load_state().get('caps') or {}
+    st = _load_state()
+    caps = st.get('caps') or {}
     if caps.get('md5sum', True):
         code, out = sh(f'md5sum {remote}')
         if code == 0 and 'not found' not in out and out.strip():
             print(out.strip())
             return
+        if code == 127 or 'not found' in out.lower():
+            if not isinstance(st.get('caps'), dict):
+                st['caps'] = dict(caps)
+            st['caps']['md5sum'] = False
+            st_dir = os.path.dirname(STATE_FILE)
+            if st_dir:
+                try:
+                    os.makedirs(st_dir, exist_ok=True)
+                except OSError:
+                    pass
+            _save_state(st)
+
+    class _Md5StreamSink:
+        def __init__(self):
+            self._h = hashlib.md5()
+            self.nbytes = 0
+
+        def write(self, chunk):
+            total = len(chunk)
+            if total:
+                self._h.update(chunk)
+                self.nbytes += total
+            return total
+
+        def reset(self):
+            self._h = hashlib.md5()
+            self.nbytes = 0
+
+        def hexdigest(self):
+            return self._h.hexdigest()
+
+    use_read = remote.startswith('/tmp/jiritsu')
+    if not use_read:
+        can_stream = (
+            _conn is not None
+            or 'connect_hardened' not in getattr(getattr(C, '__code__', None), 'co_names', ())
+            or 'file_read' in getattr(getattr(read, '__code__', None), 'co_names', ())
+        )
+        send_fn = getattr(getattr(C(), 'ch', None), 'sendSenserPacket', None) if can_stream else None
+        if callable(send_fn):
+            enc = remote.encode('latin1')
+            enc += b'\0' * (4 - len(enc) % 4)
+            payload = struct.pack('<HH', 2, len(enc)) + enc
+            sink = _Md5StreamSink()
+            for attempt in range(3):
+                if attempt:
+                    sink.reset()
+                try:
+                    resp, out = send_fn(0xff01, payload, oData=sink)
+                except (TypeError, ValueError):
+                    if attempt == 0 and sink.nbytes == 0:
+                        use_read = True
+                        break
+                    raise
+                except Exception:
+                    if attempt == 2:
+                        raise
+                    time.sleep(0.6 * (attempt + 1))
+                else:
+                    if not isinstance(resp, int):
+                        if attempt == 0 and sink.nbytes == 0:
+                            use_read = True
+                        break
+                    if resp == 1 and out and sink.nbytes == 0:
+                        sink.write(out)
+                    break
+            if not use_read:
+                if resp != 1:
+                    die(f' resp={resp}')
+                print(f'{sink.hexdigest()}  {remote}  ({sink.nbytes}B, )')
+                return
     resp, d = read(remote)
     if resp != 1:
         die(f' resp={resp}')
