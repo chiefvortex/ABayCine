@@ -31,16 +31,16 @@ def check_camera_usb() -> dict:
     """Detect Sony ILCE-7C over USB (Mass Storage 0x0D29 or Service Mode 0x0336)."""
     try:
         import usb.core
-        dev = usb.core.find(idVendor=SONY_VID, idProduct=PID_MSC)
-        if dev is not None:
+        # One bus enumeration covers both modes.
+        pids = {dev.idProduct for dev in usb.core.find(find_all=True, idVendor=SONY_VID)}
+        if PID_MSC in pids:
             return {
                 "connected": True,
                 "pid": "0x0D29",
                 "mode": "Mass Storage",
                 "ready": True,
             }
-        dev = usb.core.find(idVendor=SONY_VID, idProduct=PID_SERVICE)
-        if dev is not None:
+        if PID_SERVICE in pids:
             return {
                 "connected": True,
                 "pid": "0x0336",

@@ -1150,8 +1150,12 @@
       document.getElementById('btnRestore').disabled = b;
     }
 
+    let usbPolling = false;
     async function pollUsb() {
       if (!window.pywebview || !window.pywebview.api) return;
+      // Skip while a check is in flight, a deploy owns the USB link, or nobody can see the badge.
+      if (usbPolling || busy || document.hidden) return;
+      usbPolling = true;
       try {
         const st = await window.pywebview.api.check_usb();
         lastUsb = st;
@@ -1164,7 +1168,10 @@
           box.classList.remove('on');
           sub.textContent = I18N[lang].usbWait;
         }
-      } catch (e) {}
+      } catch (e) {
+      } finally {
+        usbPolling = false;
+      }
     }
 
     async function runInstall() {
@@ -1731,6 +1738,7 @@
     }
 
     setInterval(pollUsb, 1800);
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) pollUsb(); });
     window.addEventListener('pywebviewready', initApp);
   </script>
 </body>
