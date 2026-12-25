@@ -1420,6 +1420,41 @@
       ctx.fillRect(16, h - 18, w - 32, 10);
     }
 
+    const lutPreviewCache = {
+      offCanvas: null,
+      offCtx: null,
+      photoImg: null,
+      photoSrc: '',
+      photoW: 0,
+      photoH: 0,
+      w: 0,
+      h: 0,
+      baseVersion: 0,
+      baseImgData: null,
+      baseRgba: null,
+      base32: null,
+      fullBaseVer: -1,
+      lk: null,
+      matrixKey: '',
+      gammaKey: '',
+      fullVersion: 0,
+      fullRgb: null,
+      gradedFullVer: -1,
+      gradedStr: -1,
+      gradedVersion: 0,
+      gradedImgData: null,
+      gradedRgba: null,
+      graded32: null,
+      compImgData: null,
+      comp32: null,
+      compBaseVer: -1,
+      compGradedVer: -1,
+      compSplitX: -1,
+      domLk: null,
+      domMatrixKey: '',
+      domGammaKey: '',
+    };
+
     function renderPreview() {
       if (!looks.length) return;
       const lk = looks[selectedIdx];
@@ -1435,28 +1470,172 @@
       const cv = document.getElementById('lutCanvas');
       const ctx = cv.getContext('2d');
       const w = cv.width, h = cv.height;
-      if (customPhotoImg) {
-        ctx.fillStyle = '#0a0d13';
-        ctx.fillRect(0, 0, w, h);
-        const scale = Math.max(w / customPhotoImg.width, h / customPhotoImg.height);
-        const dw = customPhotoImg.width * scale;
-        const dh = customPhotoImg.height * scale;
-        ctx.drawImage(customPhotoImg, (w - dw) / 2, (h - dh) / 2, dw, dh);
-      } else {
-        drawBaseScene(ctx, w, h);
+      const photoImg = customPhotoImg || null;
+      const photoSrc = photoImg ? (photoImg.src || '') : '';
+      const photoW = photoImg ? (photoImg.naturalWidth || photoImg.width || 0) : 0;
+      const photoH = photoImg ? (photoImg.naturalHeight || photoImg.height || 0) : 0;
+
+      if (
+        !lutPreviewCache.baseImgData ||
+        lutPreviewCache.w !== w ||
+        lutPreviewCache.h !== h ||
+        lutPreviewCache.photoImg !== photoImg ||
+        lutPreviewCache.photoSrc !== photoSrc ||
+        lutPreviewCache.photoW !== photoW ||
+        lutPreviewCache.photoH !== photoH
+      ) {
+        if (!lutPreviewCache.offCanvas) {
+          lutPreviewCache.offCanvas = document.createElement('canvas');
+          lutPreviewCache.offCtx = lutPreviewCache.offCanvas.getContext('2d', { willReadFrequently: true });
+        }
+        if (lutPreviewCache.offCanvas.width !== w || lutPreviewCache.offCanvas.height !== h) {
+          lutPreviewCache.offCanvas.width = w;
+          lutPreviewCache.offCanvas.height = h;
+        }
+        const offCtx = lutPreviewCache.offCtx;
+        if (photoImg) {
+          offCtx.fillStyle = '#0a0d13';
+          offCtx.fillRect(0, 0, w, h);
+          const scale = Math.max(w / photoImg.width, h / photoImg.height);
+          const dw = photoImg.width * scale;
+          const dh = photoImg.height * scale;
+          offCtx.drawImage(photoImg, (w - dw) / 2, (h - dh) / 2, dw, dh);
+        } else {
+          offCtx.clearRect(0, 0, w, h);
+          drawBaseScene(offCtx, w, h);
+        }
+        const baseImg = offCtx.getImageData(0, 0, w, h);
+        lutPreviewCache.photoImg = photoImg;
+        lutPreviewCache.photoSrc = photoSrc;
+        lutPreviewCache.photoW = photoW;
+        lutPreviewCache.photoH = photoH;
+        lutPreviewCache.w = w;
+        lutPreviewCache.h = h;
+        lutPreviewCache.baseImgData = baseImg;
+        lutPreviewCache.baseRgba = baseImg.data;
+        lutPreviewCache.base32 = new Uint32Array(baseImg.data.buffer);
+        lutPreviewCache.baseVersion++;
       }
 
-      const splitX = Math.round(w * splitRatio);
-      const img = ctx.getImageData(0, 0, w, h);
-      const d = img.data;
-      for (let y = 0; y < h; y++) {
-        for (let x = splitX; x < w; x++) {
-          const i = (y * w + x) * 4;
-          const [r, g, b] = applyLutRgb(d[i], d[i + 1], d[i + 2], lk, str);
-          d[i] = r; d[i + 1] = g; d[i + 2] = b;
+      const m = lk.matrix;
+      const gam = lk.gamma;
+      const matrixKey = m.join(',');
+      const gammaKey = gam.join(',');
+      const nPix = w * h;
+      if (
+        lutPreviewCache.fullBaseVer !== lutPreviewCache.baseVersion ||
+        lutPreviewCache.lk !== lk ||
+        lutPreviewCache.matrixKey !== matrixKey ||
+        lutPreviewCache.gammaKey !== gammaKey
+      ) {
+        if (!lutPreviewCache.fullRgb || lutPreviewCache.fullRgb.length !== nPix * 3) {
+          lutPreviewCache.fullRgb = new Float64Array(nPix * 3);
+        }
+        const src = lutPreviewCache.baseRgba;
+        const dst = lutPreviewCache.fullRgb;
+        const m0 = m[0], m1 = m[1], m2 = m[2];
+        const m3 = m[3], m4 = m[4], m5 = m[5];
+        const m6 = m[6], m7 = m[7], m8 = m[8];
+        for (let p = 0, si = 0, di = 0; p < nPix; p++, si += 4, di += 3) {
+          const nr = src[si] / 255, ng = src[si + 1] / 255, nb = src[si + 2] / 255;
+          const mr = (m0 * nr + m1 * ng + m2 * nb) / 1024;
+          const mg = (m3 * nr + m4 * ng + m5 * nb) / 1024;
+          const mb = (m6 * nr + m7 * ng + m8 * nb) / 1024;
+
+          const cr = mr < 0 ? 0 : (mr > 1 ? 1 : mr);
+          const posR = cr * 95;
+          const i0R = Math.floor(posR), i1R = i0R + 1 < 95 ? i0R + 1 : 95;
+          const fR = posR - i0R;
+          dst[di] = ((gam[i0R] * (1 - fR) + gam[i1R] * fR) / 1023) * 255;
+
+          const cg = mg < 0 ? 0 : (mg > 1 ? 1 : mg);
+          const posG = cg * 95;
+          const i0G = Math.floor(posG), i1G = i0G + 1 < 95 ? i0G + 1 : 95;
+          const fG = posG - i0G;
+          dst[di + 1] = ((gam[i0G] * (1 - fG) + gam[i1G] * fG) / 1023) * 255;
+
+          const cb = mb < 0 ? 0 : (mb > 1 ? 1 : mb);
+          const posB = cb * 95;
+          const i0B = Math.floor(posB), i1B = i0B + 1 < 95 ? i0B + 1 : 95;
+          const fB = posB - i0B;
+          dst[di + 2] = ((gam[i0B] * (1 - fB) + gam[i1B] * fB) / 1023) * 255;
+        }
+        lutPreviewCache.fullBaseVer = lutPreviewCache.baseVersion;
+        lutPreviewCache.lk = lk;
+        lutPreviewCache.matrixKey = matrixKey;
+        lutPreviewCache.gammaKey = gammaKey;
+        lutPreviewCache.fullVersion++;
+      }
+
+      const splitX = Math.max(0, Math.min(w, Math.round(w * splitRatio)));
+      if (splitX < w) {
+        if (
+          !lutPreviewCache.gradedImgData ||
+          lutPreviewCache.gradedImgData.width !== w ||
+          lutPreviewCache.gradedImgData.height !== h
+        ) {
+          const gImg = new ImageData(w, h);
+          lutPreviewCache.gradedImgData = gImg;
+          lutPreviewCache.gradedRgba = gImg.data;
+          lutPreviewCache.graded32 = new Uint32Array(gImg.data.buffer);
+          lutPreviewCache.gradedFullVer = -1;
+        }
+        if (
+          lutPreviewCache.gradedFullVer !== lutPreviewCache.fullVersion ||
+          lutPreviewCache.gradedStr !== str
+        ) {
+          const src = lutPreviewCache.baseRgba;
+          const full = lutPreviewCache.fullRgb;
+          const dst = lutPreviewCache.gradedRgba;
+          const invStr = 1 - str;
+          for (let p = 0, si = 0, di = 0; p < nPix; p++, si += 4, di += 3) {
+            const r = Math.round(src[si] * invStr + full[di] * str);
+            const g = Math.round(src[si + 1] * invStr + full[di + 1] * str);
+            const b = Math.round(src[si + 2] * invStr + full[di + 2] * str);
+            dst[si] = r < 0 ? 0 : (r > 255 ? 255 : r);
+            dst[si + 1] = g < 0 ? 0 : (g > 255 ? 255 : g);
+            dst[si + 2] = b < 0 ? 0 : (b > 255 ? 255 : b);
+            dst[si + 3] = src[si + 3];
+          }
+          lutPreviewCache.gradedFullVer = lutPreviewCache.fullVersion;
+          lutPreviewCache.gradedStr = str;
+          lutPreviewCache.gradedVersion++;
         }
       }
-      ctx.putImageData(img, 0, 0);
+
+      if (splitX <= 0) {
+        ctx.putImageData(lutPreviewCache.gradedImgData, 0, 0);
+      } else if (splitX >= w) {
+        ctx.putImageData(lutPreviewCache.baseImgData, 0, 0);
+      } else {
+        if (
+          !lutPreviewCache.compImgData ||
+          lutPreviewCache.compImgData.width !== w ||
+          lutPreviewCache.compImgData.height !== h
+        ) {
+          const cImg = new ImageData(w, h);
+          lutPreviewCache.compImgData = cImg;
+          lutPreviewCache.comp32 = new Uint32Array(cImg.data.buffer);
+          lutPreviewCache.compBaseVer = -1;
+        }
+        if (
+          lutPreviewCache.compBaseVer !== lutPreviewCache.baseVersion ||
+          lutPreviewCache.compGradedVer !== lutPreviewCache.gradedVersion ||
+          lutPreviewCache.compSplitX !== splitX
+        ) {
+          const base32 = lutPreviewCache.base32;
+          const graded32 = lutPreviewCache.graded32;
+          const comp32 = lutPreviewCache.comp32;
+          for (let y = 0, rowOff = 0; y < h; y++, rowOff += w) {
+            comp32.set(base32.subarray(rowOff, rowOff + splitX), rowOff);
+            comp32.set(graded32.subarray(rowOff + splitX, rowOff + w), rowOff + splitX);
+          }
+          lutPreviewCache.compBaseVer = lutPreviewCache.baseVersion;
+          lutPreviewCache.compGradedVer = lutPreviewCache.gradedVersion;
+          lutPreviewCache.compSplitX = splitX;
+        }
+        ctx.putImageData(lutPreviewCache.compImgData, 0, 0);
+      }
 
       if (splitOn) {
         ctx.strokeStyle = 'rgba(255,255,255,0.85)';
@@ -1467,24 +1646,35 @@
         ctx.stroke();
       }
 
-      // Render 96-point Tone Curve SVG
       const svg = document.getElementById('curveSvg');
-      let gridHtml = '';
-      for (let i = 1; i < 4; i++) {
-        gridHtml += `<line x1="${i*60}" y1="0" x2="${i*60}" y2="100" stroke="rgba(255,255,255,0.06)" />`;
-        gridHtml += `<line x1="0" y1="${i*25}" x2="240" y2="${i*25}" stroke="rgba(255,255,255,0.06)" />`;
-      }
-      gridHtml += `<line x1="0" y1="100" x2="240" y2="0" stroke="rgba(255,255,255,0.12)" stroke-dasharray="3 3" />`;
-      const pts = lk.gamma.map((v, idx) => {
-        const x = (idx / 95) * 240;
-        const y = 100 - (v / 1023) * 100;
-        return `${x.toFixed(1)},${y.toFixed(1)}`;
-      }).join(' ');
-      svg.innerHTML = gridHtml + `<polyline fill="none" stroke="#e8844c" stroke-width="2.2" points="${pts}" />`;
-
-      // Render 3x3 Color Matrix
       const mg = document.getElementById('matGrid');
-      mg.innerHTML = lk.matrix.map(v => `<div class="mat-cell">${(v / 1024).toFixed(3)}</div>`).join('');
+      if (
+        !svg.childElementCount ||
+        !mg.childElementCount ||
+        lutPreviewCache.domLk !== lk ||
+        lutPreviewCache.domMatrixKey !== matrixKey ||
+        lutPreviewCache.domGammaKey !== gammaKey
+      ) {
+        // Render 96-point Tone Curve SVG
+        let gridHtml = '';
+        for (let i = 1; i < 4; i++) {
+          gridHtml += `<line x1="${i*60}" y1="0" x2="${i*60}" y2="100" stroke="rgba(255,255,255,0.06)" />`;
+          gridHtml += `<line x1="0" y1="${i*25}" x2="240" y2="${i*25}" stroke="rgba(255,255,255,0.06)" />`;
+        }
+        gridHtml += `<line x1="0" y1="100" x2="240" y2="0" stroke="rgba(255,255,255,0.12)" stroke-dasharray="3 3" />`;
+        const pts = gam.map((v, idx) => {
+          const x = (idx / 95) * 240;
+          const y = 100 - (v / 1023) * 100;
+          return `${x.toFixed(1)},${y.toFixed(1)}`;
+        }).join(' ');
+        svg.innerHTML = gridHtml + `<polyline fill="none" stroke="#e8844c" stroke-width="2.2" points="${pts}" />`;
+
+        // Render 3x3 Color Matrix
+        mg.innerHTML = m.map(v => `<div class="mat-cell">${(v / 1024).toFixed(3)}</div>`).join('');
+        lutPreviewCache.domLk = lk;
+        lutPreviewCache.domMatrixKey = matrixKey;
+        lutPreviewCache.domGammaKey = gammaKey;
+      }
     }
 
     /* ---------------- Shutter Sound Studio (Sony SDS ADPCM 24kHz) ---------------- */
@@ -1524,14 +1714,34 @@
         if (zero) { for (let j = 0; j < SDS_SPF; j++) if (pcm[base + j] !== 0) { zero = false; break; } }
         if (zero) continue;
         let bestErr = Infinity, bestPrev = prev;
-        for (let mode = 0; mode <= 1; mode++) {
+        for (let sh = 0; sh <= 8; sh++) {
+          let p = prev, err = 0, aborted = false;
+          cand[0] = sh;
+          const half = sh > 0 ? (1 << (sh - 1)) : 0;
+          for (let j = 0; j < SDS_SPF; j++) {
+            const target = pcm[base + j];
+            let q = sh === 0 ? target : (target >= 0 ? ((target + half) >> sh) : -((-target + half) >> sh));
+            if (q < -128) q = -128; else if (q > 127) q = 127;
+            const rec = q << sh;
+            const d = target - rec;
+            err += d * d;
+            if (err >= bestErr) { aborted = true; break; }
+            cand[1 + j] = q & 0xff;
+            p = rec;
+          }
+          if (!aborted) {
+            bestErr = err; bestPrev = p; best.set(cand);
+            if (bestErr === 0) break;
+          }
+        }
+        if (bestErr > 0) {
           for (let sh = 0; sh <= 8; sh++) {
-            let p = prev, err = 0;
-            cand[0] = (mode << 4) | sh;
+            let p = prev, err = 0, aborted = false;
+            cand[0] = 16 | sh;
             const half = sh > 0 ? (1 << (sh - 1)) : 0;
             for (let j = 0; j < SDS_SPF; j++) {
               const target = pcm[base + j];
-              const pred = mode === 0 ? 0 : Math.trunc((p * 15) / 16);
+              const pred = Math.trunc((p * 15) / 16);
               const diff = target - pred;
               let q = sh === 0 ? diff : (diff >= 0 ? ((diff + half) >> sh) : -((-diff + half) >> sh));
               if (q < -128) q = -128; else if (q > 127) q = 127;
@@ -1539,10 +1749,14 @@
               if (rec < -32768) rec = -32768; else if (rec > 32767) rec = 32767;
               const d = target - rec;
               err += d * d;
+              if (err >= bestErr) { aborted = true; break; }
               cand[1 + j] = q & 0xff;
               p = rec;
             }
-            if (err < bestErr) { bestErr = err; bestPrev = p; best.set(cand); }
+            if (!aborted) {
+              bestErr = err; bestPrev = p; best.set(cand);
+              if (bestErr === 0) break;
+            }
           }
         }
         out.set(best, f * SDS_BLOCK);
@@ -1599,19 +1813,34 @@
       if (!snd.mono || !snd.mono.length) return;
       const s0 = Math.min(snd.mono.length - 1, Math.floor((snd.startMs * snd.rate) / 1000));
       const cnt = Math.max(1, Math.min(snd.mono.length - s0, Math.floor((snd.durMs * snd.rate) / 1000)));
-      const slice = snd.mono.subarray(s0, s0 + cnt);
+      const seq = (snd._rebSeq = (snd._rebSeq || 0) + 1);
       const outRate = 24000;
-      const outFrames = Math.max(1, Math.round((slice.length / snd.rate) * outRate));
-      const offCtx = new OfflineAudioContext(1, outFrames, outRate);
-      const buf = offCtx.createBuffer(1, slice.length, snd.rate);
-      buf.copyToChannel(slice, 0);
-      const src = offCtx.createBufferSource();
-      src.buffer = buf; src.connect(offCtx.destination); src.start(0);
-      const rendered = await offCtx.startRendering();
-      const y = new Float32Array(rendered.getChannelData(0));
-      let peak = 0;
-      for (let i = 0; i < y.length; i++) if (Math.abs(y[i]) > peak) peak = Math.abs(y[i]);
-      const g = Math.pow(10, snd.gainDb / 20) / (peak || 1);
+      let rc = snd._resCache;
+      if (!rc || rc.mono !== snd.mono || rc.rate !== snd.rate || rc.s0 !== s0 || rc.cnt !== cnt) {
+        const slice = snd.mono.subarray(s0, s0 + cnt);
+        const outFrames = Math.max(1, Math.round((slice.length / snd.rate) * outRate));
+        let baseSamples;
+        if (snd.rate === outRate && outFrames === slice.length) {
+          baseSamples = new Float32Array(slice);
+        } else {
+          const offCtx = new OfflineAudioContext(1, outFrames, outRate);
+          const buf = offCtx.createBuffer(1, slice.length, snd.rate);
+          buf.copyToChannel(slice, 0);
+          const src = offCtx.createBufferSource();
+          src.buffer = buf; src.connect(offCtx.destination); src.start(0);
+          const rendered = await offCtx.startRendering();
+          if (seq !== snd._rebSeq) return;
+          baseSamples = new Float32Array(rendered.getChannelData(0));
+        }
+        let peak = 0;
+        for (let i = 0; i < baseSamples.length; i++) {
+          const a = Math.abs(baseSamples[i]);
+          if (a > peak) peak = a;
+        }
+        rc = snd._resCache = { mono: snd.mono, rate: snd.rate, s0, cnt, baseSamples, peak };
+      }
+      const y = new Float32Array(rc.baseSamples);
+      const g = Math.pow(10, snd.gainDb / 20) / (rc.peak || 1);
       for (let i = 0; i < y.length; i++) y[i] *= g;
       const nf = Math.min(y.length, Math.max(0, Math.floor((outRate * snd.fadeMs) / 1000)));
       for (let i = 0; i < nf; i++) y[y.length - nf + i] *= 1 - (i + 1) / nf;
