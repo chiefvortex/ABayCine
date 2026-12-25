@@ -277,6 +277,13 @@ extern uint8_t __smod_bss[] __attribute__((visibility("hidden")));
 #define CINE_APP ((struct cine_app *)(void *)__smod_bss)
 _Static_assert(sizeof(struct cine_app) <= 98304, "struct cine_app exceeds 98304-byte SMOD BSS budget");
 
+/* Back to Live View. BIG 6 HOME (rec_tally 1) is only a full-screen view, so leaving turns it off. */
+static inline void cine_close_overlay(struct cine_app *app) {
+    app->active_view = CINE_VIEW_NONE;
+    if (app->rec_tally == 1) app->rec_tally = 0;
+    app->dirty = 1u;
+}
+
 /* Module APIs */
 void cine_menu_init(struct cine_app *app);
 void cine_menu_handle_key(struct cine_app *app, uint32_t key);
@@ -292,9 +299,10 @@ void cine_lp_open(struct cine_app *app);
 void cine_lp_handle_key(struct cine_app *app, uint32_t key);
 void cine_lp_handle_touch(struct cine_app *app, int x, int y);
 void cine_lp_render(struct cine_app *app);
-void cine_lp_update_status(struct cine_app *app);
 int32_t cine_lp_apply_slot(struct cine_app *app, int32_t slot);
 void cine_lp_reset_active_adj(struct cine_app *app);
+void cine_lp_set_param(struct cine_app *app, int idx, int32_t val);
+void cine_lp_toggle_ab(struct cine_app *app);
 
 void cine_dbl_init(struct cine_app *app);
 void cine_dbl_open(struct cine_app *app);

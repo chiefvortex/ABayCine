@@ -59,20 +59,11 @@ static void cine_menu_activate_item(struct cine_app *app, int tab, int item) {
             /* Quick Strength: +20% steps, wraps from 100% to 20% */
             int32_t slot = (app->lp_sel > 0) ? app->lp_sel : app->lp_last_sel;
             if (slot >= 1 && slot <= app->lp_active_count) {
-                uint8_t st = app->slot_adj[slot].strength10;
-                st = (st >= 10u) ? 2u : (uint8_t)(st + 2u);
-                if (st > 10u) st = 10u;
-                app->slot_adj[slot].strength10 = st;
-                app->lp_sel = slot;
-                app->lp_ab_orig = 0;
-                (void)cine_lp_apply_slot(app, slot);
-                cine_lp_update_status(app);
+                int32_t st = app->slot_adj[slot].strength10;
+                cine_lp_set_param(app, PAR_STRENGTH, (st >= 10) ? 2 : (st + 2));
             }
         } else if (item == 2) {
-            if (app->lp_sel > 0) {
-                app->lp_ab_orig = !app->lp_ab_orig;
-                (void)cine_lp_apply_slot(app, app->lp_ab_orig ? 0 : app->lp_sel);
-            }
+            if (app->lp_sel > 0) cine_lp_toggle_ab(app);
         } else if (item == 3) {
             cine_fc_set_mode(app, (app->fc_mode + 1) % 5);
         }
@@ -135,8 +126,7 @@ static void cine_menu_activate_item(struct cine_app *app, int tab, int item) {
 
 void cine_menu_handle_key(struct cine_app *app, uint32_t key) {
     if (key == KEY_MENU_PRESS) {
-        app->active_view = CINE_VIEW_NONE;
-        app->dirty = 1u;
+        cine_close_overlay(app);
         return;
     }
 
@@ -153,8 +143,7 @@ void cine_menu_handle_key(struct cine_app *app, uint32_t key) {
             app->cm_focus_col = 1;
             app->dirty = 1u;
         } else if (key == KEY_LEFT_PRESS) {
-            app->active_view = CINE_VIEW_NONE;
-            app->dirty = 1u;
+            cine_close_overlay(app);
         }
     } else {
         if (key == KEY_UP_PRESS || key == KEY_WHEEL_CCW) {
@@ -175,8 +164,7 @@ void cine_menu_handle_key(struct cine_app *app, uint32_t key) {
 void cine_menu_handle_touch(struct cine_app *app, int x, int y) {
     if (!ui_in_rect(x, y, UI_DLG_X, UI_DLG_Y, UI_DLG_W, UI_DLG_H) ||
         ui_in_rect(x, y, UI_DLG_CLOSE_X, UI_DLG_CLOSE_Y, UI_DLG_CLOSE_W, UI_DLG_CLOSE_H)) {
-        app->active_view = CINE_VIEW_NONE;
-        app->dirty = 1u;
+        cine_close_overlay(app);
         return;
     }
 
@@ -572,9 +560,7 @@ static void big6_activate_tile(struct cine_app *app, int tile) {
 
 void cine_big6_handle_key(struct cine_app *app, uint32_t key) {
     if (key == KEY_MENU_PRESS) {
-        app->active_view = CINE_VIEW_NONE;
-        if (app->rec_tally == 1) app->rec_tally = 0;
-        app->dirty = 1u;
+        cine_close_overlay(app);
         return;
     }
     int cur = app->cm_item;
@@ -610,9 +596,7 @@ void cine_big6_handle_touch(struct cine_app *app, int x, int y) {
     }
     /* Tap [EXIT] button (x=520..635, y=270..335) -> exit BIG 6 Home to Live View */
     if (ui_in_rect(x, y, 520, 270, 115, 65)) {
-        app->active_view = CINE_VIEW_NONE;
-        if (app->rec_tally == 1) app->rec_tally = 0;
-        app->dirty = 1u;
+        cine_close_overlay(app);
     }
 }
 

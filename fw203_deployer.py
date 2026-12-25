@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import base64
 import hashlib
-import os
 import sys
 import time
 from pathlib import Path
@@ -20,6 +19,19 @@ SONY_VID = 0x054C
 PID_MSC = 0x0D29
 PID_SERVICE = 0x0336
 ABAYCINE_PRELOAD_LINE = "/setting/a7c_boot/a7c_preload.so"
+
+# (payload file, path under /tmp_bt, name under sd/a7c_boot, Auto-Boot mode)
+CORE_FILES = (
+    ("core.bin", "mlv2/core.bin", "core.bin", "644"),
+    ("mlv2.req", "mlv2.req", "mlv2.req", "644"),
+    ("mlv2_guard_compact.elf", "mlv2_guard", "mlv2_guard", "755"),
+    ("zvc_fl4_fw203.ko", "zvc_fl4.ko", "zvc_fl4.ko", "644"),
+    ("cine_venc_fw203.ko", "cine_venc.ko", "cine_venc.ko", "644"),
+)
+MOD_FILES = (
+    "MenuA7C2.mod", "MenuTouchFull.mod", "ScreenCal.mod", "SoftSkinMenu.mod",
+    "ShutterSound.mod", "AspectCrop.mod", "CineA7C_v3.mod",
+)
 
 
 def resource_dir() -> Path:
@@ -45,7 +57,6 @@ class CamTransport:
 
     def __init__(self) -> None:
         vendor_dir = resource_dir() / "vendor"
-        os.environ["PMCA_ROOT"] = str(vendor_dir)
         if str(vendor_dir) not in sys.path:
             sys.path.insert(0, str(vendor_dir))
         import cam  # type: ignore
@@ -133,20 +144,8 @@ class FW203Deployer:
         self.verify_fw203()
         self._ensure_tmp_bt()
 
-        files = [
-            ("core.bin", "/tmp_bt/mlv2/core.bin"),
-            ("mlv2.req", "/tmp_bt/mlv2.req"),
-            ("mlv2_guard_compact.elf", "/tmp_bt/mlv2_guard"),
-            ("zvc_fl4_fw203.ko", "/tmp_bt/zvc_fl4.ko"),
-            ("cine_venc_fw203.ko", "/tmp_bt/cine_venc.ko"),
-            ("MenuA7C2.mod", "/tmp_bt/mods/MenuA7C2.mod"),
-            ("MenuTouchFull.mod", "/tmp_bt/mods/MenuTouchFull.mod"),
-            ("ScreenCal.mod", "/tmp_bt/mods/ScreenCal.mod"),
-            ("SoftSkinMenu.mod", "/tmp_bt/mods/SoftSkinMenu.mod"),
-            ("ShutterSound.mod", "/tmp_bt/mods/ShutterSound.mod"),
-            ("AspectCrop.mod", "/tmp_bt/mods/AspectCrop.mod"),
-            ("CineA7C_v3.mod", "/tmp_bt/mods/CineA7C_v3.mod"),
-        ]
+        files = [(local, f"/tmp_bt/{ram_path}") for local, ram_path, _, _ in CORE_FILES]
+        files += [(mod, f"/tmp_bt/mods/{mod}") for mod in MOD_FILES]
         for local_name, remote_path in files:
             self.log(f"Uploading {local_name} -> {remote_path}...")
             data = (self.payload_dir / local_name).read_bytes()
@@ -237,19 +236,9 @@ class FW203Deployer:
         files = [
             ("a7c_preload.so", "/setting/a7c_boot/a7c_preload.so", "644"),
             ("a7c_bootd.elf", "/setting/a7c_boot/a7c_bootd.elf", "755"),
-            ("core.bin", "/setting/a7c_boot/sd/a7c_boot/core.bin", "644"),
-            ("mlv2.req", "/setting/a7c_boot/sd/a7c_boot/mlv2.req", "644"),
-            ("mlv2_guard_compact.elf", "/setting/a7c_boot/sd/a7c_boot/mlv2_guard", "755"),
-            ("zvc_fl4_fw203.ko", "/setting/a7c_boot/sd/a7c_boot/zvc_fl4.ko", "644"),
-            ("cine_venc_fw203.ko", "/setting/a7c_boot/sd/a7c_boot/cine_venc.ko", "644"),
-            ("MenuA7C2.mod", "/setting/a7c_boot/sd/mods/MenuA7C2.mod", "644"),
-            ("MenuTouchFull.mod", "/setting/a7c_boot/sd/mods/MenuTouchFull.mod", "644"),
-            ("ScreenCal.mod", "/setting/a7c_boot/sd/mods/ScreenCal.mod", "644"),
-            ("SoftSkinMenu.mod", "/setting/a7c_boot/sd/mods/SoftSkinMenu.mod", "644"),
-            ("ShutterSound.mod", "/setting/a7c_boot/sd/mods/ShutterSound.mod", "644"),
-            ("AspectCrop.mod", "/setting/a7c_boot/sd/mods/AspectCrop.mod", "644"),
-            ("CineA7C_v3.mod", "/setting/a7c_boot/sd/mods/CineA7C_v3.mod", "644"),
         ]
+        files += [(local, f"/setting/a7c_boot/sd/a7c_boot/{name}", mode) for local, _, name, mode in CORE_FILES]
+        files += [(mod, f"/setting/a7c_boot/sd/mods/{mod}", "644") for mod in MOD_FILES]
         for local_name, remote_path, mode in files:
             self.log(f"Writing {local_name} -> {remote_path}...")
             data = (self.payload_dir / local_name).read_bytes()

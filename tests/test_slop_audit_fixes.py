@@ -630,6 +630,60 @@ class H12JpegHuffman(HostHarnessCase):
                     self.assertGradient(rgb, 18)
 
 
+class LibFinder(HostHarnessCase):
+    """Runs the shared /proc/self/maps scanner used by cine_ogtag.c and cine_telemetry.c."""
+    harness = "maps_harness.c"
+    MPR = "/usr/lib/libmpr.so"
+    VU2 = "/usr/lib/viewUnified2.so"
+
+    @staticmethod
+    def line(lo: int, hi: int, prot: str, path: str) -> str:
+        return f"{lo:08x}-{hi:08x} {prot} 00000000 1f:07 1234       {path}\n"
+
+    def find(self, maps: str, suffix: str, chunk: int = 512) -> str:
+        p = self.dir / "maps.txt"
+        p.write_text(maps, encoding="ascii")
+        return self.run_harness(p, suffix, chunk).strip()
+
+    def callers(self) -> list[str]:
+        src = "".join(p.read_text(encoding="utf-8") for p in sorted((FW / "src").glob("*.c")))
+        return re.findall(r'cine_find_lib\("([^"]+)"', src)
+
+    def test_both_callers_find_their_library(self):
+        self.assertEqual(sorted(self.callers()), ["/libmpr.so", "/viewUnified2.so"])
+        maps = (self.line(0x8000, 0x9000, "r-xp", "/usr/bin/im.elf")
+                + "be800000-be821000 rw-p 00000000 00:00 0          [stack]\n"
+                + "40000000-40001000 rw-p 00000000 00:00 0 \n"
+                + self.line(0x41000000, 0x41080000, "r--p", self.MPR)
+                + self.line(0x41080000, 0x410C0000, "r-xp", self.MPR)
+                + self.line(0x410C0000, 0x410D0000, "rw-p", self.MPR)
+                + self.line(0x42ABC000, 0x43000000, "r-xp", self.VU2))
+        for chunk in (1, 7, 64, 512):
+            with self.subTest(chunk=chunk):
+                self.assertEqual(self.find(maps, "/libmpr.so", chunk), "1 41080000 410c0000")
+                self.assertEqual(self.find(maps, "/viewUnified2.so", chunk), "1 42abc000 43000000")
+
+    def test_lookalikes_are_ignored(self):
+        cases = {
+            "empty": "",
+            "suffixed": self.line(0x41000000, 0x41080000, "r-xp", self.MPR + ".bak"),
+            "deleted": self.line(0x41000000, 0x41080000, "r-xp", self.MPR + " (deleted)"),
+            "prefixed": self.line(0x41000000, 0x41080000, "r-xp", "/usr/lib/my_libmpr.so"),
+            "not executable": self.line(0x41000000, 0x41080000, "rw-p", self.MPR),
+            "shared": self.line(0x41000000, 0x41080000, "r-xs", self.MPR),
+            "empty range": self.line(0x41000000, 0x41000000, "r-xp", self.MPR),
+            "bad address": "4100000g-41080000 r-xp 00000000 1f:07 1234 " + self.MPR + "\n",
+            "64-bit address": "0000000041000000-0000000041080000 r-xp 00000000 1f:07 1 " + self.MPR + "\n",
+            "path only": self.MPR + "\n",
+            "overlong line": self.line(0x41000000, 0x41080000, "r-xp", "/x" * 200 + "/libmpr.so"),
+        }
+        good = self.line(0x50000000, 0x50010000, "r-xp", self.MPR)
+        for name, maps in cases.items():
+            with self.subTest(name):
+                self.assertEqual(self.find(maps, "/libmpr.so"), "0")
+                self.assertEqual(self.find(maps + good, "/libmpr.so"), "1 50000000 50010000")
+
+
 def apply_lut_rgb(look: dict, rgb: tuple[float, float, float]) -> list[float]:
     """Python port of applyLutRgb in ui/index.html at full strength, in 0..1."""
     m, gam, out = look["matrix"], look["gamma"], []

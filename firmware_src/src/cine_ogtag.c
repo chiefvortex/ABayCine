@@ -24,64 +24,6 @@
 typedef uint32_t (*og_tkhd_fn_t)(uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3,
                                  uint8_t *desc, uint32_t a5, uint32_t a6);
 
-static uint32_t ogt_parse_hex(const char *s, int len) {
-    uint32_t v = 0;
-    for (int i = 0; i < len; i++) {
-        char c = s[i];
-        uint32_t d;
-        if (c >= '0' && c <= '9') d = (uint32_t)(c - '0');
-        else if (c >= 'a' && c <= 'f') d = (uint32_t)(c - 'a' + 10);
-        else if (c >= 'A' && c <= 'F') d = (uint32_t)(c - 'A' + 10);
-        else return 0;
-        v = (v << 4) | d;
-    }
-    return v;
-}
-
-static int ogt_find_libmpr(uintptr_t *out_lo, uintptr_t *out_hi) {
-    static const char kName[] = "/libmpr.so";
-    const int nlen = 10;
-    int fd = (int)cine_sc3(CINE_NR_OPEN, (long)"/proc/self/maps", 0 /* O_RDONLY */, 0);
-    if (fd < 0) return 0;
-
-    char buf[512], line[256];
-    int ll = 0, found = 0;
-    for (;;) {
-        int r = (int)cine_sc3(CINE_NR_READ, fd, (long)buf, sizeof(buf));
-        if (r <= 0) break;
-        for (int i = 0; i < r; i++) {
-            char c = buf[i];
-            if (c != '\n') {
-                if (ll < (int)sizeof(line) - 1) line[ll++] = c;
-                continue;
-            }
-            line[ll] = '\0';
-            if (ll >= nlen) {
-                int match = 1;
-                for (int k = 0; k < nlen; k++) {
-                    if (line[ll - nlen + k] != kName[k]) { match = 0; break; }
-                }
-                if (match) {
-                    int dash = 0;
-                    while (dash < ll && line[dash] != '-') dash++;
-                    int sp = dash + 1;
-                    while (sp < ll && line[sp] != ' ') sp++;
-                    if (dash == 8 && sp == 17 && sp + 4 < ll &&
-                        line[sp + 1] == 'r' && line[sp + 3] == 'x') {
-                        *out_lo = (uintptr_t)ogt_parse_hex(line, 8);
-                        *out_hi = (uintptr_t)ogt_parse_hex(line + 9, 8);
-                        if (*out_lo && *out_hi > *out_lo) { found = 1; break; }
-                    }
-                }
-            }
-            ll = 0;
-        }
-        if (found) break;
-    }
-    (void)cine_sc3(CINE_NR_CLOSE, fd, 0, 0);
-    return found;
-}
-
 /* Intercepts libmpr.so tkhd payload serializer on recorder thread */
 static uint32_t og_tkhd_c(uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3,
                           uint8_t *desc, uint32_t a5, uint32_t a6) {
@@ -135,7 +77,7 @@ int cine_ogtag_install(struct cine_app *app) {
     };
 
     uintptr_t lo = 0, hi = 0;
-    if (!ogt_find_libmpr(&lo, &hi)) return 0;
+    if (!cine_find_lib("/libmpr.so", &lo, &hi)) return 0;
 
     uintptr_t hit = 0;
     int count = 0;

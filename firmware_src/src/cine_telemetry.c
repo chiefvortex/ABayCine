@@ -29,66 +29,10 @@ typedef void  (*fn_plist_add_t)(void *self, uint32_t key, void *param);
 typedef void *(*fn_param_clone_t)(const void *self);
 typedef int   (*fn_bkup_read_t)(int id, void *out);
 
-static int tel_hex_val(char c) {
-    if (c >= '0' && c <= '9') return c - '0';
-    if (c >= 'a' && c <= 'f') return 10 + (c - 'a');
-    if (c >= 'A' && c <= 'F') return 10 + (c - 'A');
-    return -1;
-}
-
-static int tel_str_has(const char *line, int len, const char *sub) {
-    int sl = 0;
-    while (sub[sl]) sl++;
-    if (sl <= 0 || len < sl) return 0;
-    for (int i = 0; i <= len - sl; i++) {
-        int ok = 1;
-        for (int j = 0; j < sl; j++) {
-            if (line[i + j] != sub[j]) { ok = 0; break; }
-        }
-        if (ok) return 1;
-    }
-    return 0;
-}
-
-/* Parse /proc/self/maps once to locate viewUnified2.so r-xp base address */
+/* Runtime r-xp base of viewUnified2.so, 0 if it is not mapped */
 static uintptr_t tel_find_vu2_base(void) {
-    long fd = cine_sc3(5 /* open */, (long)"/proc/self/maps", 0 /* O_RDONLY */, 0);
-    if (fd < 0) return 0u;
-
-    char buf[512];
-    char line[200];
-    int lpos = 0;
-    uintptr_t found = 0u;
-
-    for (;;) {
-        long n = cine_sc3(3 /* read */, fd, (long)buf, (long)sizeof(buf));
-        if (n <= 0) break;
-        for (long i = 0; i < n; i++) {
-            char c = buf[i];
-            if (c == '\n') {
-                line[lpos] = '\0';
-                if (tel_str_has(line, lpos, "viewUnified2.so") &&
-                    tel_str_has(line, lpos, " r-xp ")) {
-                    uintptr_t addr = 0u;
-                    for (int k = 0; k < lpos; k++) {
-                        int hv = tel_hex_val(line[k]);
-                        if (hv < 0) break;
-                        addr = (addr << 4) | (uintptr_t)hv;
-                    }
-                    if (addr >= 0x00100000u) {
-                        found = addr;
-                        break;
-                    }
-                }
-                lpos = 0;
-            } else if (lpos < (int)sizeof(line) - 1) {
-                line[lpos++] = c;
-            }
-        }
-        if (found) break;
-    }
-    (void)cine_sc3(6 /* close */, fd, 0, 0);
-    return found;
+    uintptr_t lo = 0u, hi = 0u;
+    return (cine_find_lib("/viewUnified2.so", &lo, &hi) && lo >= 0x00100000u) ? lo : 0u;
 }
 
 static int tel_model_get_int2(int model_id, int info_id,

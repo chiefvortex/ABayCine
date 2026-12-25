@@ -270,7 +270,7 @@ static int lp_adj_is_toned(const struct lp_slot_adj *a) {
            a->split_sh != 0 || a->split_hi != 0;
 }
 
-void cine_lp_update_status(struct cine_app *app) {
+static void lp_update_status(struct cine_app *app) {
     char buf[16];
     int p = 0;
     if (app->lp_sel == 0) {
@@ -376,7 +376,7 @@ static void lp_commit_slot(struct cine_app *app, int32_t slot) {
     app->lp_sel = slot;
     app->lp_cursor = slot;
     (void)cine_lp_apply_slot(app, slot);
-    cine_lp_update_status(app);
+    lp_update_status(app);
     app->dirty = 1u;
 }
 
@@ -466,7 +466,7 @@ static int32_t lp_active_slot(const struct cine_app *app) {
     return (slot < 1 || slot > lp_ui_slot_count(app)) ? 1 : slot;
 }
 
-static void lp_set_param(struct cine_app *app, int idx, int32_t val) {
+void cine_lp_set_param(struct cine_app *app, int idx, int32_t val) {
     int32_t slot = lp_active_slot(app);
     struct lp_slot_adj *a = &app->slot_adj[slot];
     int32_t v = cine_clamp(val, lp_param_min(idx), lp_param_max(idx));
@@ -489,7 +489,7 @@ void cine_lp_reset_active_adj(struct cine_app *app) {
     lp_commit_slot(app, slot);
 }
 
-static void lp_toggle_ab(struct cine_app *app) {
+void cine_lp_toggle_ab(struct cine_app *app) {
     if (app->lp_ab_orig) {
         app->lp_ab_orig = 0;
         if (app->lp_sel == 0 && app->lp_last_sel > 0) app->lp_sel = app->lp_last_sel;
@@ -531,7 +531,7 @@ static void lp_enter_zone2(struct cine_app *app) {
 /* Step the active Tune axis by delta (clamped to its hardware range) */
 static void lp_adjust_tune(struct cine_app *app, int delta) {
     int cur = lp_get_param(&app->slot_adj[lp_active_slot(app)], app->lp_tune_idx);
-    lp_set_param(app, app->lp_tune_idx, cur + delta);
+    cine_lp_set_param(app, app->lp_tune_idx, cur + delta);
 }
 
 /* Select a Tune axis (touch tile) and focus Zone 2 */
@@ -716,7 +716,7 @@ void cine_lp_init(struct cine_app *app) {
     app->lp_pack_scroll = 0;
     app->lp_custom_pack = 0;
     app->lp_sd_pkts = 0;
-    cine_lp_update_status(app);
+    lp_update_status(app);
 }
 
 void cine_lp_open(struct cine_app *app) {
@@ -887,7 +887,7 @@ void cine_lp_handle_touch(struct cine_app *app, int x, int y) {
                 lp_enter_zone2(app);
                 cine_lp_reset_active_adj(app); /* RESET -> ZERO */
             } else {
-                lp_toggle_ab(app); /* A/B -> ORIG / LOOK */
+                cine_lp_toggle_ab(app); /* A/B -> ORIG / LOOK */
                 app->lp_focus_col = 1;
                 app->dirty = 1u;
             }
@@ -941,13 +941,13 @@ void cine_lp_handle_touch(struct cine_app *app, int x, int y) {
             int32_t max_v = lp_param_max(param);
             int32_t span = max_v - min_v;
             int32_t nv = min_v + (rel_from_bottom * span + SLD_TRK_H / 2) / SLD_TRK_H;
-            lp_set_param(app, param, nv);
+            cine_lp_set_param(app, param, nv);
         }
         return;
     }
 
     /* 5. Open Center Live View: instant A/B compare! */
-    lp_toggle_ab(app);
+    cine_lp_toggle_ab(app);
 }
 
 /* Slim left-rail scrollbar: graphite track + Champagne Gold thumb (2 panels, only when count > 6) */

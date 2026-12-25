@@ -7,32 +7,8 @@ import struct
 import sys
 import time
 
-# ----  Sony-PMCA-RE (ma1co, MIT) ----
-# $PMCA_ROOT > ../ref_a7c2_fl23/a7c2_fl23_preview > ../vendor
-#  vendor 
-#   export PMCA_ROOT=/path/to/a7c2-fl23-research/a7c2_fl23_preview
-_HERE = os.path.dirname(os.path.abspath(__file__))
-_CANDS = [
-    os.environ.get('PMCA_ROOT'),
-    os.path.join(_HERE, '..', 'ref_a7c2_fl23', 'a7c2_fl23_preview'),
-    os.path.join(_HERE, 'vendor'),
-]
-for _p in _CANDS:
-    if not _p:
-        continue
-    _sub = None
-    if os.path.isdir(os.path.join(_p, 'pmca')):
-        _sub = _p
-    elif os.path.isdir(os.path.join(_p, 'vendor', 'pmca')):
-        _sub = os.path.join(_p, 'vendor')
-    if _sub:
-        sys.path.insert(0, _sub)
-        sys.path.insert(0, _p)
-        break
-else:
-    sys.exit(' Sony-PMCA-RE clone ma1co/Sony-PMCA-RE \n'
-             '  QAQLeonard/a7c2-fl23-research vendor/pmca\n'
-             '   export PMCA_ROOT=< pmca/ >')
+# pmca/ (Sony-PMCA-RE, ma1co, MIT) sits next to this file
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import usb.core
 import usb.util
@@ -72,7 +48,7 @@ def present():
     return [pid for pid in (MSC_PID, SVC_PID) if find(pid) is not None]
 
 
-def reset_devices(settle=2.5, verbose=False):
+def reset_devices(settle=2.5):
     """USB-reset any 0x0336 / 0x0D29 device to clear stale claims and stalls. Returns the PIDs hit."""
     hit = []
     for pid in (SVC_PID, MSC_PID):
@@ -82,9 +58,8 @@ def reset_devices(settle=2.5, verbose=False):
         hit.append(pid)
         try:
             d.reset()
-        except Exception as e:
-            if verbose:
-                print(f'  reset 0x{pid:04x} failed: {type(e).__name__}: {e}')
+        except Exception:
+            pass
         try:
             usb.util.dispose_resources(d)
         except Exception:
@@ -219,13 +194,12 @@ def scan_sony():
     return [d.idProduct for d in devs]
 
 
-def mode_hint(pids=None):
-    """Describe the given (default: connected) Sony PIDs."""
-    pids = scan_sony() if pids is None else pids
+def mode_hint(pids):
+    """Describe the given Sony PIDs."""
     return ', '.join(f'0x{p:04X} = {MODE_HINT.get(p, "unknown")}' for p in pids)
 
 
-def probe_usb_state(pid=None):
+def probe_usb_state(pid):
     """Check whether the USB device can be opened, without claiming it.
 
     ok        : answers a descriptor request
@@ -233,7 +207,6 @@ def probe_usb_state(pid=None):
     no_driver : libusb cannot open it; on Windows bind libusbK/WinUSB with Zadig (not USBSTOR)
     absent    : not on the bus
     """
-    pid = pid or (SVC_PID if find(SVC_PID) is not None else MSC_PID)
     d = find(pid)
     if d is None:
         return 'absent'

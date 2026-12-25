@@ -215,6 +215,54 @@ static inline int cine_proc_write(const char *path, const void *buf, uint32_t le
     return (wr == (long)len) ? 0 : -5;
 }
 
+static inline uint32_t cine_parse_hex8(const char *s) {
+    uint32_t v = 0u;
+    for (int i = 0; i < 8; i++) {
+        char c = s[i];
+        uint32_t d;
+        if (c >= '0' && c <= '9') d = (uint32_t)(c - '0');
+        else if (c >= 'a' && c <= 'f') d = (uint32_t)(c - 'a' + 10);
+        else if (c >= 'A' && c <= 'F') d = (uint32_t)(c - 'A' + 10);
+        else return 0u;
+        v = (v << 4) | d;
+    }
+    return v;
+}
+
+/* Find the first private r?x mapping in /proc/self/maps whose path ends with suffix, e.g. "/libmpr.so" */
+static inline int cine_find_lib(const char *suffix, uintptr_t *out_lo, uintptr_t *out_hi) {
+    int nlen = 0;
+    while (suffix[nlen]) nlen++;
+    long fd = cine_sc3(CINE_NR_OPEN, (long)"/proc/self/maps", 0 /* O_RDONLY */, 0);
+    if (fd < 0) return 0;
+
+    char buf[512], line[256];
+    int ll = 0, found = 0;
+    while (!found) {
+        long r = cine_sc3(CINE_NR_READ, fd, (long)buf, (long)sizeof(buf));
+        if (r == -4 /* EINTR */) continue;
+        if (r <= 0) break;
+        for (long i = 0; i < r && !found; i++) {
+            if (buf[i] != '\n') {
+                if (ll < (int)sizeof(line)) line[ll++] = buf[i];
+                continue;
+            }
+            /* "llllllll-hhhhhhhh r-xp ... /path" */
+            int k = (ll >= 22 + nlen) ? 0 : -1;
+            while (k >= 0 && k < nlen && line[ll - nlen + k] == suffix[k]) k++;
+            if (k == nlen && line[8] == '-' && line[17] == ' ' &&
+                line[18] == 'r' && line[20] == 'x' && line[21] == 'p') {
+                *out_lo = (uintptr_t)cine_parse_hex8(line);
+                *out_hi = (uintptr_t)cine_parse_hex8(line + 9);
+                found = *out_lo != 0u && *out_hi > *out_lo;
+            }
+            ll = 0;
+        }
+    }
+    (void)cine_sc3(CINE_NR_CLOSE, fd, 0, 0);
+    return found;
+}
+
 static inline uint32_t cine_now_ms(void) {
     struct cine_timespec ts;
     ts.tv_sec = 0;

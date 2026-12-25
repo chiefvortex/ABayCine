@@ -547,6 +547,18 @@ static void zsd_build_fs_path(char *dst, int cap, uint8_t dir_idx, const char *n
     dst[p] = '\0';
 }
 
+/* Check a ZVLOOK01 file header. Returns 0 and the slot count, or ZSD_ERR_MAGIC / ZSD_ERR_COUNT. */
+static int zsd_check_bundle_hdr(const uint8_t *hdr, uint32_t *out_cnt) {
+    if (!zsd_eq_bytes(hdr, "ZVLOOK01", 8u)) return ZSD_ERR_MAGIC;
+    uint32_t cnt = zsd_le32(hdr + 12);
+    *out_cnt = cnt;
+    if (zsd_le32(hdr + 8) != 1u || cnt < 1u || cnt > ZVC_BUNDLE_MAX_SLOTS ||
+        zsd_le32(hdr + 16) != ZVC_BUNDLE_REC_BYTES) {
+        return ZSD_ERR_COUNT;
+    }
+    return 0;
+}
+
 __attribute__((noinline))
 static void zsd_scan_mounted_dir(struct zvc_sd_ctx *ctx, uint8_t dir_idx) {
     int dfd = (int)cine_sc3(CINE_NR_OPEN, (long)(uintptr_t)ZSD_MOUNT_DIRS[dir_idx],
@@ -575,13 +587,8 @@ static void zsd_scan_mounted_dir(struct zvc_sd_ctx *ctx, uint8_t dir_idx) {
             uint8_t hdr[ZVC_BUNDLE_HDR_BYTES];
             int hok = (zsd_read_exact(ffd, hdr, ZVC_BUNDLE_HDR_BYTES) == 0);
             (void)cine_sc3(CINE_NR_CLOSE, ffd, 0, 0);
-            if (!hok || !zsd_eq_bytes(hdr, "ZVLOOK01", 8u)) continue;
-            uint32_t ver = zsd_le32(hdr + 8);
-            uint32_t cnt = zsd_le32(hdr + 12);
-            uint32_t rsz = zsd_le32(hdr + 16);
-            if (ver != 1u || cnt < 1u || cnt > ZVC_BUNDLE_MAX_SLOTS || rsz != ZVC_BUNDLE_REC_BYTES) {
-                continue;
-            }
+            uint32_t cnt;
+            if (!hok || zsd_check_bundle_hdr(hdr, &cnt) != 0) continue;
             struct zvc_pack_entry *pe = &ctx->packs[ctx->pack_count++];
             cine_memset(pe, 0, sizeof(*pe));
             (void)cine_utf8_copy(pe->name, 0, ZVC_PACK_NAME_CAP, dname, ZVC_PACK_NAME_CAP - 1);
@@ -762,25 +769,14 @@ static const char *zsd_dta_name(const uint8_t *dta) {
 
 __attribute__((noinline))
 static int zsd_scan_fsys(struct zvc_sd_ctx *ctx) {
-    int res_rc = zsd_fsys_resolve(&ctx->fsys);
-    if (res_rc != 0) {
-        ctx->diag_code = 0xD0000000u | (uint32_t)(-res_rc);
-        return -1;
-    }
+    if (zsd_fsys_resolve(&ctx->fsys) != 0) return -1;
 
     uint32_t mask = ctx->fsys.get_mounts();
-    if ((mask & 0x03u) == 0u) {
-        ctx->diag_code = 0xE1000000u | (mask & 0xffu);
-        return 0;
-    }
+    if ((mask & 0x03u) == 0u) return 0;
 
     uint8_t *dta = (uint8_t *)zsd_mmap_anon(4096u);
-    if (!dta) {
-        ctx->diag_code = 0xE10000FFu;
-        return 0;
-    }
+    if (!dta) return 0;
 
-    uint32_t last_ff_rc = 0u;
     for (int di = 0; di < 2 && ctx->pack_count == 0; di++) {
         if (!(mask & (1u << di))) continue;
         char drv = (char)('A' + di);
@@ -788,10 +784,8 @@ static int zsd_scan_fsys(struct zvc_sd_ctx *ctx) {
         zsd_build_fsys_path(pat, (int)sizeof(pat), drv, "*");
         int rc = ctx->fsys.find_first(pat, 0x80u, dta);
         if (rc != 0) {
-            last_ff_rc = (uint32_t)rc;
             zsd_build_fsys_path(pat, (int)sizeof(pat), drv, "*.*");
             rc = ctx->fsys.find_first(pat, 0x80u, dta);
-            if (rc != 0) last_ff_rc = (uint32_t)rc;
         }
         int iters = 0;
         while (rc == 0 && ctx->pack_count < ZVC_MAX_PACKS && iters < 256) {
@@ -822,12 +816,7 @@ static int zsd_scan_fsys(struct zvc_sd_ctx *ctx) {
     }
     zsd_munmap_anon(dta, 4096u);
 
-    if (ctx->pack_count > 0) {
-        ctx->diag_code = 0xE4000000u | ((uint32_t)ctx->pack_count & 0xffffu);
-        return ctx->pack_count;
-    }
-    ctx->diag_code = last_ff_rc ? (0xE2000000u | (last_ff_rc & 0x00ffffffu)) : 0xE3000000u;
-    return 0;
+    return ctx->pack_count;
 }
 
 __attribute__((noinline))
@@ -837,19 +826,15 @@ static int zvc_sd_scan(struct zvc_sd_ctx *ctx) {
 
     for (uint8_t d = 0u; d < 4u; d++) {
         zsd_scan_mounted_dir(ctx, d);
-        if (ctx->pack_count > 0) {
-            ctx->diag_code = (0xF0u << 24) | ((uint32_t)d << 16) | (uint32_t)ctx->pack_count;
-            return ctx->pack_count;
-        }
+        if (ctx->pack_count > 0) return ctx->pack_count;
     }
 
     int fsys_rc = zsd_scan_fsys(ctx);
     if (fsys_rc >= 0) {
-        /* libInfraFsys.so resolved & verified (E1/E2/E3/E4): return immediately.
+        /* libInfraFsys.so resolved & verified: return immediately.
          * Never fall through to raw /dev/mmca* opens while im.elf/PrFILE/mmc_drv owns SD. */
         return ctx->pack_count;
     }
-    ctx->diag_code = 0u;
 
     for (int d = 0; d < 4; d++) {
         int fd = (int)cine_sc3(CINE_NR_OPEN, (long)(uintptr_t)ZSD_BLK_DEVS[d],
@@ -1000,13 +985,9 @@ static int zvc_sd_read_pack(struct zvc_sd_ctx *ctx, int idx,
 __attribute__((noinline))
 static int zvc_bundle_validate(const uint8_t *buf, uint32_t len, uint32_t *out_count) {
     if (!buf || len < ZVC_BUNDLE_MIN_BYTES || len > ZVC_BUNDLE_MAX_BYTES) return ZSD_ERR_SIZE;
-    if (!zsd_eq_bytes(buf, "ZVLOOK01", 8u)) return ZSD_ERR_MAGIC;
-    uint32_t ver = zsd_le32(buf + 8);
-    uint32_t cnt = zsd_le32(buf + 12);
-    uint32_t rsz = zsd_le32(buf + 16);
-    if (ver != 1u || cnt < 1u || cnt > ZVC_BUNDLE_MAX_SLOTS || rsz != ZVC_BUNDLE_REC_BYTES) {
-        return ZSD_ERR_COUNT;
-    }
+    uint32_t cnt;
+    int hrc = zsd_check_bundle_hdr(buf, &cnt);
+    if (hrc != 0) return hrc;
     uint32_t body_len = ZVC_BUNDLE_HDR_BYTES + cnt * ZVC_BUNDLE_REC_BYTES;
     if (len != body_len + 4u) return ZSD_ERR_SIZE;
 

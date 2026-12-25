@@ -363,31 +363,9 @@ static void jdec_decode_block_dct(struct jdec *d, struct jdec_comp *c, int32_t *
 }
 
 static int jdec_decode_block(struct jdec *d, struct jdec_comp *c, uint8_t *out, int stride) {
-    int32_t blk[64];
-    for (int i = 0; i < 64; i++) blk[i] = 0;
-    const uint16_t *qt = d->qt[c->tq & 3];
-
-    int s = jdec_huff_decode(d, &d->dc_ht[c->td & 3]);
-    int diff = (s > 0) ? jdec_extend(jdec_get_bits(d, s), s) : 0;
-    c->dc_pred += diff;
-    blk[0] = c->dc_pred * (int32_t)qt[0];
-
-    const struct jdec_huff *ac = &d->ac_ht[c->ta & 3];
-    for (int k = 1; k < 64; ) {
-        int rs = jdec_huff_decode(d, ac);
-        if (rs <= 0) break; /* EOB or decode error */
-        int run = (rs >> 4) & 0x0F;
-        int sz  = rs & 0x0F;
-        if (sz == 0) {
-            if (run == 15) { k += 16; continue; }
-            break;
-        }
-        k += run;
-        if (k >= 64) break;
-        int val = jdec_extend(jdec_get_bits(d, sz), sz);
-        blk[kJpgZigZag[k]] = val * (int32_t)qt[k];
-        k++;
-    }
+    int32_t zz[64], blk[64];
+    jdec_decode_block_dct(d, c, zz);
+    for (int k = 0; k < 64; k++) blk[kJpgZigZag[k]] = zz[k];
     jdec_idct8x8(blk, out, stride);
     return 0;
 }
@@ -1037,6 +1015,7 @@ struct dbl_dc_tmp {
     uint8_t     row_cb[2][1024];
     uint8_t     row_cr[2][1024];
 };
+_Static_assert(((DBL_MAX_WIDTH + 15u) / 16u) * 2u <= 1024u, "row_* buffer too small");
 
 __attribute__((optimize("O2")))
 static int dbl_decode_dc_rgba(struct dbl_fsys *fs, const char *path,
@@ -1072,21 +1051,21 @@ static int dbl_decode_dc_rgba(struct dbl_fsys *fs, const char *path,
                 for (int hx = 0; hx < h0; hx++) {
                     jdec_decode_block_dct(d, &d->comp[0], blk);
                     int x = (int)mx * h0 + hx;
-                    if (x < 1024) tmp->row_y[vy][x] = dbl_clamp8((blk[0] >> 3) + 128);
+                    tmp->row_y[vy][x] = dbl_clamp8((blk[0] >> 3) + 128);
                 }
             }
             for (int vy = 0; vy < v1; vy++) {
                 for (int hx = 0; hx < h1; hx++) {
                     jdec_decode_block_dct(d, &d->comp[1], blk);
                     int x = (int)mx * h1 + hx;
-                    if (x < 1024) tmp->row_cb[vy][x] = dbl_clamp8((blk[0] >> 3) + 128);
+                    tmp->row_cb[vy][x] = dbl_clamp8((blk[0] >> 3) + 128);
                 }
             }
             for (int vy = 0; vy < v2; vy++) {
                 for (int hx = 0; hx < h2; hx++) {
                     jdec_decode_block_dct(d, &d->comp[2], blk);
                     int x = (int)mx * h2 + hx;
-                    if (x < 1024) tmp->row_cr[vy][x] = dbl_clamp8((blk[0] >> 3) + 128);
+                    tmp->row_cr[vy][x] = dbl_clamp8((blk[0] >> 3) + 128);
                 }
             }
         }
@@ -1106,8 +1085,6 @@ static int dbl_decode_dc_rgba(struct dbl_fsys *fs, const char *path,
             int sy = (next_dy * dc_h) / dst_h;
             if (sy >= src_y1) break;
             int ry = sy - src_y0;
-            if (ry < 0) ry = 0;
-            if (ry >= v0) ry = v0 - 1;
             int cry = ry >> sh_y;
             uint32_t *out_row = dst_px + (uint32_t)next_dy * stride_px;
             for (int dx = 0; dx < dst_w; dx++) {
@@ -1115,10 +1092,7 @@ static int dbl_decode_dc_rgba(struct dbl_fsys *fs, const char *path,
                 uint32_t fx = ((uint32_t)dx * (uint32_t)dc_w * 256u) / (uint32_t)dst_w;
                 int sx0 = (int)(fx >> 8);
                 int frac = (int)(fx & 255u);
-                if (sx0 >= dc_w) sx0 = dc_w - 1;
                 int sx1 = (sx0 + 1 < dc_w) ? (sx0 + 1) : sx0;
-                if (sx0 >= 1024) sx0 = 1023;
-                if (sx1 >= 1024) sx1 = 1023;
                 int Y  = ((int)tmp->row_y[ry][sx0] * (256 - frac) + (int)tmp->row_y[ry][sx1] * frac + 128) >> 8;
                 int c0 = sx0 >> sh_x, c1 = sx1 >> sh_x;
                 int Cb = (((int)tmp->row_cb[cry][c0] * (256 - frac) + (int)tmp->row_cb[cry][c1] * frac + 128) >> 8) - 128;
