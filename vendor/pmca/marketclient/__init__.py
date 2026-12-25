@@ -4,6 +4,7 @@ from collections import namedtuple
 import json
 import posixpath
 import re
+import threading
 
 from . import constants
 from ..util import http
@@ -11,6 +12,26 @@ from .. import xpd
 
 MarketDevice = namedtuple('MarketDevice', 'deviceid, name, serial')
 MarketApp = namedtuple('MarketApp', 'id, name, img, price, date')
+
+_wsRe = re.compile(r'\s+')
+_deviceRe = re.compile(
+ r'<div class="camera-manage-box" id="(?P<deviceid>\d*?)">.*?<td class = "w104 h20">(?P<name>.*?)</td>.*?<span class="sirial-hint">Serial:(?P<serial>.*?)</span>',
+ re.DOTALL,
+)
+_appsCache = {}
+_appsCacheLock = threading.Lock()
+
+def _decodeJsonResponse(resp):
+ raw = getattr(resp, 'raw_data', None)
+ if isinstance(raw, bytes):
+  return json.loads(raw.decode('utf-8'))
+ if isinstance(raw, (bytearray, memoryview)):
+  return json.loads(bytes(raw).decode('utf-8'))
+ return json.loads(resp.data)
+
+def clearAppsCache():
+ with _appsCacheLock:
+  _appsCache.clear()
 
 def download(portalid, deviceid, appid):
  """Downloads an app from the PMCA store
@@ -24,25 +45,41 @@ def download(portalid, deviceid, appid):
 
 def getDevices(portalid):
  """Fetches the list of devices for the current user"""
- data = json.loads(http.get(constants.baseUrl + '/dialog.php?case=mycamera', cookies = {
+ data = _decodeJsonResponse(http.get(constants.baseUrl + '/dialog.php?case=mycamera', cookies = {
   'portalid': portalid,
   'localeid': constants.localeUs,
- }).data)
+ }))
  contents = data['mycamera']['contents']
- r = re.compile('<div class="camera-manage-box" id="(?P<deviceid>\d*?)">.*?<td class = "w104 h20">(?P<name>.*?)</td>.*?<span class="sirial-hint">Serial:(?P<serial>.*?)</span>', re.DOTALL)
- return [MarketDevice(**m.groupdict()) for m in r.finditer(contents)]
+ return [MarketDevice(**m.groupdict()) for m in _deviceRe.finditer(contents)]
 
-def getApps(devicename=None):
+def getApps(devicename=None, useCache=True):
  """Fetches the list of apps compatible with the given device"""
- data = json.loads(http.get(constants.baseUrl + '/api/api_all_contents.php', data = {
-  'setname': devicename or '',
+ key = devicename or ''
+ if useCache:
+  with _appsCacheLock:
+   cached = _appsCache.get(key)
+   if cached is not None:
+    return list(cached)
+ data = _decodeJsonResponse(http.get(constants.baseUrl + '/api/api_all_contents.php', data = {
+  'setname': key,
  }, headers = {
   'X-Requested-With': 'XMLHttpRequest',
  }, cookies = {
   'localeid': constants.localeUs,
- }).data)
- for app in data['contents']:
-  yield MarketApp(app['app_id'], re.sub('\s+', ' ', app['app_name']), app['appimg_url'], None if app['app_price'] == 'Free' else app['app_price'], int(app['regist_date']))
+ }))
+ apps = tuple(
+  MarketApp(
+   app['app_id'],
+   _wsRe.sub(' ', app['app_name']),
+   app['appimg_url'],
+   None if app['app_price'] == 'Free' else app['app_price'],
+   int(app['regist_date']),
+  )
+  for app in data['contents']
+ )
+ with _appsCacheLock:
+  _appsCache[key] = apps
+ return list(apps)
 
 def downloadXpd(portalid, deviceid, appid):
  """Fetches the xpd file for the given app

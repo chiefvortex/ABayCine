@@ -72,6 +72,12 @@ class BackupFile:
   self.propertyTableOffset = self.subsystemTableOffset + self.header.numSubsystems * SubsystemTableEntry.size
   if self.propertyTableOffset + self.header.numProperties * self.PropertyTableEntry.size > self.header.dataOffset:
    raise Exception('Invalid data offset')
+  self.file.seek(0)
+  self._buf = bytearray(self.file.read(self.size))
+  self._bufFile = self.file
+  self._subCache = {}
+  self._ptrCache = {}
+  self._propCache = {}
 
  def _read32(self, off):
   self.file.seek(off)
@@ -98,12 +104,30 @@ class BackupFile:
  def setId1(self, enable):
   return self._write32(0x28, 1 if enable else 0)
 
+ def _getBuf(self):
+  if self.file is not self._bufFile:
+   self.file.seek(0)
+   self._buf = bytearray(self.file.read(self.size))
+   self._bufFile = self.file
+   self._subCache.clear()
+   self._ptrCache.clear()
+   self._propCache.clear()
+  return self._buf
+
  def _readSubsystemTable(self, i):
-  if i >= self.header.numSubsystems:
+  buf = self._getBuf()
+  s = self._subCache.get(i)
+  if s is not None:
+   return s
+  if i < 0 or i >= self.header.numSubsystems:
    raise Exception('Invalid subsystem id')
-  s = SubsystemTableEntry.unpack(self.file, self.subsystemTableOffset + i * SubsystemTableEntry.size)
+  off = self.subsystemTableOffset + i * SubsystemTableEntry.size
+  if off + SubsystemTableEntry.size > len(buf):
+   raise Exception('Invalid size')
+  s = SubsystemTableEntry.tuple._make(struct.unpack_from(SubsystemTableEntry.format, buf, off))
   if s.ptr + s.numProperties > self.header.numProperties:
    raise Exception('Invalid subsystem')
+  self._subCache[i] = s
   return s
 
  def _getPropertyTableOffset(self, id):
@@ -114,13 +138,42 @@ class BackupFile:
   return self.propertyTableOffset + (subsystem.ptr + i) * self.PropertyTableEntry.size
 
  def _readPropertyTable(self, id):
-  return self.PropertyTableEntry.unpack(self.file, self._getPropertyTableOffset(id))
+  buf = self._getBuf()
+  off = self._getPropertyTableOffset(id)
+  entry = self.PropertyTableEntry
+  if off + entry.size > len(buf):
+   raise Exception('Invalid size')
+  return entry.tuple._make(struct.unpack_from(entry.format, buf, off))
 
  def _writePropertyTable(self, id, attr, ptr):
-  self.file.seek(self._getPropertyTableOffset(id))
-  self.file.write(self.PropertyTableEntry.pack(attr=attr, ptr=ptr))
+  buf = self._getBuf()
+  off = self._getPropertyTableOffset(id)
+  packed = self.PropertyTableEntry.pack(attr=attr, ptr=ptr)
+  if off + len(packed) <= len(buf):
+   buf[off:off + len(packed)] = packed
+  self._ptrCache.pop(id, None)
+  self._propCache.pop(id, None)
+  self.file.seek(off)
+  self.file.write(packed)
+
+ def getPropertyAttr(self, id):
+  off = self._getPropertyTableOffset(id)
+  entry = self.PropertyTableEntry.unpack(self.file, off)
+  if entry is None:
+   raise Exception('Invalid size')
+  buf = self._getBuf()
+  packed = self.PropertyTableEntry.pack(attr=entry.attr, ptr=entry.ptr)
+  if off + len(packed) <= len(buf) and buf[off:off + len(packed)] != packed:
+   buf[off:off + len(packed)] = packed
+   self._ptrCache.pop(id, None)
+   self._propCache.pop(id, None)
+  return entry.attr
 
  def _readProperty(self, id):
+  buf = self._getBuf()
+  cached = self._ptrCache.get(id)
+  if cached is not None:
+   return cached
   property = self._readPropertyTable(id)
   if property.ptr == 0xffffffff:
    raise Exception('Invalid property')
@@ -133,45 +186,42 @@ class BackupFile:
    raise Exception('Invalid offset')
 
   if size == 0xff:
-   op = OversizeProperty.unpack(self.file, offset)
-   size = op.size
-   maxSize = op.size
+   if offset + OversizeProperty.size > len(buf):
+    raise Exception('Invalid size')
+   (size,) = struct.unpack_from(OversizeProperty.format, buf, offset)
+   maxSize = size
    offset += OversizeProperty.size
   elif size == 0:
-   vp = VariableSizeProperty.unpack(self.file, offset)
-   size = vp.size
-   maxSize = vp.maxSize
+   if offset + VariableSizeProperty.size > len(buf):
+    raise Exception('Invalid size')
+   size, maxSize = struct.unpack_from(VariableSizeProperty.format, buf, offset)
    offset += VariableSizeProperty.size
 
-  if size > maxSize or offset + maxSize > self.size:
+  if size > maxSize or offset + maxSize > self.size or offset + maxSize > len(buf):
    raise Exception('Invalid size')
 
-  return BackupPropertyPtr(property.attr, size, maxSize, offset)
+  res = BackupPropertyPtr(property.attr, size, maxSize, offset)
+  self._ptrCache[id] = res
+  return res
 
  def getProperty(self, id):
+  buf = self._getBuf()
+  cached = self._propCache.get(id)
+  if cached is not None:
+   return cached
   p = self._readProperty(id)
-
-  self.file.seek(p.ptr)
-  data = self.file.read(p.size)
-  resetData = None
-
-  if p.attr & 0x01:# property is read only, cannot be written with Backup_write()
-   pass
-  if p.attr & 0x02:# property is protected, won't be changed by Backup_protect()
-   pass
-  if p.attr & 0x08:# callbacks are triggered when this property is written with Backup_write()
-   pass
-  if p.attr & 0x74:# property can be reset with Backup_reset()
-   self.file.seek(p.ptr + p.maxSize)
-   resetData = self.file.read(p.size)
-  if p.attr & 0x80:# property data is an array that can be read with Backup_read_setting_attr()
-   # there are ord(backupProperties[0x3e000c].data)+1 elements in the array
-   pass
-
-  return BackupProperty(p.attr, data, resetData)
+  data = bytes(buf[p.ptr:p.ptr + p.size])
+  resetData = bytes(buf[p.ptr + p.maxSize:p.ptr + p.maxSize + p.size]) if p.attr & 0x74 else None
+  res = BackupProperty(p.attr, data, resetData)
+  self._propCache[id] = res
+  return res
 
  def setProperty(self, id, data):
+  buf = self._getBuf()
   p = self._readProperty(id)
+  if len(data) == p.size:
+   buf[p.ptr:p.ptr + p.size] = data
+   self._propCache.pop(id, None)
   if len(data) != p.size:
    raise Exception('Wrong data size')
   self.file.seek(p.ptr)

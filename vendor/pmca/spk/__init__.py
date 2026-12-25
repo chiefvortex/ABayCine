@@ -79,4 +79,75 @@ def decryptData(key, encryptedData):
 def encryptData(key, data):
  """Encrypts the apk data using the specified AES key"""
  aes = AES.new(key, AES.MODE_ECB)
- return b''.join(aes.encrypt(util.pad(c, constants.paddingSize)) for c in util.chunk(data, constants.blockSize))
+ mv = memoryview(data)
+ if mv.itemsize != 1 or mv.ndim != 1:
+  mv = mv.cast('B')
+ total = len(mv)
+ if not total:
+  mv.release()
+  return b''
+ blockSize = constants.blockSize
+ padSize = constants.paddingSize
+ if blockSize <= 0 or padSize <= 0 or blockSize % padSize != 0:
+  res = b''.join(aes.encrypt(util.pad(bytes(mv[i:i + blockSize]), padSize)) for i in range(0, total, blockSize))
+  mv.release()
+  return res
+ fullChunks, tailLen = divmod(total, blockSize)
+ outChunkSize = blockSize + padSize
+ rem = tailLen % padSize
+ alignedTail = tailLen - rem
+ outSize = fullChunks * outChunkSize + (alignedTail + padSize if tailLen else 0)
+ out = bytearray(outSize)
+ outMv = memoryview(out)
+ hasOutput = True
+ fullPadEnc = None
+ if fullChunks > 0 or rem == 0:
+  fullPadPlain = bytes((padSize,)) * padSize
+  try:
+   aes.encrypt(fullPadPlain, output=outMv[:padSize])
+   fullPadEnc = bytes(outMv[:padSize])
+  except TypeError:
+   hasOutput = False
+   fullPadEnc = aes.encrypt(fullPadPlain)
+ inOff = 0
+ outOff = 0
+ for _ in range(fullChunks):
+  if hasOutput:
+   aes.encrypt(mv[inOff:inOff + blockSize], output=outMv[outOff:outOff + blockSize])
+  else:
+   try:
+    outMv[outOff:outOff + blockSize] = aes.encrypt(mv[inOff:inOff + blockSize])
+   except TypeError:
+    outMv[outOff:outOff + blockSize] = aes.encrypt(bytes(mv[inOff:inOff + blockSize]))
+  outMv[outOff + blockSize:outOff + outChunkSize] = fullPadEnc
+  inOff += blockSize
+  outOff += outChunkSize
+ if tailLen:
+  if alignedTail:
+   if hasOutput:
+    try:
+     aes.encrypt(mv[inOff:inOff + alignedTail], output=outMv[outOff:outOff + alignedTail])
+    except TypeError:
+     hasOutput = False
+   if not hasOutput:
+    try:
+     outMv[outOff:outOff + alignedTail] = aes.encrypt(mv[inOff:inOff + alignedTail])
+    except TypeError:
+     outMv[outOff:outOff + alignedTail] = aes.encrypt(bytes(mv[inOff:inOff + alignedTail]))
+   inOff += alignedTail
+   outOff += alignedTail
+  if rem == 0:
+   outMv[outOff:outOff + padSize] = fullPadEnc
+  else:
+   padLen = padSize - rem
+   lastBlock = bytes(mv[inOff:inOff + rem]) + bytes((padLen,)) * padLen
+   if hasOutput:
+    try:
+     aes.encrypt(lastBlock, output=outMv[outOff:outOff + padSize])
+    except TypeError:
+     hasOutput = False
+   if not hasOutput:
+    outMv[outOff:outOff + padSize] = aes.encrypt(lastBlock)
+ outMv.release()
+ mv.release()
+ return bytes(out)
