@@ -16,6 +16,7 @@ import time
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _CANDS = [
     os.environ.get('PMCA_ROOT'),
+    _HERE,
     os.path.join(_HERE, '..', 'ref_a7c2_fl23', 'a7c2_fl23_preview'),
     os.path.join(_HERE, 'vendor'),
 ]
