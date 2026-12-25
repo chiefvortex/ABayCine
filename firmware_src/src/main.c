@@ -343,6 +343,7 @@ static void teardown_runtime(struct cine_app *app) {
     if (!app->attached) return;
     if (app->ticker_layer) ((bool_fn)FN_LAYER_SET_ACTIVE)(app->ticker_layer, 0);
     ((bool_fn)FN_WGT_SET_ANIMATE)(app->ticker_buf, 0);
+    cine_lp_teardown(app);
     ui_teardown(&app->ui);
     if (app->orig_ticker_vptr) *(uintptr_t **)app->ticker_buf = (uintptr_t *)app->orig_ticker_vptr;
     ((unary_fn)FN_WIDGET_DTOR)(app->ticker_buf);

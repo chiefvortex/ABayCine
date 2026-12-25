@@ -197,7 +197,26 @@ static void zsd_zero(void *dst, uint32_t n) {
 static void zsd_copy(void *dst, const void *src, uint32_t n) {
     uint8_t *d = (uint8_t *)dst;
     const uint8_t *s = (const uint8_t *)src;
-    for (uint32_t i = 0; i < n; i++) d[i] = s[i];
+    uint32_t i = 0u;
+    if ((((uintptr_t)d | (uintptr_t)s) & 3u) == 0u) {
+        uint32_t *dw = (uint32_t *)(void *)d;
+        const uint32_t *sw = (const uint32_t *)(const void *)s;
+        for (; i + 16u <= n; i += 16u) {
+            uint32_t w0 = sw[0], w1 = sw[1], w2 = sw[2], w3 = sw[3];
+            dw[0] = w0; dw[1] = w1; dw[2] = w2; dw[3] = w3;
+            dw += 4;
+            sw += 4;
+            __asm__ volatile("" : "+r"(dw), "+r"(sw));
+        }
+        for (; i + 4u <= n; i += 4u) {
+            *dw++ = *sw++;
+            __asm__ volatile("" : "+r"(dw));
+        }
+    }
+    for (; i < n; i++) {
+        d[i] = s[i];
+        __asm__ volatile("" : "+r"(d));
+    }
 }
 
 static int zsd_eq_bytes(const void *a, const void *b, uint32_t n) {
@@ -730,11 +749,11 @@ static uint32_t zsd_find_lib_base(const char *suffix, uint8_t *page_buf) {
     int fd = (int)zsd_sc3(ZSD_NR_OPEN, (long)(uintptr_t)"/proc/self/maps",
                           ZSD_O_RDONLY | ZSD_O_NOFOLLOW, 0);
     if (fd < 0) return 0u;
-    char *line = (char *)(page_buf + 512u);
+    char *line = (char *)(page_buf + 3584u);
     int lp = 0;
     uint32_t found = 0u;
     while (!found) {
-        long n = zsd_sc3(ZSD_NR_READ, fd, (long)(uintptr_t)page_buf, 512);
+        long n = zsd_sc3(ZSD_NR_READ, fd, (long)(uintptr_t)page_buf, 3584);
         if (n == -4 || n == -11) continue;
         if (n <= 0) break;
         for (long i = 0; i < n && !found; i++) {
@@ -837,6 +856,30 @@ static void zsd_build_fsys_path(char *dst, int cap, char drv, const char *name) 
     dst[p] = '\0';
 }
 
+static int zsd_scan_fsys(struct zvc_sd_ctx *ctx);
+static int zvc_sd_scan(struct zvc_sd_ctx *ctx);
+
+__attribute__((noinline, unused))
+static int zvc_sd_scan_cached(struct zvc_sd_ctx *ctx, struct zvc_fsys_api *cache) {
+    if (!ctx) return 0;
+    if (!cache) return zvc_sd_scan(ctx);
+    zsd_zero(ctx, sizeof(*ctx));
+    ctx->blk_dev_idx = -1;
+    if (cache->base != 0u) {
+        ctx->fsys = *cache;
+    }
+    if (zsd_scan_fsys(ctx) >= 0) {
+        *cache = ctx->fsys;
+        return ctx->pack_count;
+    }
+    zsd_zero(cache, sizeof(*cache));
+    int rc = zvc_sd_scan(ctx);
+    if (ctx->fsys.base != 0u) {
+        *cache = ctx->fsys;
+    }
+    return rc;
+}
+
 __attribute__((noinline))
 static int zsd_scan_fsys(struct zvc_sd_ctx *ctx) {
     int res_rc = zsd_fsys_resolve(&ctx->fsys);
@@ -851,10 +894,10 @@ static int zsd_scan_fsys(struct zvc_sd_ctx *ctx) {
         return 0;
     }
 
-    uint8_t *dta = (uint8_t *)zsd_mmap_anon(4096u);
-    if (!dta) {
-        ctx->diag_code = 0xE10000FFu;
-        return 0;
+    uint8_t dta[2096] __attribute__((aligned(8)));
+    for (uint32_t zi = 0u; zi < sizeof(dta); zi += 4u) {
+        *(uint32_t *)(void *)(dta + zi) = 0u;
+        __asm__ volatile("" : "+r"(zi));
     }
 
     uint32_t last_ff_rc = 0u;
@@ -903,7 +946,6 @@ static int zsd_scan_fsys(struct zvc_sd_ctx *ctx) {
             rc = ctx->fsys.find_next(dta);
         }
     }
-    zsd_munmap_anon(dta, 4096u);
 
     if (ctx->pack_count > 0) {
         ctx->diag_code = 0xE4000000u | ((uint32_t)ctx->pack_count & 0xffffu);

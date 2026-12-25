@@ -91,68 +91,124 @@ static const uint32_t kTableAFhd120[2] = {
 
 static copy_from_user_fn g_copy_from_user = 0;
 static uint32_t g_t14_rt_ntsc = 0;
+static int g_t14_scanned = 0;
 static int g_t14_derived_patched = 0;
 
-static inline void clean_dcache_addr(uint32_t addr) {
-    uint32_t line = addr & ~31u;
-    __asm__ volatile(
-        "mcr p15, 0, %0, c7, c10, 1\n\t"
-        "dsb\n\t"
-        : : "r"(line) : "memory"
-    );
+static inline volatile uint8_t *venc_u8(uint32_t addr) {
+    return (volatile uint8_t *)(uintptr_t)addr;
 }
 
-static inline void write_u8_clean(uint32_t addr, uint8_t val) {
-    *(volatile uint8_t *)addr = val;
-    clean_dcache_addr(addr);
+static inline volatile uint16_t *venc_u16(uint32_t addr) {
+    return (volatile uint16_t *)(uintptr_t)addr;
 }
 
-static inline void write_u16_clean(uint32_t addr, uint16_t val) {
-    *(volatile uint16_t *)addr = val;
-    clean_dcache_addr(addr);
+static inline volatile uint32_t *venc_u32(uint32_t addr) {
+    return (volatile uint32_t *)(uintptr_t)addr;
 }
 
-static inline void write_u32_clean(uint32_t addr, uint32_t val) {
-    *(volatile uint32_t *)addr = val;
-    clean_dcache_addr(addr);
+static inline void dcache_clean_line_mcr(uint32_t line) {
+    __asm__ volatile("mcr p15, 0, %0, c7, c10, 1" : : "r"(line) : "memory");
+}
+
+static inline void dcache_dsb_barrier(void) {
+    __asm__ volatile("dsb" : : : "memory");
+}
+
+#define DCACHE_BATCH_CAP 128u
+
+struct dcache_batch {
+    uint32_t count;
+    uint32_t dirty;
+    uint32_t lines[DCACHE_BATCH_CAP];
+};
+
+static void dcache_batch_mark(struct dcache_batch *b, uint32_t addr, uint32_t width) {
+    uint32_t first = addr & ~31u;
+    uint32_t last = (addr + (width ? (width - 1u) : 0u)) & ~31u;
+    for (uint32_t line = first; ; line += 32u) {
+        int seen = 0;
+        for (uint32_t i = 0u; i < b->count; i++) {
+            if (b->lines[i] == line) { seen = 1; break; }
+        }
+        if (!seen) {
+            if (b->count >= DCACHE_BATCH_CAP) {
+                for (uint32_t i = 0u; i < b->count; i++) {
+                    dcache_clean_line_mcr(b->lines[i]);
+                }
+                b->count = 0u;
+            }
+            b->lines[b->count++] = line;
+            b->dirty = 1u;
+        }
+        if (line == last) break;
+    }
+}
+
+static void dcache_batch_flush(struct dcache_batch *b) {
+    if (!b->count && !b->dirty) return;
+    for (uint32_t i = 0u; i < b->count; i++) {
+        dcache_clean_line_mcr(b->lines[i]);
+    }
+    b->count = 0u;
+    b->dirty = 0u;
+    dcache_dsb_barrier();
+}
+
+static inline void write_u8_batched(struct dcache_batch *b, uint32_t addr, uint8_t val) {
+    *venc_u8(addr) = val;
+    dcache_batch_mark(b, addr, 1u);
+}
+
+static inline void write_u16_batched(struct dcache_batch *b, uint32_t addr, uint16_t val) {
+    *venc_u16(addr) = val;
+    dcache_batch_mark(b, addr, 2u);
+}
+
+static inline void write_u32_batched(struct dcache_batch *b, uint32_t addr, uint32_t val) {
+    *venc_u32(addr) = val;
+    dcache_batch_mark(b, addr, 4u);
 }
 
 static int verify_avcam_boot(void) {
-    if (*(volatile uint32_t *)AVCAM_MAGIC_ADDR != AVCAM_MAGIC_ORIL) return 0;
+    if (*venc_u32(AVCAM_MAGIC_ADDR) != AVCAM_MAGIC_ORIL) return 0;
     for (int i = 0; i < 3; i++) {
-        if (*(volatile uint32_t *)(kVenc4k100m[i] + VENC_OFF_WH) != VENC_WH_4K) return 0;
+        if (*venc_u32(kVenc4k100m[i] + VENC_OFF_WH) != VENC_WH_4K) return 0;
     }
     return 1;
 }
 
 static int verify_avcam_live(void) {
-    return (*(volatile uint32_t *)AVCAM_MAGIC_ADDR == AVCAM_MAGIC_ORIL);
+    return (*venc_u32(AVCAM_MAGIC_ADDR) == AVCAM_MAGIC_ORIL);
 }
 
-static void write_venc_hrd(uint32_t base, uint32_t raw_br, uint8_t c1, uint8_t c2) {
-    write_u32_clean(base + VENC_OFF_BR, raw_br);
-    write_u8_clean(base + VENC_OFF_C1, c1);
-    write_u8_clean(base + VENC_OFF_C2, c2);
+static void write_venc_hrd(struct dcache_batch *b, uint32_t base, uint32_t raw_br, uint8_t c1, uint8_t c2) {
+    write_u32_batched(b, base + VENC_OFF_BR, raw_br);
+    write_u8_batched(b, base + VENC_OFF_C1, c1);
+    write_u8_batched(b, base + VENC_OFF_C2, c2);
 }
 
 static void apply_bitrate(int mode) {
     if (!verify_avcam_live()) return;
+    struct dcache_batch b;
+    b.count = 0u;
+    b.dirty = 0u;
     if (mode == 1) {
         /* High: 4K 150M | HD 24-60p 100M | HD 120p 150M */
-        for (int i = 0; i < 3; i++) write_venc_hrd(kVenc4k100m[i], VENC_BR_150M, 0x08u, 0x06u);
-        for (int i = 0; i < 5; i++) write_venc_hrd(kVencFhd50[i],  VENC_BR_100M, 0x07u, 0x05u);
-        for (int i = 0; i < 2; i++) write_venc_hrd(kVencFhd120[i], VENC_BR_150M, 0x08u, 0x06u);
+        for (int i = 0; i < 3; i++) write_venc_hrd(&b, kVenc4k100m[i], VENC_BR_150M, 0x08u, 0x06u);
+        for (int i = 0; i < 5; i++) write_venc_hrd(&b, kVencFhd50[i],  VENC_BR_100M, 0x07u, 0x05u);
+        for (int i = 0; i < 2; i++) write_venc_hrd(&b, kVencFhd120[i], VENC_BR_150M, 0x08u, 0x06u);
     } else if (mode == 2) {
         /* Max: 4K 200M | HD 24-60p 194M | HD 120p 200M */
-        for (int i = 0; i < 3; i++) write_venc_hrd(kVenc4k100m[i], VENC_BR_200M, 0x08u, 0x06u);
-        for (int i = 0; i < 5; i++) write_venc_hrd(kVencFhd50[i],  VENC_BR_194M, 0x08u, 0x06u);
-        for (int i = 0; i < 2; i++) write_venc_hrd(kVencFhd120[i], VENC_BR_200M, 0x08u, 0x06u);
+        for (int i = 0; i < 3; i++) write_venc_hrd(&b, kVenc4k100m[i], VENC_BR_200M, 0x08u, 0x06u);
+        for (int i = 0; i < 5; i++) write_venc_hrd(&b, kVencFhd50[i],  VENC_BR_194M, 0x08u, 0x06u);
+        for (int i = 0; i < 2; i++) write_venc_hrd(&b, kVencFhd120[i], VENC_BR_200M, 0x08u, 0x06u);
     } else {
         /* Stock: 4K 100M | HD 24-60p 50M | HD 120p 100M */
-        for (int i = 0; i < 3; i++) write_venc_hrd(kVenc4k100m[i], VENC_BR_100M, 0x07u, 0x05u);
-        for (int i = 0; i < 5; i++) write_venc_hrd(kVencFhd50[i],  VENC_BR_50M,  0x06u, 0x04u);
-        for (int i = 0; i < 2; i++) write_venc_hrd(kVencFhd120[i], VENC_BR_100M, 0x07u, 0x05u);
+        for (int i = 0; i < 3; i++) write_venc_hrd(&b, kVenc4k100m[i], VENC_BR_100M, 0x07u, 0x05u);
+        for (int i = 0; i < 5; i++) write_venc_hrd(&b, kVencFhd50[i],  VENC_BR_50M,  0x06u, 0x04u);
+        for (int i = 0; i < 2; i++) write_venc_hrd(&b, kVencFhd120[i], VENC_BR_100M, 0x07u, 0x05u);
     }
+    dcache_batch_flush(&b);
 }
 
 /* Switch XAVC S presets between Stock 4:2:0 and High 4:2:2 10-bit coded (Profile 122).
@@ -162,21 +218,24 @@ static void apply_bitrate(int mode) {
  */
 static void apply_chroma_422(int mode) {
     if (!verify_avcam_live()) return;
+    struct dcache_batch b;
+    b.count = 0u;
+    b.dirty = 0u;
     int en_hd = (mode >= 1);
     int en_4k = (mode >= 2);
 
     /* 4K 30p/24p/25p 100M (L5.1 = 0x33) */
     for (int i = 0; i < 3; i++) {
         if (en_4k) {
-            write_u32_clean(kVenc4k100m[i] + VENC_OFF_PLC, 0x02337a01u); /* 01 7a 33 02 */
-            write_u32_clean(kVenc4k100m[i] + VENC_OFF_FLG, 0x00060401u); /* 01 04 06 00 */
-            write_u32_clean(kTableA4k100m[i] + 0x04u,      0x03010201u); /* 01 02 01 03 */
-            write_u32_clean(kTableA4k100m[i] + 0x08u,      0x01000604u); /* 04 06 00 01 */
+            write_u32_batched(&b, kVenc4k100m[i] + VENC_OFF_PLC, 0x02337a01u); /* 01 7a 33 02 */
+            write_u32_batched(&b, kVenc4k100m[i] + VENC_OFF_FLG, 0x00060401u); /* 01 04 06 00 */
+            write_u32_batched(&b, kTableA4k100m[i] + 0x04u,      0x03010201u); /* 01 02 01 03 */
+            write_u32_batched(&b, kTableA4k100m[i] + 0x08u,      0x01000604u); /* 04 06 00 01 */
         } else {
-            write_u32_clean(kVenc4k100m[i] + VENC_OFF_PLC, 0x01336401u); /* 01 64 33 01 */
-            write_u32_clean(kVenc4k100m[i] + VENC_OFF_FLG, 0x00070500u); /* 00 05 07 00 */
-            write_u32_clean(kTableA4k100m[i] + 0x04u,      0x03010100u); /* 00 01 01 03 */
-            write_u32_clean(kTableA4k100m[i] + 0x08u,      0x01000705u); /* 05 07 00 01 */
+            write_u32_batched(&b, kVenc4k100m[i] + VENC_OFF_PLC, 0x01336401u); /* 01 64 33 01 */
+            write_u32_batched(&b, kVenc4k100m[i] + VENC_OFF_FLG, 0x00070500u); /* 00 05 07 00 */
+            write_u32_batched(&b, kTableA4k100m[i] + 0x04u,      0x03010100u); /* 00 01 01 03 */
+            write_u32_batched(&b, kTableA4k100m[i] + 0x08u,      0x01000705u); /* 05 07 00 01 */
         }
     }
 
@@ -184,59 +243,63 @@ static void apply_chroma_422(int mode) {
     for (int i = 0; i < 5; i++) {
         uint32_t lvl = (i < 2) ? 0x2au : 0x29u; /* L4.2 for 60p/50p, L4.1 for 30p/24p/25p */
         if (en_hd) {
-            write_u32_clean(kVencFhd50[i] + VENC_OFF_PLC, (0x02u << 24) | (lvl << 16) | (0x7au << 8) | 0x01u);
-            write_u32_clean(kVencFhd50[i] + VENC_OFF_FLG, 0x00060401u); /* 01 04 06 00 */
-            write_u32_clean(kTableAFhd50[i] + 0x04u,      0x03010201u); /* 01 02 01 03 */
-            write_u32_clean(kTableAFhd50[i] + 0x08u,      0x01000604u); /* 04 06 00 01 */
+            write_u32_batched(&b, kVencFhd50[i] + VENC_OFF_PLC, (0x02u << 24) | (lvl << 16) | (0x7au << 8) | 0x01u);
+            write_u32_batched(&b, kVencFhd50[i] + VENC_OFF_FLG, 0x00060401u); /* 01 04 06 00 */
+            write_u32_batched(&b, kTableAFhd50[i] + 0x04u,      0x03010201u); /* 01 02 01 03 */
+            write_u32_batched(&b, kTableAFhd50[i] + 0x08u,      0x01000604u); /* 04 06 00 01 */
         } else {
-            write_u32_clean(kVencFhd50[i] + VENC_OFF_PLC, (0x01u << 24) | (lvl << 16) | (0x64u << 8) | 0x01u);
-            write_u32_clean(kVencFhd50[i] + VENC_OFF_FLG, 0x00070500u); /* 00 05 07 00 */
-            write_u32_clean(kTableAFhd50[i] + 0x04u,      0x03010100u); /* 00 01 01 03 */
-            write_u32_clean(kTableAFhd50[i] + 0x08u,      0x01000705u); /* 05 07 00 01 */
+            write_u32_batched(&b, kVencFhd50[i] + VENC_OFF_PLC, (0x01u << 24) | (lvl << 16) | (0x64u << 8) | 0x01u);
+            write_u32_batched(&b, kVencFhd50[i] + VENC_OFF_FLG, 0x00070500u); /* 00 05 07 00 */
+            write_u32_batched(&b, kTableAFhd50[i] + 0x04u,      0x03010100u); /* 00 01 01 03 */
+            write_u32_batched(&b, kTableAFhd50[i] + 0x08u,      0x01000705u); /* 05 07 00 01 */
         }
     }
 
     /* HD 120p/100p 100M (L5.1 = 0x33) */
     for (int i = 0; i < 2; i++) {
         if (en_hd) {
-            write_u32_clean(kVencFhd120[i] + VENC_OFF_PLC, 0x02337a01u); /* 01 7a 33 02 */
-            write_u32_clean(kVencFhd120[i] + VENC_OFF_FLG, 0x00060001u); /* 01 00 06 00 */
-            write_u32_clean(kTableAFhd120[i] + 0x04u,      0x02010201u); /* 01 02 01 02 */
-            write_u32_clean(kTableAFhd120[i] + 0x08u,      0x01000600u); /* 00 06 00 01 */
+            write_u32_batched(&b, kVencFhd120[i] + VENC_OFF_PLC, 0x02337a01u); /* 01 7a 33 02 */
+            write_u32_batched(&b, kVencFhd120[i] + VENC_OFF_FLG, 0x00060001u); /* 01 00 06 00 */
+            write_u32_batched(&b, kTableAFhd120[i] + 0x04u,      0x02010201u); /* 01 02 01 02 */
+            write_u32_batched(&b, kTableAFhd120[i] + 0x08u,      0x01000600u); /* 00 06 00 01 */
         } else {
-            write_u32_clean(kVencFhd120[i] + VENC_OFF_PLC, 0x01336401u); /* 01 64 33 01 */
-            write_u32_clean(kVencFhd120[i] + VENC_OFF_FLG, 0x00070100u); /* 00 01 07 00 */
-            write_u32_clean(kTableAFhd120[i] + 0x04u,      0x02010100u); /* 00 01 01 02 */
-            write_u32_clean(kTableAFhd120[i] + 0x08u,      0x01000701u); /* 01 07 00 01 */
+            write_u32_batched(&b, kVencFhd120[i] + VENC_OFF_PLC, 0x01336401u); /* 01 64 33 01 */
+            write_u32_batched(&b, kVencFhd120[i] + VENC_OFF_FLG, 0x00070100u); /* 00 01 07 00 */
+            write_u32_batched(&b, kTableAFhd120[i] + 0x04u,      0x02010100u); /* 00 01 01 02 */
+            write_u32_batched(&b, kTableAFhd120[i] + 0x08u,      0x01000701u); /* 01 07 00 01 */
         }
     }
+    dcache_batch_flush(&b);
 }
 
 static uint32_t find_t14_rt_ntsc(void) {
-    if (g_t14_rt_ntsc) return g_t14_rt_ntsc;
+    if (g_t14_rt_ntsc || g_t14_scanned) return g_t14_rt_ntsc;
+    if (!verify_avcam_live()) return 0u;
     for (uint32_t a = 0x64180080u; a < 0x642e0000u; a += 4u) {
-        if (*(volatile uint32_t *)a == 0x00000344u &&
-            *(volatile uint32_t *)(a + 4u) == 0x000006b6u &&
-            *(volatile uint32_t *)(a + 8u) == 0x00000000u &&
-            *(volatile uint32_t *)(a + 12u) == 0x00000514u &&
-            *(volatile uint32_t *)(a - 0x78u) == 0x000001c7u) {
+        if (*venc_u32(a) == 0x00000344u &&
+            *venc_u32(a + 4u) == 0x000006b6u &&
+            *venc_u32(a + 8u) == 0x00000000u &&
+            *venc_u32(a + 12u) == 0x00000514u &&
+            *venc_u32(a - 0x78u) == 0x000001c7u) {
             g_t14_rt_ntsc = a;
+            g_t14_scanned = 1;
             return a;
         }
     }
-    return 0;
+    if (verify_avcam_live()) g_t14_scanned = 1;
+    return 0u;
 }
 
 static uint32_t read_og_unit(const og_unit_t *u) {
-    if (u->width == 1u) return (uint32_t)(*(volatile uint8_t *)u->va);
-    if (u->width == 2u) return (uint32_t)(*(volatile uint16_t *)u->va);
-    return *(volatile uint32_t *)u->va;
+    if (u->width == 1u) return (uint32_t)(*venc_u8(u->va));
+    if (u->width == 2u) return (uint32_t)(*venc_u16(u->va));
+    return *venc_u32(u->va);
 }
 
-static void write_og_unit(const og_unit_t *u, uint32_t val) {
-    if (u->width == 1u) write_u8_clean(u->va, (uint8_t)val);
-    else if (u->width == 2u) write_u16_clean(u->va, (uint16_t)val);
-    else write_u32_clean(u->va, val);
+static void write_og_unit(struct dcache_batch *b, const og_unit_t *u, uint32_t val) {
+    if (u->width == 1u) write_u8_batched(b, u->va, (uint8_t)val);
+    else if (u->width == 2u) write_u16_batched(b, u->va, (uint16_t)val);
+    else write_u32_batched(b, u->va, val);
 }
 
 /* Open Gate 3:2 (R726, 4K 24p NTSC): 100% fail-closed byte-verified apply/restore */
@@ -251,32 +314,37 @@ static void apply_opengate_r726(int enable) {
         }
     }
 
+    struct dcache_batch b;
+    b.count = 0u;
+    b.dirty = 0u;
     if (enable) {
         uint32_t t14 = find_t14_rt_ntsc();
         for (uint32_t i = 0; i < OG_R726_N_UNITS; i++) {
-            write_og_unit(&kOgR726Units[i], kOgR726Units[i].target);
+            write_og_unit(&b, &kOgR726Units[i], kOgR726Units[i].target);
         }
         if (t14) {
-            write_u32_clean(t14,      0x000002d6u);
-            write_u32_clean(t14 + 4u, 0x000007eeu);
-            if (*(volatile uint8_t *)(t14 + 0xde4u) == 0x26u) {
-                write_u8_clean(t14 + 0xde4u, 0x21u);
+            write_u32_batched(&b, t14,      0x000002d6u);
+            write_u32_batched(&b, t14 + 4u, 0x000007eeu);
+            if (*venc_u8(t14 + 0xde4u) == 0x26u) {
+                write_u8_batched(&b, t14 + 0xde4u, 0x21u);
                 g_t14_derived_patched = 1;
             }
         }
+        dcache_batch_flush(&b);
         printk("cine_venc: OpenGate R726 ON (218u, t14=%x, der=%d)\n", t14, g_t14_derived_patched);
     } else {
         if (g_t14_rt_ntsc) {
-            if (g_t14_derived_patched && *(volatile uint8_t *)(g_t14_rt_ntsc + 0xde4u) == 0x21u) {
-                write_u8_clean(g_t14_rt_ntsc + 0xde4u, 0x26u);
+            if (g_t14_derived_patched && *venc_u8(g_t14_rt_ntsc + 0xde4u) == 0x21u) {
+                write_u8_batched(&b, g_t14_rt_ntsc + 0xde4u, 0x26u);
             }
             g_t14_derived_patched = 0;
-            write_u32_clean(g_t14_rt_ntsc,      0x00000344u);
-            write_u32_clean(g_t14_rt_ntsc + 4u, 0x000006b6u);
+            write_u32_batched(&b, g_t14_rt_ntsc,      0x00000344u);
+            write_u32_batched(&b, g_t14_rt_ntsc + 4u, 0x000006b6u);
         }
         for (int i = (int)OG_R726_N_UNITS - 1; i >= 0; i--) {
-            write_og_unit(&kOgR726Units[i], kOgR726Units[i].stock);
+            write_og_unit(&b, &kOgR726Units[i], kOgR726Units[i].stock);
         }
+        dcache_batch_flush(&b);
         printk("cine_venc: OpenGate R726 OFF\n");
     }
 }
@@ -320,7 +388,13 @@ struct min_fops {
 
 static uintptr_t g_zvc_catalog = 0u;
 static uintptr_t g_zvc_grdy    = 0u;
-static uint8_t   g_lut_stage[ZVC_PKT_BYTES];
+static int       g_lut_last_valid = 0;
+static uint8_t   g_lut_stage[ZVC_PKT_BYTES] __attribute__((aligned(4)));
+static uint8_t   g_lut_last[ZVC_PKT_BYTES]  __attribute__((aligned(4)));
+
+static inline void lut_dsb_sy(void) {
+    __asm__ volatile ("dsb sy" ::: "memory");
+}
 
 static int find_zvc_ptrs(void) {
     if (g_zvc_catalog && g_zvc_grdy) return 1;
@@ -346,15 +420,74 @@ static long cine_lut_write(void *file, const char *ubuf, unsigned long count, lo
     uint8_t *dst_cat0 = (uint8_t *)g_zvc_catalog;
     uint8_t *dst_cat1 = (uint8_t *)(g_zvc_catalog + ZVC_PKT_BYTES);
     uint8_t *dst_grdy = (uint8_t *)g_zvc_grdy;
-    for (unsigned int i = 0u; i < ZVC_PKT_BYTES; i++) {
-        dst_cat0[i] = g_lut_stage[i];
-        dst_cat1[i] = g_lut_stage[i];
+
+    if (((g_zvc_catalog | g_zvc_grdy) & 3u) == 0u) {
+        uint32_t *cat0 = (uint32_t *)(void *)dst_cat0;
+        uint32_t *cat1 = (uint32_t *)(void *)dst_cat1;
+        uint32_t *grdy = (uint32_t *)(void *)dst_grdy;
+        const uint32_t *stg = (const uint32_t *)(const void *)g_lut_stage;
+        uint32_t *lst = (uint32_t *)(void *)g_lut_last;
+
+        if (g_lut_last_valid && cat0[0] == 0u && cat1[0] == 1u) {
+            int same = 1;
+            for (unsigned int i = 1u; i < (ZVC_PKT_BYTES / 4u); i++) {
+                uint32_t w = stg[i];
+                if (w != lst[i] || cat0[i] != w || cat1[i] != w) {
+                    same = 0;
+                    break;
+                }
+            }
+            if (same) return (long)ZVC_PKT_BYTES;
+        }
+
+        cat0[0] = 0u;
+        cat1[0] = 1u;
+        lst[0]  = stg[0];
+        for (unsigned int i = 1u; i < (ZVC_PKT_BYTES / 4u); i++) {
+            uint32_t w = stg[i];
+            cat0[i] = w;
+            cat1[i] = w;
+            lst[i]  = w;
+            __asm__ volatile("" : "+r"(i));
+        }
+        for (unsigned int i = 0u; i < 9u; i++) {
+            grdy[i] = 0u;
+            __asm__ volatile("" : "+r"(i));
+        }
+    } else {
+        if (g_lut_last_valid &&
+            dst_cat0[0] == 0u && dst_cat0[1] == 0u && dst_cat0[2] == 0u && dst_cat0[3] == 0u &&
+            dst_cat1[0] == 1u && dst_cat1[1] == 0u && dst_cat1[2] == 0u && dst_cat1[3] == 0u) {
+            int same = 1;
+            for (unsigned int i = 4u; i < ZVC_PKT_BYTES; i++) {
+                uint8_t b = g_lut_stage[i];
+                if (b != g_lut_last[i] || dst_cat0[i] != b || dst_cat1[i] != b) {
+                    same = 0;
+                    break;
+                }
+            }
+            if (same) return (long)ZVC_PKT_BYTES;
+        }
+        for (unsigned int i = 0u; i < 4u; i++) {
+            g_lut_last[i] = g_lut_stage[i];
+            __asm__ volatile("" : "+r"(i));
+        }
+        dst_cat0[0] = 0u; dst_cat0[1] = 0u; dst_cat0[2] = 0u; dst_cat0[3] = 0u;
+        dst_cat1[0] = 1u; dst_cat1[1] = 0u; dst_cat1[2] = 0u; dst_cat1[3] = 0u;
+        for (unsigned int i = 4u; i < ZVC_PKT_BYTES; i++) {
+            uint8_t b = g_lut_stage[i];
+            dst_cat0[i] = b;
+            dst_cat1[i] = b;
+            g_lut_last[i] = b;
+            __asm__ volatile("" : "+r"(i));
+        }
+        for (unsigned int i = 0u; i < 36u; i++) {
+            dst_grdy[i] = 0u;
+            __asm__ volatile("" : "+r"(i));
+        }
     }
-    /* Keep slot_idx header consistent: slot 0 for cat[0], slot 1 for cat[1] */
-    dst_cat0[0] = 0u; dst_cat0[1] = 0u; dst_cat0[2] = 0u; dst_cat0[3] = 0u;
-    dst_cat1[0] = 1u; dst_cat1[1] = 0u; dst_cat1[2] = 0u; dst_cat1[3] = 0u;
-    for (unsigned int i = 0u; i < 36u; i++) dst_grdy[i] = 0u;
-    __asm__ volatile ("dsb sy" ::: "memory");
+    g_lut_last_valid = 1;
+    lut_dsb_sy();
     return (long)ZVC_PKT_BYTES;
 }
 
