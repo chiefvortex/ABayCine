@@ -62,14 +62,24 @@ def dumpContainer(encryptedKey, encryptedData):
  """Builds an spk file from the encrypted key and data specified"""
  return SpkHeader.pack(magic=spkHeaderMagic, keyOffset=0) + SpkKeyHeader.pack(keySize=len(encryptedKey)) + encryptedKey + encryptedData
 
-def decryptKey(encryptedKey):
- """Decrypts an RSA-encrypted key"""
+_decryptedSampleKey = None
+
+def _decryptRsaKey(encryptedKey):
  rsa = RSA.construct((constants.rsaModulus, constants.rsaExponent))
  try:
   return rsa.encrypt(encryptedKey, 0)[0]
  except NotImplementedError:
   # pycryptodome
   return long_to_bytes(rsa._encrypt(bytes_to_long(encryptedKey)))
+
+def decryptKey(encryptedKey):
+ """Decrypts an RSA-encrypted key"""
+ global _decryptedSampleKey
+ if encryptedKey == constants.sampleSpkKey:
+  if _decryptedSampleKey is None:
+   _decryptedSampleKey = _decryptRsaKey(encryptedKey)
+  return _decryptedSampleKey
+ return _decryptRsaKey(encryptedKey)
 
 def decryptData(key, encryptedData):
  """Decrypts the apk data using the specified AES key"""

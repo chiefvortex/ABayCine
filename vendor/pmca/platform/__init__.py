@@ -61,6 +61,11 @@ class CameraShell(Shell):
   return open(fn, 'wb')
 
  def _parseHexData(self, data):
+  if '"' not in data and "'" not in data and '\\' not in data:
+   tokens = data.split()
+   if not tokens:
+    raise ValueError('Not enough arguments provided')
+   return bytes(bytearray([int(tok, 16) for tok in tokens]))
   value = []
   parser = ArgParser(data)
   if not parser.available():

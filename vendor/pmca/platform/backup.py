@@ -47,9 +47,12 @@ class CompoundBackupProp(BaseBackupProp):
  def write(self, data):
   if len(data) != self.size:
    raise Exception('Wrong size')
+  mv = memoryview(data)
+  off = 0
   for prop in self._props:
-   prop.write(data[:prop.size])
-   data = data[prop.size:]
+   end = off + prop.size
+   prop.write(bytes(mv[off:end]))
+   off = end
 
 
 class BackupDataInterface(abc.ABC):
@@ -69,14 +72,32 @@ class BackupDataInterface(abc.ABC):
 class BackupPlatformDataInterface(BackupDataInterface):
  def __init__(self, backend):
   self.backend = backend
+  self._backup_cache = None
+  self._backup_cache_failed = False
 
  def getRegion(self):
   return self.backend.getBackupStatus()[0x14:].decode('latin1').rstrip('\0')
 
  def readProp(self, id):
+  if self._backup_cache is None and not self._backup_cache_failed:
+   get_data = getattr(self.backend, 'getBackupData', None)
+   if get_data is None:
+    self._backup_cache_failed = True
+   else:
+    try:
+     self._backup_cache = BackupFile(io.BytesIO(get_data()))
+    except Exception:
+     self._backup_cache_failed = True
+  if self._backup_cache is not None:
+   try:
+    return self._backup_cache.getProperty(id).data
+   except Exception:
+    pass
   return self.backend.readBackup(id)
 
  def writeProp(self, id, data):
+  self._backup_cache = None
+  self._backup_cache_failed = False
   self.backend.writeBackup(id, data)
 
 
@@ -142,21 +163,31 @@ class BackupPatchDataInterface(BackupPlatformFileDataInterface):
   if not self.patch:
    return
 
+  changed = False
   patchAttr = {}
   for id, data in self.patch.items():
    p = self.backup.getProperty(id)
-   if p.data != data and p.attr & 1:
+   if p.data == data:
+    continue
+   changed = True
+   if p.attr & 1:
     patchAttr[id] = p.attr
     self.backup.setPropertyAttr(id, p.attr & ~1)
    self.backup.setProperty(id, data)
 
-  try:
-   super(BackupPatchDataInterface, self).apply()
-  finally:
-   if patchAttr:
+  if not changed:
+   return
+
+  if patchAttr:
+   try:
+    self.updateChecksum()
+    self.backend.setBackupData(self.file.getvalue())
+   finally:
     for id, attr in patchAttr.items():
      self.backup.setPropertyAttr(id, attr)
     super(BackupPatchDataInterface, self).apply()
+  else:
+   super(BackupPatchDataInterface, self).apply()
 
 
 class BackupInterface:
