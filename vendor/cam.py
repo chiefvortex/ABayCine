@@ -483,7 +483,16 @@ def cmd_put(local, remote):
 
 
 def cmd_rm(remote):
-    st, _ = C().delete_file(remote)
+    if remote.startswith('/tmp/jiritsu/'):
+        st, _ = C().delete_file(remote)
+    else:
+        resp, _ = C().file_delete(remote)
+        if resp == 128:
+            import shlex
+            code, _ = sh(f'busybox rm -f {shlex.quote(remote)}')
+            st = 0 if code == 0 else ('exit', code)
+        else:
+            st = 0 if resp == 1 else ('resp', resp)
     print(f' {remote}: status={"0x%08x" % st if isinstance(st, int) else st}')
 
 
@@ -635,6 +644,7 @@ def cmd_doctor():
         ok = False
 
     print('\n== 3. Jiritsu  ==')
+    ensure_mount()
     resp, d = read('/tmp/jiritsu/tmmc.jit')
     if resp == 1:
         print(f'  tmmc.jit   {len(d)}B')
@@ -965,21 +975,41 @@ def _pnp_restart():
 
 def cmd_wait(timeout=120):
     """ / """
-    from jiritsu_lib import present, probe_usb_state, mode_hint
+    from jiritsu_lib import SVC_PID, present, probe_usb_state, mode_hint
+
+    def _probe(pids):
+        if not pids:
+            return 'absent'
+        pid = SVC_PID if SVC_PID in pids else pids[0]
+        try:
+            return probe_usb_state(pid)
+        except TypeError:
+            return probe_usb_state()
+
     t0 = time.time()
+    slept = 0.0
+    delay = 0.05
     last = None
     print(f' {timeout}s')
-    while time.time() - t0 < timeout:
+    while max(time.time() - t0, slept) < timeout:
         p = present()
-        st = probe_usb_state() if p else 'absent'
+        st = _probe(p)
         if st != last:
             print(f'[{time.time()-t0:5.1f}s] ={["0x%04x" % x for x in p] or ""}'
                   f'  ={st}')
+            if last is not None:
+                delay = 0.05
             last = st
         if st in ('ok', 'unknown'):
             print('' + ('' if st == 'unknown' else ''))
             return 0
-        time.sleep(1.0)
+        rem = timeout - max(time.time() - t0, slept)
+        if rem <= 0:
+            break
+        dt = min(delay, rem)
+        time.sleep(dt)
+        slept += dt
+        delay = min(delay * 1.5, 0.25)
     print(f'={last}')
     hint = mode_hint()
     if hint:
@@ -995,19 +1025,43 @@ def cmd_wait(timeout=120):
 
 def cmd_reset():
     """USB """
-    from jiritsu_lib import present, probe_usb_state, reset_devices
-    print(f': {["0x%04x" % p for p in present()] or ""}'
-          f'  ={probe_usb_state()}')
+    from jiritsu_lib import SVC_PID, present, probe_usb_state, reset_devices
+
+    def _probe(pids):
+        if not pids:
+            return 'absent'
+        pid = SVC_PID if SVC_PID in pids else pids[0]
+        try:
+            return probe_usb_state(pid)
+        except TypeError:
+            return probe_usb_state()
+
+    p = present()
+    print(f': {["0x%04x" % x for x in p] or ""}'
+          f'  ={_probe(p)}')
     hit = reset_devices(verbose=True)
-    print(f': {["0x%04x" % p for p in hit] or ""}')
-    time.sleep(1.0)
-    st = probe_usb_state()
-    print(f': {["0x%04x" % p for p in present()] or ""}  ={st}')
+    print(f': {["0x%04x" % x for x in hit] or ""}')
+    t0 = time.time()
+    slept = 0.0
+    delay = 0.05
+    while True:
+        p = present()
+        st = _probe(p)
+        if st == 'ok':
+            break
+        rem = 1.0 - max(time.time() - t0, slept)
+        if rem <= 0:
+            break
+        dt = min(delay, rem)
+        time.sleep(dt)
+        slept += dt
+        delay = min(delay * 1.5, 0.25)
+    print(f': {["0x%04x" % x for x in p] or ""}  ={st}')
     if st == 'hung':
         print(' libusb  Windows ')
         if _pnp_restart():
             time.sleep(2)
-            st = probe_usb_state()
+            st = _probe(present())
             print(f'={st}' + ('' if st == 'ok' else ''))
         if st != 'ok':
             print('  USB  USB ')
@@ -1121,14 +1175,30 @@ def cmd_run(local_bin, args):
     """ ARM """
     if not os.path.exists(local_bin):
         die(f': {local_bin}')
-    blob = open(local_bin, 'rb').read()
-    _sh(f'mkdir -p {STAGE}', quiet=True)
-    remote = f'{STAGE}/tool'
-    resp, _ = write(remote, blob)
+    with open(local_bin, 'rb') as _f:
+        blob = _f.read()
+    import shlex
+    if len(blob) <= 4 * 1024 * 1024:
+        remote = f'{REMOTE_DIR}/_tool'
+        resp, _ = write(remote, blob)
+        if resp != 1 and _conn is not None and ensure_mount():
+            resp, _ = write(remote, blob)
+    else:
+        code_mk, _ = sh(f'mkdir -p {shlex.quote(STAGE)}')
+        if code_mk != 0:
+            die('')
+        remote = f'{STAGE}/tool'
+        resp, _ = write(remote, blob)
     if resp != 1:
         die('')
-    argline = ' '.join(args)
-    code, out = sh(f'chmod +x {remote} && {remote} {argline}', timeout=60)
+    qremote = shlex.quote(remote)
+    argline = ' '.join(shlex.quote(str(a)) for a in args)
+    run_cmd = f'{qremote} {argline}' if argline else qremote
+    code, out = sh(
+        f'(busybox chmod +x {qremote} && {run_cmd}; '
+        f'_rc=$?; busybox rm -f {qremote}; exit $_rc)',
+        timeout=60,
+    )
     sys.stdout.write(out)
     print(f'[exit={code}]')
 
@@ -1494,19 +1564,121 @@ def cmd_snapdiff(a=None, b=None):
     b = b or dirs[-1]
     pa, pb = os.path.join(base, a), os.path.join(base, b)
     import difflib
-    names = sorted(set(os.listdir(pa)) | set(os.listdir(pb)))
+    st_a, st_b = {}, {}
+    with os.scandir(pa) as it:
+        for e in it:
+            try:
+                st_a[e.name] = e.stat().st_size
+            except OSError:
+                st_a[e.name] = None
+    with os.scandir(pb) as it:
+        for e in it:
+            try:
+                st_b[e.name] = e.stat().st_size
+            except OSError:
+                st_b[e.name] = None
+    names = sorted(st_a.keys() | st_b.keys())
     changed = 0
     for n in names:
         fa, fb = os.path.join(pa, n), os.path.join(pb, n)
-        ta = (open(fa, encoding='utf-8', errors='replace').read().splitlines()
-              if os.path.exists(fa) else [])
-        tb = (open(fb, encoding='utf-8', errors='replace').read().splitlines()
-              if os.path.exists(fb) else [])
+        sz_a = st_a.get(n) or 0
+        sz_b = st_b.get(n) or 0
+        if sz_a == sz_b:
+            if sz_a == 0:
+                continue
+            with open(fa, 'rb') as f:
+                ba = f.read()
+            with open(fb, 'rb') as f:
+                bb = f.read()
+            if ba == bb:
+                continue
+        else:
+            if sz_a:
+                with open(fa, 'rb') as f:
+                    ba = f.read()
+            else:
+                ba = b''
+            if sz_b:
+                with open(fb, 'rb') as f:
+                    bb = f.read()
+            else:
+                bb = b''
+        ta = ba.decode('utf-8', 'replace').splitlines() if ba else []
+        tb = bb.decode('utf-8', 'replace').splitlines() if bb else []
         if ta == tb:
             continue
         changed += 1
         print(f'\n=== {n} ===')
-        diff = list(difflib.unified_diff(ta, tb, fromfile=a, tofile=b, lineterm='', n=2))
+        na, nb = len(ta), len(tb)
+        lim = na if na < nb else nb
+        p = 0
+        while p < lim and ta[p] == tb[p]:
+            p += 1
+        rem = lim - p
+        s = 0
+        while s < rem and ta[na - 1 - s] == tb[nb - 1 - s]:
+            s += 1
+        lo = p - 2 if p > 2 else 0
+        hi = s - 2 if s > 2 else 0
+        diff = None
+        if lo or hi:
+            ca = ta[p:na - s]
+            cb = tb[p:nb - s]
+            core = set(ca) | set(cb)
+            ctx_pre = ta[lo:p]
+            ctx_suf = ta[na - s:na - hi] if hi else ta[na - s:]
+            pre_set = set(ctx_pre)
+            suf_set = set(ctx_suf)
+            can_trim = (
+                len(pre_set) == len(ctx_pre)
+                and len(suf_set) == len(ctx_suf)
+                and pre_set.isdisjoint(suf_set)
+                and (not p or core.isdisjoint(ta[:p]))
+                and (not s or core.isdisjoint(ta[na - s:]))
+            )
+            if can_trim:
+                ma = ta[lo:na - hi] if hi else ta[lo:]
+                mb = tb[lo:nb - hi] if hi else tb[lo:]
+                if nb >= 200:
+                    nt_full = nb // 100 + 1
+                    nt_sub = (len(mb) // 100 + 1) if len(mb) >= 200 else None
+                    counts = {}
+                    for x in cb:
+                        counts[x] = counts.get(x, 0) + 1
+                    for c in counts.values():
+                        if (c > nt_full) != (nt_sub is not None and c > nt_sub):
+                            can_trim = False
+                            break
+                    if can_trim:
+                        for x in ctx_pre + ctx_suf:
+                            if tb.count(x) > nt_full:
+                                can_trim = False
+                                break
+                if can_trim:
+                    raw = list(difflib.unified_diff(ma, mb, fromfile=a, tofile=b, lineterm='', n=2))
+                    if not lo or not raw:
+                        diff = raw
+                    else:
+                        diff = []
+                        for ln in raw:
+                            if ln.startswith('@@ -') and ln.endswith(' @@'):
+                                body = ln[4:-3]
+                                lhs, rhs = body.split(' +', 1)
+                                if ',' in lhs:
+                                    l1, c1 = lhs.split(',', 1)
+                                    lhs = f'{int(l1) + lo},{c1}'
+                                else:
+                                    lhs = str(int(lhs) + lo)
+                                if ',' in rhs:
+                                    l2, c2 = rhs.split(',', 1)
+                                    rhs = f'{int(l2) + lo},{c2}'
+                                else:
+                                    rhs = str(int(rhs) + lo)
+                                diff.append(f'@@ -{lhs} +{rhs} @@')
+                            else:
+                                diff.append(ln)
+        if diff is None:
+            diff = list(difflib.unified_diff(ta, tb, fromfile=a, tofile=b, lineterm='', n=2))
         for line in diff[:80]:
             print(line)
         if len(diff) > 80:
