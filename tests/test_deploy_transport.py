@@ -399,9 +399,18 @@ class SimShell:
     def _exec_builtin_or_applet(self, args: list[str], inp: bytes) -> bytes:
         c = self.cam
         fs = c.fs
-        if args[0] == "busybox":
+        via_busybox = args[0] == "busybox"
+        if via_busybox:
             args = args[1:]
         name = args[0]
+
+        if (
+            c.strict_busybox_only
+            and not via_busybox
+            and name in ("cat", "chmod", "mv", "rm", "md5sum")
+        ):
+            self.rc = 127
+            return f"sh: {name}: not found\n".encode("utf-8")
 
         if name == "exit":
             code = int(args[1]) if len(args) > 1 else self.rc
@@ -411,7 +420,7 @@ class SimShell:
             self.rc = 0
             return b""
 
-        if name not in ("echo", "printf", "true", "false"):
+        if name not in ("echo", "printf", "true", "false", ":"):
             self.t += c.jittered(c.profile["cmd"])
         self.rc = 0
 
@@ -420,10 +429,55 @@ class SimShell:
 
         pos_args = [x for x in args[1:] if not x.startswith("-")]
 
-        if name == "true":
+        if name in ("true", ":"):
             return b""
         if name == "false":
             self.rc = 1
+            return b""
+        if name in ("test", "["):
+            expr = list(args[1:])
+            if name == "[" and expr and expr[-1] == "]":
+                expr = expr[:-1]
+            neg = False
+            while expr and expr[0] == "!":
+                neg = not neg
+                expr = expr[1:]
+            ok = False
+            if len(expr) == 1:
+                ok = bool(expr[0])
+            elif len(expr) == 2:
+                op, val = expr
+                if op == "-e":
+                    ok = val in fs or val in c.dirs
+                elif op == "-f":
+                    ok = val in fs
+                elif op == "-d":
+                    ok = val in c.dirs
+                elif op == "-s":
+                    ok = len(fs.get(val, b"")) > 0
+                elif op == "-n":
+                    ok = len(val) > 0
+                elif op == "-z":
+                    ok = len(val) == 0
+                else:
+                    raise NotImplementedError(f"Unsupported test unary op: {expr!r}")
+            elif len(expr) == 3:
+                lhs, op, rhs = expr
+                if op == "=":
+                    ok = lhs == rhs
+                elif op == "!=":
+                    ok = lhs != rhs
+                elif op == "-eq":
+                    ok = int(lhs) == int(rhs)
+                elif op == "-ne":
+                    ok = int(lhs) != int(rhs)
+                else:
+                    raise NotImplementedError(f"Unsupported test binary op: {expr!r}")
+            else:
+                raise NotImplementedError(f"Unsupported test expression: {expr!r}")
+            if neg:
+                ok = not ok
+            self.rc = 0 if ok else 1
             return b""
         if name == "echo":
             return (" ".join(args[1:]) + "\n").encode("utf-8")
@@ -485,7 +539,11 @@ class SimShell:
             for p in pos_args:
                 if p in fs:
                     add_cpu(len(fs[p]))
-                    digest = hashlib.md5(fs[p]).hexdigest()
+                    digest = (
+                        "0" * 32
+                        if c.corrupt_md5_output
+                        else hashlib.md5(fs[p]).hexdigest()
+                    )
                     lines.append(f"{digest}  {p}\n")
                 else:
                     self.rc = 1
@@ -560,8 +618,13 @@ class SimulatedCamera:
         append_out_on_exec: bool = False,
         stream_out_partials: bool = False,
         skip_first_dlopen: bool = False,
+        truncate_out_on_skipped_dlopen: bool = False,
         fail_chmod: bool = False,
         fail_mv: bool = False,
+        strict_busybox_only: bool = False,
+        reject_binary_abp: bool = False,
+        corrupt_md5_output: bool = False,
+        fail_mount_cmd: bool = False,
         firmware_version: str = "39119_08.2026013101",
     ) -> None:
         self.clock = clock
@@ -594,10 +657,16 @@ class SimulatedCamera:
         self.append_out_on_exec = append_out_on_exec
         self.stream_out_partials = stream_out_partials
         self.skip_first_dlopen = skip_first_dlopen
+        self.truncate_out_on_skipped_dlopen = truncate_out_on_skipped_dlopen
         self._dlopen_skipped = False
         self.fail_chmod = fail_chmod
         self.fail_mv = fail_mv
+        self.strict_busybox_only = strict_busybox_only
+        self.reject_binary_abp = reject_binary_abp
+        self.corrupt_md5_output = corrupt_md5_output
+        self.fail_mount_cmd = fail_mount_cmd
         self._partial_out_stage: dict[str, int] = {}
+        self.libjit_write_sizes: list[int] = []
         self.stats: dict[str, int] = dict(
             packets=0,
             transfers=0,
@@ -610,7 +679,12 @@ class SimulatedCamera:
             reconnects=0,
             big_jir=0,
             mount_probes=0,
+            mount_cmds=0,
             tmmc_reads=0,
+            run_sh_writes=0,
+            max_abp_files=0,
+            max_abp_bytes=0,
+            abp_rejects=0,
         )
         self.scripts: list[str] = []
 
@@ -684,6 +758,9 @@ class SimulatedCamera:
             if cmd == 0x400D:
                 return 0, ok, 0.0
             if cmd == 0x4002:
+                self.stats["mount_cmds"] += 1
+                if self.fail_mount_cmd:
+                    return 0, struct.pack("<I", 0x10000005), 0.05
                 self.jiritsu_mounted = True
                 self.mounts.add("/tmp/jiritsu")
                 if self.tmmc == "present":
@@ -719,22 +796,44 @@ class SimulatedCamera:
                 return 0, ok, self.profile["flash_op"]
             if cmd == 16:
                 sel = self.selected_path or ""
+                if sel == "/tmp/jiritsu/run.sh":
+                    self.stats["run_sh_writes"] += 1
                 if not self.jiritsu_mounted:
                     return 0, struct.pack("<I", 0x10000005), 0.0
                 data = arg[3:]
                 assert sel.startswith("/tmp/jiritsu/")
                 if sel == "/tmp/jiritsu/.mnt_probe":
                     self.stats["mount_probes"] += 1
+                if (
+                    self.reject_binary_abp
+                    and sel.startswith("/tmp/jiritsu/_abp_")
+                    and any(b >= 0x80 or b == 0x00 for b in data)
+                ):
+                    self.stats["abp_rejects"] += 1
+                    return 0, struct.pack("<I", 0x10000001), 0.0
                 self.stats["big_jir"] = max(self.stats["big_jir"], len(data))
                 if self.size_limit is not None and len(data) > self.size_limit:
                     return 0, struct.pack("<I", 0x10000001), 0.0
                 if self.pop_fault("partial", len(data)) is not None:
                     data = data[: len(data) // 2]
                 self.fs[sel] = bytes(data)
+                if sel.startswith("/tmp/jiritsu/_abp_"):
+                    abp_entries = [
+                        v for k, v in self.fs.items() if k.startswith("/tmp/jiritsu/_abp_")
+                    ]
+                    self.stats["max_abp_files"] = max(
+                        self.stats["max_abp_files"], len(abp_entries)
+                    )
+                    self.stats["max_abp_bytes"] = max(
+                        self.stats["max_abp_bytes"], sum(len(v) for v in abp_entries)
+                    )
                 cost = self.flash_cost(sel, len(data))
                 if sel.endswith("/libJit.so"):
+                    self.libjit_write_sizes.append(len(data))
                     if self.skip_first_dlopen and not self._dlopen_skipped:
                         self._dlopen_skipped = True
+                        if self.truncate_out_on_skipped_dlopen:
+                            self.fs["/tmp/jiritsu/out.txt"] = b""
                     else:
                         self._execute_run_sh()
                 return 0, ok, cost
@@ -1135,15 +1234,15 @@ class DeployTransportTests(unittest.TestCase):
         ref_fs = _visible_fs(c_ref)
         ref_shells = c_ref.stats["shell"]
 
-        # Sluggish startup: exec_base = 4.5s (> 3.0s retry threshold)
+        # Sluggish startup: exec_base = 4.5s (> 3.0s retry threshold): zero corruption even if retried
         with simulated_session(prof="slow", exec_base_override=4.5) as (_, c_slug):
             fw203_deployer.FW203Deployer().install_autoboot()
         self.assertEqual(_visible_fs(c_slug), ref_fs)
         self.assertEqual(c_slug.mode, c_ref.mode)
-        self.assertEqual(c_slug.stats["shell"], ref_shells)
         self.assertEqual(_leftover_temp_files(c_slug), [])
 
         # Long-running command body after begin_mark: cmd = 1.2s (multi-step script > 3.0s)
+        # started=True on begin_mark prevents any second launch!
         with simulated_session(prof="slow", cmd_override=1.2) as (_, c_long):
             fw203_deployer.FW203Deployer().install_autoboot()
         self.assertEqual(_visible_fs(c_long), ref_fs)
@@ -1156,6 +1255,160 @@ class DeployTransportTests(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(out, "recovered_ok\n")
         self.assertEqual(c_skip.stats["shell"], 1)
+
+    def test_dlopen_retry_when_out_txt_is_empty_zero_bytes(self) -> None:
+        # Case 1: out.txt already exists as 0 bytes (delete_file no-op) and attempt 0 dlopen fails to fire
+        with simulated_session(
+            prof="nominal",
+            skip_first_dlopen=True,
+            delete_out_mode="noop",
+            initial_fs={"/tmp/jiritsu/out.txt": b""},
+        ) as (_, c1):
+            rc, out = fw203_deployer.CamTransport().run_sh("echo zero_byte_out_recovered")
+        self.assertEqual(rc, 0)
+        self.assertEqual(out, "zero_byte_out_recovered\n")
+        self.assertEqual(c1.stats["shell"], 1)
+        self.assertEqual(len(c1.libjit_write_sizes), 2)
+        self.assertEqual(c1.libjit_write_sizes[1] - c1.libjit_write_sizes[0], 4)
+
+        # Case 2: delete_file(out.txt) succeeded, but out.txt is created/truncated as b"" while /bin/sh failed to start
+        with simulated_session(
+            prof="nominal",
+            skip_first_dlopen=True,
+            truncate_out_on_skipped_dlopen=True,
+        ) as (_, c2):
+            rc2, out2 = fw203_deployer.CamTransport().run_sh("echo truncated_out_recovered")
+        self.assertEqual(rc2, 0)
+        self.assertEqual(out2, "truncated_out_recovered\n")
+        self.assertEqual(c2.stats["shell"], 1)
+        self.assertEqual(len(c2.libjit_write_sizes), 2)
+        self.assertEqual(c2.libjit_write_sizes[1] - c2.libjit_write_sizes[0], 4)
+
+    def test_run_sh_write_failure_resets_cached_mount_and_retries_once(self) -> None:
+        # Warm connection so _mounted_conn is cached, then unmount /tmp/jiritsu behind cam.py's back
+        with simulated_session(prof="nominal") as (_, c):
+            tr = fw203_deployer.CamTransport()
+            rc1, out1 = tr.run_sh("echo warm")
+            self.assertEqual(rc1, 0)
+            self.assertEqual(out1, "warm\n")
+            self.assertIs(cam._mounted_conn, cam._conn)
+
+            # Simulate unexpected /tmp/jiritsu unmount while _mounted_conn remains cached
+            c.jiritsu_mounted = False
+            c.mounts.discard("/tmp/jiritsu")
+            c.fs.pop("/tmp/jiritsu/tmmc.jit", None)
+            writes_before = c.stats["run_sh_writes"]
+            mounts_before = c.stats["mount_cmds"]
+
+            rc2, out2 = tr.run_sh("echo remounted_ok")
+            self.assertEqual(rc2, 0)
+            self.assertEqual(out2, "remounted_ok\n")
+            # 1 failed write + 1 ensure_mount(0x4002) + 1 retried write
+            self.assertEqual(c.stats["mount_cmds"] - mounts_before, 1)
+            self.assertEqual(c.stats["run_sh_writes"] - writes_before, 2)
+            self.assertIs(cam._mounted_conn, cam._conn)
+
+            # If remount itself fails, write(R_RUN, ...) retries only once and fails cleanly
+            c.jiritsu_mounted = False
+            c.mounts.discard("/tmp/jiritsu")
+            c.fs.pop("/tmp/jiritsu/tmmc.jit", None)
+            c.fail_mount_cmd = True
+            writes_before_fail = c.stats["run_sh_writes"]
+            rc3, _ = tr.run_sh("echo must_fail")
+            self.assertEqual(rc3, -1)
+            self.assertEqual(c.stats["run_sh_writes"] - writes_before_fail, 2)
+            self.assertIsNone(cam._mounted_conn)
+
+    def test_multi_batch_176kb_bounds_jiritsu_occupancy(self) -> None:
+        with simulated_session(prof="nominal") as (_, c):
+            fw203_deployer.FW203Deployer().install_autoboot()
+        # CineA7C_v3.mod is 176,044 B (43 parts -> 16 + 16 + 11 across 3 batches)
+        self.assertEqual(c.stats["max_abp_files"], 16)
+        self.assertLessEqual(c.stats["max_abp_bytes"], 16 * 4096)
+        self.assertEqual(_leftover_temp_files(c), [])
+
+        # Also test direct 210 KB multi-batch payload (53 parts -> 4 batches)
+        big_blob = os.urandom(210 * 1024 + 333)
+        with simulated_session(prof="nominal") as (_, c_big):
+            dep = fw203_deployer.FW203Deployer()
+            dep._ensure_tmp_bt()
+            dep._write_checked("/tmp_bt/big_payload.bin", big_blob, mode="755")
+        self.assertEqual(c_big.fs["/tmp_bt/big_payload.bin"], big_blob)
+        self.assertEqual(c_big.mode.get("/tmp_bt/big_payload.bin"), "755")
+        self.assertEqual(c_big.stats["max_abp_files"], 16)
+        self.assertLessEqual(c_big.stats["max_abp_bytes"], 16 * 4096)
+        self.assertEqual(_leftover_temp_files(c_big), [])
+
+    def test_strict_busybox_only_shell(self) -> None:
+        with simulated_session(prof="nominal") as (_, c_ref):
+            fw203_deployer.FW203Deployer().install_autoboot()
+        ref_ab_fs = _visible_fs(c_ref)
+        ref_ab_modes = dict(c_ref.mode)
+
+        # Bare cat, chmod, mv, rm, md5sum return exit 127 ("not found")
+        with simulated_session(prof="nominal", strict_busybox_only=True) as (_, c_strict_ab):
+            tr = fw203_deployer.CamTransport()
+            for bare_cmd in (
+                "cat /version.txt",
+                "chmod 644 /version.txt",
+                "mv /version.txt /version.txt",
+                "rm -f /nonexistent",
+                "md5sum /version.txt",
+            ):
+                rc_bare, _ = tr.run_sh(bare_cmd)
+                self.assertEqual(rc_bare, 127, f"Bare command was not rejected: {bare_cmd}")
+
+            fw203_deployer.FW203Deployer().install_autoboot()
+            self.assertEqual(_visible_fs(c_strict_ab), ref_ab_fs)
+            self.assertEqual(c_strict_ab.mode, ref_ab_modes)
+            self.assertEqual(_leftover_temp_files(c_strict_ab), [])
+
+            fw203_deployer.FW203Deployer().restore_stock()
+            self.assertNotIn("/etc/ld.so.preload", c_strict_ab.fs)
+            self.assertFalse(any(p.startswith("/setting/a7c_boot") for p in c_strict_ab.fs))
+
+        with simulated_session(prof="nominal", strict_busybox_only=True) as (_, c_strict_ram):
+            fw203_deployer.FW203Deployer().install_ram()
+            self.assertEqual(_leftover_temp_files(c_strict_ram), [])
+
+    def test_binary_staging_failure_base64_fallback_and_fail_closed(self) -> None:
+        with simulated_session(prof="nominal") as (_, c_ref):
+            fw203_deployer.FW203Deployer().install_autoboot()
+        ref_fs = _visible_fs(c_ref)
+        ref_modes = dict(c_ref.mode)
+
+        # Camera rejects binary _abp_* chunks -> automatic Base64 fallback produces byte-identical files & modes
+        with simulated_session(
+            prof="nominal",
+            reject_binary_abp=True,
+            strict_busybox_only=True,
+        ) as (_, c_fb):
+            fw203_deployer.FW203Deployer().install_autoboot()
+        self.assertGreater(c_fb.stats["abp_rejects"], 0)
+        self.assertEqual(_visible_fs(c_fb), ref_fs)
+        self.assertEqual(c_fb.mode, ref_modes)
+        self.assertEqual(_leftover_temp_files(c_fb), [])
+
+        # Fail-closed check 1: MD5 mismatch during Base64 fallback MUST raise RuntimeError & leave preload unset
+        with simulated_session(
+            prof="nominal",
+            reject_binary_abp=True,
+            corrupt_md5_output=True,
+        ) as (_, c_bad_md5):
+            with self.assertRaisesRegex(RuntimeError, "MD5 mismatch"):
+                fw203_deployer.FW203Deployer().install_autoboot()
+        self.assertNotIn("/etc/ld.so.preload", c_bad_md5.fs)
+        self.assertEqual(_leftover_temp_files(c_bad_md5), [])
+
+        # Fail-closed check 2: Dead USB connection during raw staging MUST fail closed immediately without Base64 spam
+        with simulated_session(
+            prof="nominal",
+            reconnect_ok=False,
+            faults=[dict(kind="dead", at=18, min=0)],
+        ) as (_, c_dead):
+            with self.assertRaises(RuntimeError):
+                fw203_deployer.FW203Deployer().install_autoboot()
+        self.assertNotIn("/etc/ld.so.preload", c_dead.fs)
 
     def test_jiritsu_write_size_cap_5000(self) -> None:
         with simulated_session(prof="nominal", size_limit=5000) as (_, c_ab):

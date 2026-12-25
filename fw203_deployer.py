@@ -54,7 +54,24 @@ def check_camera_usb() -> dict:
 
 
 STAGE_BYTES = 4096
+MAX_BATCH_PARTS = 16
+B64_CHUNK_CHARS = 4096
 _BAD_MODE_CHARS = frozenset("\x00\r\n\t ;&|<>`$()\"'\\")
+
+
+class _UsbDisconnectedError(RuntimeError):
+    """Raised when the USB session is dead and reconnect failed."""
+
+
+def _validate_target(remote_path: str, mode: str | None) -> None:
+    if (
+        not remote_path
+        or not remote_path.startswith("/")
+        or any(c in remote_path for c in ("\x00", "\r", "\n"))
+    ):
+        raise ValueError(f"Invalid remote_path: {remote_path!r}")
+    if mode is not None and (not mode or any(c in _BAD_MODE_CHARS for c in mode)):
+        raise ValueError(f"Invalid file mode: {mode!r}")
 
 
 def _extract_md5(out: str, remote_path: str) -> str:
@@ -71,6 +88,7 @@ class CamTransport:
     """Thin wrapper over bundled fw203_vendor/cam.py."""
 
     STAGE_BYTES = STAGE_BYTES
+    MAX_BATCH_PARTS = MAX_BATCH_PARTS
 
     def __init__(self) -> None:
         vendor_dir = resource_dir() / "vendor"
@@ -105,10 +123,15 @@ class CamTransport:
 
     def run_sh(self, cmd: str, timeout: float = 25.0) -> tuple[int, str]:
         try:
+            if getattr(self._cam, "_conn", None) is None:
+                if not self._cam._reconnect():
+                    raise _UsbDisconnectedError("USB reconnect failed before running camera shell command")
             res = self._cam.sh(cmd, timeout=timeout)
+        except _UsbDisconnectedError:
+            raise
         except Exception:
             if not self._cam._reconnect():
-                raise RuntimeError("USB reconnect failed while running camera shell command")
+                raise _UsbDisconnectedError("USB reconnect failed while running camera shell command")
             res = self._cam.sh(cmd, timeout=timeout)
         if isinstance(res, tuple):
             return (int(res[0]), str(res[1] or ""))
@@ -118,10 +141,19 @@ class CamTransport:
         try:
             if not self._cam.ensure_mount():
                 raise RuntimeError("Failed to mount /tmp/jiritsu before staging")
+            was_cached = getattr(self._cam, "_mounted_conn", None) is getattr(
+                self._cam, "_conn", None
+            )
             st, _ = self._cam.write(part_path, chunk)
+            if st != 1 and was_cached:
+                self._cam._mounted_conn = None
+                if self._cam.ensure_mount():
+                    st, _ = self._cam.write(part_path, chunk)
+        except _UsbDisconnectedError:
+            raise
         except Exception:
             if not self._cam._reconnect():
-                raise RuntimeError(f"USB reconnect failed while staging {part_path}")
+                raise _UsbDisconnectedError(f"USB reconnect failed while staging {part_path}")
             if not self._cam.ensure_mount():
                 raise RuntimeError("Failed to mount /tmp/jiritsu after reconnect")
             st, _ = self._cam.write(part_path, chunk)
@@ -129,45 +161,143 @@ class CamTransport:
             st_fmt = f"0x{st:08x}" if isinstance(st, int) else str(st)
             raise RuntimeError(f"Jiritsu stage write failed at {part_path} (status={st_fmt})")
 
-    def stage_and_install_file(
+    def _cleanup_staged_parts(self, staged_parts: list[str]) -> None:
+        conn = getattr(self._cam, "_conn", None)
+        if conn is None:
+            return
+        for part_path in staged_parts:
+            try:
+                conn.delete_file(part_path)
+            except Exception:
+                pass
+
+    def _write_file_base64_fallback(
         self, remote_path: str, data: bytes, mode: str | None = None
     ) -> tuple[int, str]:
-        if (
-            not remote_path
-            or not remote_path.startswith("/")
-            or any(c in remote_path for c in ("\x00", "\r", "\n"))
-        ):
-            raise ValueError(f"Invalid remote_path: {remote_path!r}")
-        if mode is not None and (not mode or any(c in _BAD_MODE_CHARS for c in mode)):
-            raise ValueError(f"Invalid file mode: {mode!r}")
-
-        staged_parts: list[str] = []
-        try:
-            for idx, offset in enumerate(range(0, max(len(data), 1), self.STAGE_BYTES)):
-                part_path = f"/tmp/jiritsu/_abp_{idx:03d}"
-                chunk = data[offset : offset + self.STAGE_BYTES]
-                self._write_stage_part(part_path, chunk)
-                staged_parts.append(part_path)
-        except Exception:
-            for part_path in staged_parts:
-                try:
-                    self._cam.C().delete_file(part_path)
-                except Exception:
-                    pass
-            raise
-
+        _validate_target(remote_path, mode)
         tmp_path = f"{remote_path}.abtmp"
         q_dst = shlex.quote(remote_path)
         q_tmp = shlex.quote(tmp_path)
-        parts_arg = " ".join(shlex.quote(p) for p in staged_parts)
-        steps = [f"cat {parts_arg} > {q_tmp}"]
+
+        rc, out = self.run_sh(f"busybox rm -f /tmp/jiritsu/_abp_* {q_tmp} && : > {q_tmp}")
+        if rc != 0:
+            return rc, out
+
+        b64 = base64.b64encode(data).decode("ascii")
+        for offset in range(0, len(b64), B64_CHUNK_CHARS):
+            chunk = b64[offset : offset + B64_CHUNK_CHARS]
+            rc, out = self.run_sh(
+                f"printf '%s' '{chunk}' | busybox base64 -d >> {q_tmp}",
+                timeout=30.0,
+            )
+            if rc != 0:
+                if rc != -3 and getattr(self._cam, "_conn", None) is not None:
+                    try:
+                        self.run_sh(f"busybox rm -f /tmp/jiritsu/_abp_* {q_tmp}")
+                    except Exception:
+                        pass
+                return rc, out
+
+        fin_steps: list[str] = []
         if mode is not None:
-            steps.append(f"chmod {shlex.quote(mode)} {q_tmp}")
-        steps.append(f"mv -f {q_tmp} {q_dst}")
-        steps.append(f"busybox md5sum {q_dst}")
-        chain = " && ".join(steps)
-        cmd = f"{chain}; st=$?; busybox rm -f /tmp/jiritsu/_abp_* {q_tmp}; (exit $st)"
-        return self.run_sh(cmd, timeout=45.0)
+            fin_steps.append(f"busybox chmod {shlex.quote(mode)} {q_tmp}")
+        fin_steps.append(f"busybox mv -f {q_tmp} {q_dst}")
+        fin_steps.append(f"busybox md5sum {q_dst}")
+        fin_chain = " && ".join(fin_steps)
+        fin_cmd = f"{fin_chain}; st=$?; busybox rm -f /tmp/jiritsu/_abp_* {q_tmp}; (exit $st)"
+        return self.run_sh(fin_cmd, timeout=45.0)
+
+    def _stage_and_install_raw_batches(
+        self, remote_path: str, data: bytes, mode: str | None = None
+    ) -> tuple[int, str]:
+        tmp_path = f"{remote_path}.abtmp"
+        q_dst = shlex.quote(remote_path)
+        q_tmp = shlex.quote(tmp_path)
+
+        if not data:
+            chunks = [b""]
+        else:
+            chunks = [
+                data[offset : offset + self.STAGE_BYTES]
+                for offset in range(0, len(data), self.STAGE_BYTES)
+            ]
+        batches = [
+            chunks[i : i + self.MAX_BATCH_PARTS]
+            for i in range(0, len(chunks), self.MAX_BATCH_PARTS)
+        ]
+        total_batches = len(batches)
+        last_rc, last_out = 0, ""
+
+        for batch_idx, batch_chunks in enumerate(batches):
+            staged_parts: list[str] = []
+            try:
+                for local_idx, chunk in enumerate(batch_chunks):
+                    part_path = f"/tmp/jiritsu/_abp_{local_idx:03d}"
+                    self._write_stage_part(part_path, chunk)
+                    staged_parts.append(part_path)
+            except Exception:
+                self._cleanup_staged_parts(staged_parts)
+                raise
+
+            first_part = shlex.quote(staged_parts[0])
+            parts_arg = " ".join(shlex.quote(p) for p in staged_parts)
+            is_last = batch_idx == total_batches - 1
+
+            if total_batches == 1:
+                steps = [f"busybox cat {parts_arg} > {q_tmp}"]
+                if mode is not None:
+                    steps.append(f"busybox chmod {shlex.quote(mode)} {q_tmp}")
+                steps.append(f"busybox mv -f {q_tmp} {q_dst}")
+                steps.append(f"busybox md5sum {q_dst}")
+                work = " && ".join(steps)
+                cmd = (
+                    f"(busybox test -e {first_part} && ({work}) || "
+                    f"(busybox test ! -e {first_part} && busybox test ! -e {q_tmp} && busybox md5sum {q_dst})); "
+                    f"st=$?; busybox rm -f /tmp/jiritsu/_abp_* {q_tmp}; (exit $st)"
+                )
+            elif not is_last:
+                init_prefix = f": > {q_tmp} && " if batch_idx == 0 else ""
+                cmd = (
+                    f"(busybox test -e {first_part} && ({init_prefix}busybox cat {parts_arg} >> {q_tmp}) || "
+                    f"(busybox test ! -e {first_part} && busybox test -f {q_tmp})); "
+                    f"st=$?; busybox rm -f /tmp/jiritsu/_abp_*; "
+                    f"(busybox test $st -eq 0 || busybox rm -f {q_tmp}); (exit $st)"
+                )
+            else:
+                steps = [f"busybox cat {parts_arg} >> {q_tmp}"]
+                if mode is not None:
+                    steps.append(f"busybox chmod {shlex.quote(mode)} {q_tmp}")
+                steps.append(f"busybox mv -f {q_tmp} {q_dst}")
+                steps.append(f"busybox md5sum {q_dst}")
+                work = " && ".join(steps)
+                cmd = (
+                    f"(busybox test -e {first_part} && ({work}) || "
+                    f"(busybox test ! -e {first_part} && busybox test ! -e {q_tmp} && busybox md5sum {q_dst})); "
+                    f"st=$?; busybox rm -f /tmp/jiritsu/_abp_* {q_tmp}; (exit $st)"
+                )
+
+            last_rc, last_out = self.run_sh(cmd, timeout=45.0)
+            if last_rc != 0:
+                return last_rc, last_out
+
+        return last_rc, last_out
+
+    def stage_and_install_file(
+        self, remote_path: str, data: bytes, mode: str | None = None
+    ) -> tuple[int, str]:
+        _validate_target(remote_path, mode)
+        try:
+            rc, out = self._stage_and_install_raw_batches(remote_path, data, mode=mode)
+            if rc == 0:
+                return rc, out
+            if rc == -3 or getattr(self._cam, "_conn", None) is None:
+                return rc, out
+        except _UsbDisconnectedError:
+            raise
+        except Exception:
+            if getattr(self._cam, "_conn", None) is None:
+                raise
+        return self._write_file_base64_fallback(remote_path, data, mode=mode)
 
     def write_file(self, remote_path: str, data: bytes) -> None:
         expected = hashlib.md5(data).hexdigest()
@@ -181,7 +311,7 @@ class CamTransport:
             res = self._cam.read(remote_path)
         except Exception:
             if not self._cam._reconnect():
-                raise RuntimeError(f"USB reconnect failed while reading {remote_path}")
+                raise _UsbDisconnectedError(f"USB reconnect failed while reading {remote_path}")
             res = self._cam.read(remote_path)
         if isinstance(res, tuple):
             resp, data = res
@@ -189,7 +319,7 @@ class CamTransport:
                 return data if isinstance(data, bytes) else str(data).encode("latin1")
         elif res:
             return res if isinstance(res, bytes) else str(res).encode("latin1")
-        rc, out = self.run_sh(f"cat {shlex.quote(remote_path)}")
+        rc, out = self.run_sh(f"busybox cat {shlex.quote(remote_path)}")
         if rc != 0:
             return b""
         return out.encode("latin1", errors="replace")
@@ -298,12 +428,12 @@ class FW203Deployer:
             rc_text = ""
             while time.monotonic() < deadline:
                 time.sleep(3.0)
-                rc_poll, out = self.tr.run_sh("cat /tmp_bt/mlv2_install.rc 2>/dev/null || true")
+                rc_poll, out = self.tr.run_sh("busybox cat /tmp_bt/mlv2_install.rc 2>/dev/null || true")
                 if rc_poll == 0 and out.strip().isdigit():
                     rc_text = out.strip()
                     break
             if rc_text != "0":
-                _, log_out = self.tr.run_sh("cat /tmp_bt/mlv2_install.log 2>/dev/null || true")
+                _, log_out = self.tr.run_sh("busybox cat /tmp_bt/mlv2_install.log 2>/dev/null || true")
                 raise RuntimeError(f"mlv2_guard install failed (rc={rc_text or 'timeout'}): {log_out}")
         else:
             self.log("mlv2 already active, hot-reloading CineA7C_v3.mod...")
@@ -345,8 +475,8 @@ class FW203Deployer:
         self.log("Writing /etc/ld.so.preload and syncing...")
         self._run_checked(
             "printf '/setting/a7c_boot/a7c_preload.so\\n' > /etc/ld.so.preload.abtmp && "
-            "chmod 644 /etc/ld.so.preload.abtmp && "
-            "mv -f /etc/ld.so.preload.abtmp /etc/ld.so.preload && sync; "
+            "busybox chmod 644 /etc/ld.so.preload.abtmp && "
+            "busybox mv -f /etc/ld.so.preload.abtmp /etc/ld.so.preload && sync; "
             "st=$?; busybox rm -f /etc/ld.so.preload.abtmp; (exit $st)",
             "write /etc/ld.so.preload",
         )
@@ -357,7 +487,7 @@ class FW203Deployer:
         self.verify_fw203()
         self.log("Removing /etc/ld.so.preload and /setting/a7c_boot...")
         self._run_checked(
-            "rm -f /etc/ld.so.preload && rm -rf /setting/a7c_boot && sync",
+            "busybox rm -f /etc/ld.so.preload && busybox rm -rf /setting/a7c_boot && sync",
             "restore stock",
         )
         return "Restored 100% factory stock! Power off and pull battery for 5s."

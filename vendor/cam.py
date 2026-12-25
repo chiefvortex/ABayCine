@@ -522,23 +522,27 @@ def deploy_payload(pad=0):
 
 def sh(cmd, timeout=25.0):
     """ (exit_code, output)"""
-    C()
+    global _mounted_conn
+    j = C()
     ensure_mount()
 
     nonce = os.urandom(6).hex()
     begin_mark = f'__CAM_B_{nonce}__'
     done_mark = f'__CAM_E_{nonce}__:'
     script = f'#!/bin/sh\necho {begin_mark}\n{cmd}\necho {done_mark}$?\n'
+    script_bytes = script.encode()
 
     # 
-    out_deleted = False
     try:
-        st_del, _ = C().delete_file(R_OUT)
-        out_deleted = (st_del == 0)
+        C().delete_file(R_OUT)
     except Exception:
         pass
 
-    w_resp, _ = write(R_RUN, script.encode())
+    w_resp, _ = write(R_RUN, script_bytes)
+    if w_resp != 1 and _mounted_conn is j:
+        _mounted_conn = None
+        ensure_mount()
+        w_resp, _ = write(R_RUN, script_bytes)
     if w_resp != 1:
         return -1, (f' ({R_RUN} resp='
                     f'{("0x%08x" % w_resp) if isinstance(w_resp, int) else w_resp})')
@@ -548,13 +552,14 @@ def sh(cmd, timeout=25.0):
         return -1, f' status={("0x%08x" % st) if isinstance(st, int) else st}'
 
     t0 = time.time()
-    delay = 0.035
+    last_trigger = t0
+    poll_delay = 0.08
     tried = 0
     errors = 0
     started = False
     while time.time() - t0 < timeout:
-        time.sleep(delay)
-        delay = min(delay * 1.6, 0.45)
+        time.sleep(poll_delay)
+        poll_delay = min(poll_delay * 1.6, 0.45)
         try:
             resp, d = read(R_OUT)
             errors = 0
@@ -570,9 +575,6 @@ def sh(cmd, timeout=25.0):
                 return -3, 'USB  out.txt '
             time.sleep(0.6)
             continue
-
-        if resp == 1 and out_deleted and d == b'':
-            started = True
 
         if resp == 1 and d:
             text = d.decode('utf-8', 'replace')
@@ -600,10 +602,11 @@ def sh(cmd, timeout=25.0):
                             return code, text[body_start:e_idx]
 
         # 3  -> 
-        if not started and time.time() - t0 > 3.0 and tried < 2:
+        if not started and time.time() - last_trigger > 3.0 and tried < 2:
             tried += 1
             deploy_payload(pad=tried * 4)
-            delay = 0.035
+            last_trigger = time.time()
+            poll_delay = 0.08
 
     return -2, (f' {timeout}s\n'
                 '   dlopen '
