@@ -21,33 +21,47 @@ def run_interactive_shell(serverFunc, stdin=True, stdout=True, port=5005):
 
 
 def start_socket_server(serverFunc, addr, port, readyFlag=None):
+ import select
  with contextlib.closing(socket.socket(socket.AF_INET, socket.SOCK_STREAM)) as sock:
   abortFlag = threading.Event()
+  wakeRead, wakeWrite = socket.socketpair()
+  with contextlib.closing(wakeRead), contextlib.closing(wakeWrite):
+   wakeRead.setblocking(False)
+   wakeWrite.setblocking(False)
 
-  def sigHandler(sig, frame):
-   if not abortFlag.isSet():
-    print("Aborting...")
-    abortFlag.set()
-  oldHandler = signal.signal(signal.SIGINT, sigHandler)
+   def sigHandler(sig, frame):
+    if not abortFlag.is_set():
+     print("Aborting...")
+     abortFlag.set()
+    try:
+     wakeWrite.send(b'\0')
+    except (BlockingIOError, OSError):
+     pass
 
-  sock.settimeout(1)
-  sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-  sock.bind((addr, port))
-  sock.listen(0)
-
-  if readyFlag:
-   readyFlag.set()
-
-  while True:
+   isMain = threading.current_thread() is threading.main_thread()
+   oldHandler = signal.signal(signal.SIGINT, sigHandler) if isMain else None
+   conn = None
    try:
-    conn, addr = sock.accept()
-    break
-   except socket.timeout:
-    if abortFlag.isSet():
-     conn = None
-     break
+    sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    sock.bind((addr, port))
+    sock.listen(1)
 
-  signal.signal(signal.SIGINT, oldHandler)
+    if readyFlag:
+     readyFlag.set()
+
+    while not abortFlag.is_set():
+     try:
+      readable, _, _ = select.select([sock, wakeRead], [], [])
+     except InterruptedError:
+      continue
+     if abortFlag.is_set() or wakeRead in readable:
+      break
+     if sock in readable:
+      conn, _ = sock.accept()
+      break
+   finally:
+    if isMain:
+     signal.signal(signal.SIGINT, oldHandler)
   serverFunc(conn)
 
 

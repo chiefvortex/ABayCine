@@ -18,11 +18,17 @@ def _buildRequest(endpoint, contentType, data):
  return b'POST ' + endpoint.encode('latin1') + b' REST/1.0\r\nContent-type: ' + contentType.encode('latin1') + b'\r\n\r\n' + data
 
 def _parseHttp(data):
- headers, data = data.split(b'\r\n\r\n')[:2]
- headers = headers.decode('latin1').split('\r\n')
- firstLine = headers[0]
- headers = dict(h.split(': ') for h in headers[1:])
- return firstLine, headers, data
+ headerBytes, sep, body = data.partition(b'\r\n\r\n')
+ if not sep:
+  raise ValueError('Malformed HTTP message')
+ lines = headerBytes.decode('latin1').split('\r\n')
+ headers = {}
+ for h in lines[1:]:
+  k, colon, v = h.partition(': ')
+  if not colon:
+   raise ValueError('Malformed HTTP header')
+  headers[k] = v
+ return lines[0], headers, body
 
 def _parseRequest(data):
  firstLine, headers, data = _parseHttp(data)
