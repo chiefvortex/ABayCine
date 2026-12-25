@@ -245,6 +245,13 @@ static int dbl_bmp_show_jpg(struct cine_app *app, const char *path, uint8_t alph
     if (app->dbl_bmp_layer) {
         ((unary_fn)FN_LAYER_MOVE_LAST)(app->dbl_bmp_layer);
     }
+    if (ghost_full) {
+        app->dbl_bmp_alpha = 140u;
+        app->dbl_bmp_path[0] = '\0';
+    } else {
+        app->dbl_bmp_alpha = 255u;
+        dbl_str_copy(app->dbl_bmp_path, sizeof(app->dbl_bmp_path), app->dbl_out_path);
+    }
     cine_dbl_bmp_set_visible(app, 1);
     return 0;
 }
@@ -276,9 +283,28 @@ static void dbl_open_preview(struct cine_app *app, const char *path_opt) {
         dbl_str_copy(app->dbl_out_name, sizeof(app->dbl_out_name), nbuf);
         dbl_str_copy(app->dbl_out_path, sizeof(app->dbl_out_path), pbuf);
     }
-    /* Show immediate feedback before the ~5-10s 24MP JPEG decode starts */
-    dbl_show_loading_banner(app, "LOADING PREVIEW...");
-    int brc = dbl_bmp_show_jpg(app, pbuf, 255u, 0);
+    int brc = 0;
+    if (app->dbl_bmp_ready && app->dbl_bmp_alpha == 255u &&
+        app->dbl_bmp_path[0] && dbl_str_cmp_ci(app->dbl_bmp_path, pbuf) == 0) {
+        float pos[2], sc[2];
+        pos[0] = 80.0f; pos[1] = 74.0f;
+        sc[0]  = 2.0f;  sc[1]  = 2.0f;
+        ((vec2_fn)FN_WIDGET_SET_POS)(app->dbl_bmp_wgt, pos);
+        ((vec2_fn)FN_WIDGET_SET_SCALE)(app->dbl_bmp_wgt, sc);
+        if (app->dbl_bmp_layer) {
+            ((unary_fn)FN_LAYER_MOVE_LAST)(app->dbl_bmp_layer);
+        }
+        cine_dbl_bmp_set_visible(app, 1);
+    } else {
+        /* Show immediate feedback before the ~5-10s 24MP JPEG decode starts */
+        app->dbl_bmp_path[0] = '\0';
+        dbl_show_loading_banner(app, "LOADING PREVIEW...");
+        brc = dbl_bmp_show_jpg(app, pbuf, 255u, 0);
+        if (brc == 0) {
+            app->dbl_bmp_alpha = 255u;
+            dbl_str_copy(app->dbl_bmp_path, sizeof(app->dbl_bmp_path), pbuf);
+        }
+    }
     if (brc != 0) {
         int p = cine_str_append(app->dbl_status, 0, sizeof(app->dbl_status), "Preview failed (rc=");
         p = cine_signed_append(app->dbl_status, p, sizeof(app->dbl_status), brc);
@@ -421,6 +447,7 @@ static void dbl_start_blend(struct cine_app *app) {
         dbl_abort_job(app, "Cannot create A:/DOUBLE/");
         return;
     }
+    app->dbl_bmp_path[0] = '\0';
     if (jenc_open_sub(&w->enc, &w->fs, app->dbl_out_path, w->dec_a.width, w->dec_a.height, y_hv) != 0) {
         dbl_abort_job(app, "Failed to create output JPG");
         return;
