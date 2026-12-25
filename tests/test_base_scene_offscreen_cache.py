@@ -85,6 +85,76 @@ function drawBaseSceneStock(ctx, w, h) {
   ctx.fillStyle = gr;
   ctx.fillRect(16, h - 18, w - 32, 10);
 }
+
+function __stockApplyLutRgb(r, g, b, lk, str) {
+  const m = lk.matrix;
+  const gam = lk.gamma;
+  const nr = r / 255, ng = g / 255, nb = b / 255;
+  let mr = (m[0] * nr + m[1] * ng + m[2] * nb) / 1024;
+  let mg = (m[3] * nr + m[4] * ng + m[5] * nb) / 1024;
+  let mb = (m[6] * nr + m[7] * ng + m[8] * nb) / 1024;
+  const mapG = (v) => {
+    const c = Math.max(0, Math.min(1, v));
+    const pos = c * 95;
+    const i0 = Math.floor(pos), i1 = Math.min(95, i0 + 1);
+    const f = pos - i0;
+    return ((gam[i0] * (1 - f) + gam[i1] * f) / 1023) * 255;
+  };
+  const or = mapG(mr), og = mapG(mg), ob = mapG(mb);
+  return [
+    Math.max(0, Math.min(255, Math.round(r * (1 - str) + or * str))),
+    Math.max(0, Math.min(255, Math.round(g * (1 - str) + og * str))),
+    Math.max(0, Math.min(255, Math.round(b * (1 - str) + ob * str))),
+  ];
+}
+
+function __renderPreviewStock() {
+  if (!looks.length) return;
+  const lk = looks[selectedIdx];
+  const str = Number(document.getElementById('slStr').value) / 100;
+  const splitOn = document.getElementById('chkSplit').checked;
+  const splitRatio = splitOn ? Number(document.getElementById('slSplit').value) / 100 : 0;
+
+  document.getElementById('valStr').textContent = Math.round(str * 100) + '%';
+  document.getElementById('valSplit').textContent = Math.round(Number(document.getElementById('slSplit').value)) + '%';
+  document.getElementById('prevTitle').textContent = `Live LUT Preview — ${lk.name}`;
+  document.getElementById('tagRight').textContent = `${lk.name} (${Math.round(str * 100)}%)`;
+
+  const cv = document.getElementById('lutCanvas');
+  const ctx = cv.getContext('2d');
+  const w = cv.width, h = cv.height;
+  if (customPhotoImg) {
+    ctx.fillStyle = '#0a0d13';
+    ctx.fillRect(0, 0, w, h);
+    const scale = Math.max(w / customPhotoImg.width, h / customPhotoImg.height);
+    const dw = customPhotoImg.width * scale;
+    const dh = customPhotoImg.height * scale;
+    ctx.drawImage(customPhotoImg, (w - dw) / 2, (h - dh) / 2, dw, dh);
+  } else {
+    drawBaseSceneStock(ctx, w, h);
+  }
+
+  const splitX = Math.round(w * splitRatio);
+  const img = ctx.getImageData(0, 0, w, h);
+  const d = img.data;
+  for (let y = 0; y < h; y++) {
+    for (let x = splitX; x < w; x++) {
+      const i = (y * w + x) * 4;
+      const [r, g, b] = __stockApplyLutRgb(d[i], d[i + 1], d[i + 2], lk, str);
+      d[i] = r; d[i + 1] = g; d[i + 2] = b;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+
+  if (splitOn) {
+    ctx.strokeStyle = 'rgba(255,255,255,0.85)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(splitX, 0);
+    ctx.lineTo(splitX, h);
+    ctx.stroke();
+  }
+}
 """
 
 
@@ -95,6 +165,88 @@ const __OUT = (typeof console !== 'undefined' && console.log)
 const __NOW = (typeof performance !== 'undefined' && performance.now)
   ? () => performance.now()
   : () => Date.now();
+
+if (typeof globalThis.ImageData === 'undefined') {
+  globalThis.ImageData = class ImageData {
+    constructor(a, b, c) {
+      if (typeof a === 'number') {
+        this.width = a | 0;
+        this.height = b | 0;
+        this.data = new Uint8ClampedArray(this.width * this.height * 4);
+      } else {
+        this.data = a;
+        this.width = b | 0;
+        this.height = c !== undefined ? (c | 0) : ((a.length / (4 * this.width)) | 0);
+      }
+    }
+  };
+}
+
+function __makeDomStub(extra) {
+  const el = {
+    value: '0',
+    checked: false,
+    disabled: false,
+    textContent: '',
+    _innerHTML: '',
+    style: {},
+    classList: {
+      _set: {},
+      contains(c) { return !!this._set[c]; },
+      add(c) { this._set[c] = true; },
+      remove(c) { delete this._set[c]; },
+      toggle(c, f) {
+        const on = f === undefined ? !this._set[c] : !!f;
+        if (on) this._set[c] = true; else delete this._set[c];
+        return on;
+      },
+    },
+    get innerHTML() { return this._innerHTML; },
+    set innerHTML(v) { this._innerHTML = String(v); },
+    get childElementCount() { return this._innerHTML ? 1 : 0; },
+  };
+  if (extra) Object.assign(el, extra);
+  return el;
+}
+
+function __resetPreviewCaches() {
+  if (typeof lutPreviewCache !== 'undefined' && lutPreviewCache) {
+    lutPreviewCache.offCanvas = null;
+    lutPreviewCache.offCtx = null;
+    lutPreviewCache.photoImg = null;
+    lutPreviewCache.photoSrc = '';
+    lutPreviewCache.photoW = 0;
+    lutPreviewCache.photoH = 0;
+    lutPreviewCache.w = 0;
+    lutPreviewCache.h = 0;
+    lutPreviewCache.baseImgData = null;
+    lutPreviewCache.baseRgba = null;
+    lutPreviewCache.base32 = null;
+    lutPreviewCache.fullBaseVer = -1;
+    lutPreviewCache.lk = null;
+    lutPreviewCache.matrixKey = '';
+    lutPreviewCache.gammaKey = '';
+    lutPreviewCache.gradedFullVer = -1;
+    lutPreviewCache.gradedStr = -1;
+    lutPreviewCache.gradedImgData = null;
+    lutPreviewCache.gradedRgba = null;
+    lutPreviewCache.graded32 = null;
+    lutPreviewCache.compImgData = null;
+    lutPreviewCache.comp32 = null;
+    lutPreviewCache.compBaseVer = -1;
+    lutPreviewCache.compGradedVer = -1;
+    lutPreviewCache.compSplitX = -1;
+    lutPreviewCache.domLk = null;
+    lutPreviewCache.domMatrixKey = '';
+    lutPreviewCache.domGammaKey = '';
+  }
+  if (typeof basePixels !== 'undefined') {
+    basePixels = null;
+  }
+  if (typeof basePixelsSrc !== 'undefined') {
+    basePixelsSrc = null;
+  }
+}
 
 function __parseColor(str) {
   if (typeof str !== 'string') return [0, 0, 0, 255];
@@ -251,6 +403,7 @@ function __freshCounts() {
     arc: 0,
     fill: 0,
     fillRect: 0,
+    clearRect: 0,
     stroke: 0,
     drawImage: 0,
     getImageData: 0,
@@ -341,6 +494,23 @@ class __SwContext2D {
       const out = this._tmpRgba;
       this.fillStyle.sampleXY(px + 0.5, py + 0.5, out);
       __blendPixel(this.canvas._buf, idx, out[0], out[1], out[2], out[3]);
+    }
+  }
+  clearRect(x, y, rw, rh) {
+    this._bump('clearRect');
+    const cw = this.canvas.width, ch = this.canvas.height;
+    if (cw <= 0 || ch <= 0 || rw <= 0 || rh <= 0) return;
+    const x0 = Math.max(0, Math.floor(x));
+    const y0 = Math.max(0, Math.floor(y));
+    const x1 = Math.min(cw, Math.ceil(x + rw));
+    const y1 = Math.min(ch, Math.ceil(y + rh));
+    const buf = this.canvas._buf;
+    if (x0 === 0 && y0 === 0 && x1 === cw && y1 === ch) {
+      buf.fill(0);
+      return;
+    }
+    for (let py = y0; py < y1; py++) {
+      buf.fill(0, (py * cw + x0) * 4, (py * cw + x1) * 4);
     }
   }
   fillRect(x, y, rw, rh) {
@@ -474,14 +644,14 @@ class __SwContext2D {
     const copy = new Uint8ClampedArray(w * h * 4);
     if (x === 0 && y === 0 && w === this.canvas.width && h === this.canvas.height) {
       copy.set(this.canvas._buf);
-      return { data: copy, width: w, height: h };
+      return new globalThis.ImageData(copy, w, h);
     }
     const cw = this.canvas.width;
     for (let row = 0; row < h; row++) {
       const srcOff = ((y + row) * cw + x) * 4;
       copy.set(this.canvas._buf.subarray(srcOff, srcOff + w * 4), row * w * 4);
     }
-    return { data: copy, width: w, height: h };
+    return new globalThis.ImageData(copy, w, h);
   }
   putImageData(img, x, y) {
     this._bump('putImageData');
@@ -700,18 +870,34 @@ def extract_js_function(script: str, fn_name: str) -> str:
     raise ValueError(f"Unclosed function {fn_name}")
 
 
+def extract_lut_preview_span(script: str) -> str:
+    start = -1
+    for marker in (
+        "function applyLutRgb(",
+        "function applyLutPixels(",
+        "function drawBaseScene(",
+    ):
+        pos = script.find(marker)
+        if pos >= 0:
+            start = pos
+            break
+    if start < 0:
+        raise ValueError("LUT preview start marker not found in ui/index.html")
+    rp_src = extract_js_function(script, "renderPreview")
+    rp_pos = script.find("function renderPreview(", start)
+    if rp_pos < 0:
+        rp_pos = script.index("async function renderPreview(", start)
+    return script[start : rp_pos + len(rp_src)]
+
+
 def build_js_bundle(body_js: str) -> str:
     script = extract_script()
-    draw_fn = extract_js_function(script, "drawBaseScene")
-    apply_lut_fn = extract_js_function(script, "applyLutRgb")
-    render_preview_fn = extract_js_function(script, "renderPreview")
+    lut_preview_span = extract_lut_preview_span(script)
     return "\n".join(
         [
             SOFTWARE_CANVAS_HARNESS_JS,
             STOCK_DRAW_BASE_SCENE_JS,
-            draw_fn,
-            apply_lut_fn,
-            render_preview_fn,
+            lut_preview_span,
             body_js,
         ]
     )
@@ -805,7 +991,7 @@ VERIFICATION_BODY_JS = r"""
         reg.createdCanvases.push(cv);
         return cv;
       }
-      return { textContent: '', innerHTML: '', value: '0', checked: false };
+      return __makeDomStub();
     }
   };
   globalThis.document = doc;
@@ -964,44 +1150,51 @@ VERIFICATION_BODY_JS = r"""
 
   function makePreviewDom(targetCanvas) {
     const els = {
-      slStr: { value: '85', checked: false, textContent: '', innerHTML: '' },
-      chkSplit: { value: '', checked: true, textContent: '', innerHTML: '' },
-      slSplit: { value: '45', checked: false, textContent: '', innerHTML: '' },
-      valStr: { textContent: '', innerHTML: '' },
-      valSplit: { textContent: '', innerHTML: '' },
-      prevTitle: { textContent: '', innerHTML: '' },
-      tagRight: { textContent: '', innerHTML: '' },
+      slStr: __makeDomStub({ value: '85', checked: false }),
+      chkSplit: __makeDomStub({ value: '', checked: true }),
+      slSplit: __makeDomStub({ value: '45', checked: false }),
+      valStr: __makeDomStub(),
+      valSplit: __makeDomStub(),
+      prevTitle: __makeDomStub(),
+      tagRight: __makeDomStub(),
       lutCanvas: targetCanvas,
-      curveSvg: { innerHTML: '' },
-      matGrid: { innerHTML: '' },
+      curveSvg: __makeDomStub(),
+      matGrid: __makeDomStub(),
     };
     return {
       createElement: doc.createElement,
-      getElementById(id) { return els[id]; },
+      getElementById(id) {
+        if (!els[id]) els[id] = __makeDomStub();
+        return els[id];
+      },
       _els: els,
     };
   }
 
-  // Stock renderPreview
-  const savedDraw = drawBaseScene;
+  // Stock renderPreview (true b3fcd71 main baseline)
   const prevStockCv = new __SwCanvas(520, 235, null, null);
   globalThis.document = makePreviewDom(prevStockCv);
-  drawBaseScene = drawBaseSceneStock;
-  renderPreview();
+  __renderPreviewStock();
   const prevStockBytes = prevStockCv.getContext('2d').getImageData(0, 0, 520, 235).data;
 
-  // Cached renderPreview (cold + warm)
-  drawBaseScene = savedDraw;
+  // Cached renderPreview (cold + warm drawBaseScene + warm preview cache)
   drawBaseScene._cv = null;
   const prevOptCv = new __SwCanvas(520, 235, null, null);
   globalThis.document = makePreviewDom(prevOptCv);
+  __resetPreviewCaches();
   renderPreview();
   const prevColdDiff = __diffBytes(
     prevStockBytes,
     prevOptCv.getContext('2d').getImageData(0, 0, 520, 235).data
   );
+  __resetPreviewCaches();
   renderPreview();
-  const prevWarmDiff = __diffBytes(
+  const prevWarmFromSceneCacheDiff = __diffBytes(
+    prevStockBytes,
+    prevOptCv.getContext('2d').getImageData(0, 0, 520, 235).data
+  );
+  renderPreview();
+  const prevWarmDiff = prevWarmFromSceneCacheDiff + __diffBytes(
     prevStockBytes,
     prevOptCv.getContext('2d').getImageData(0, 0, 520, 235).data
   );
@@ -1086,23 +1279,26 @@ BENCHMARK_BODY_JS = r"""
   const dstCtx521 = dstCv521.getContext('2d');
 
   const els = {
-    slStr: { value: '80', checked: false, textContent: '', innerHTML: '' },
-    chkSplit: { value: '', checked: true, textContent: '', innerHTML: '' },
-    slSplit: { value: '50', checked: false, textContent: '', innerHTML: '' },
-    valStr: { textContent: '', innerHTML: '' },
-    valSplit: { textContent: '', innerHTML: '' },
-    prevTitle: { textContent: '', innerHTML: '' },
-    tagRight: { textContent: '', innerHTML: '' },
+    slStr: __makeDomStub({ value: '80', checked: false }),
+    chkSplit: __makeDomStub({ value: '', checked: true }),
+    slSplit: __makeDomStub({ value: '50', checked: false }),
+    valStr: __makeDomStub(),
+    valSplit: __makeDomStub(),
+    prevTitle: __makeDomStub(),
+    tagRight: __makeDomStub(),
     lutCanvas: dstCv,
-    curveSvg: { innerHTML: '' },
-    matGrid: { innerHTML: '' },
+    curveSvg: __makeDomStub(),
+    matGrid: __makeDomStub(),
   };
   globalThis.document = {
     createElement(tag) {
       if (String(tag).toLowerCase() === 'canvas') return new __SwCanvas(300, 150, globalThis.document, null);
-      return { textContent: '', innerHTML: '' };
+      return __makeDomStub();
     },
-    getElementById(id) { return els[id]; },
+    getElementById(id) {
+      if (!els[id]) els[id] = __makeDomStub();
+      return els[id];
+    },
   };
 
   const savedOptDraw = drawBaseScene;
@@ -1170,8 +1366,8 @@ BENCHMARK_BODY_JS = r"""
   globalThis.customPhotoImg = null;
   results.renderPreview_builtin_520x235 = measureInterleaved(
     ITERS_PREVIEW,
-    () => { drawBaseScene = drawBaseSceneStock; renderPreview(); },
-    () => { drawBaseScene = savedOptDraw; renderPreview(); }
+    () => { __resetPreviewCaches(); drawBaseScene = drawBaseSceneStock; renderPreview(); },
+    () => { __resetPreviewCaches(); drawBaseScene = savedOptDraw; renderPreview(); }
   );
   drawBaseScene = savedOptDraw;
 
@@ -1195,10 +1391,11 @@ BENCHMARK_BODY_JS = r"""
   globalThis.customPhotoImg = photoCv;
   results.honest_customPhotoImg = measureInterleaved(
     ITERS_PREVIEW,
-    () => { drawBaseScene = drawBaseSceneStock; renderPreview(); },
-    () => { drawBaseScene = savedOptDraw; renderPreview(); }
+    () => { __resetPreviewCaches(); drawBaseScene = drawBaseSceneStock; renderPreview(); },
+    () => { __resetPreviewCaches(); drawBaseScene = savedOptDraw; renderPreview(); }
   );
   globalThis.customPhotoImg = null;
+  __resetPreviewCaches();
   drawBaseScene = savedOptDraw;
 
   __OUT(JSON.stringify(results));
@@ -1206,7 +1403,7 @@ BENCHMARK_BODY_JS = r"""
 """
 
 
-def build_webkit_html(draw_fn_js: str, apply_lut_js: str, render_preview_js: str) -> str:
+def build_webkit_html(lut_preview_span_js: str) -> str:
     return f"""<!doctype html>
 <html>
 <body>
@@ -1225,9 +1422,46 @@ def build_webkit_html(draw_fn_js: str, apply_lut_js: str, render_preview_js: str
   <div id="matGrid"></div>
   <script>
   {STOCK_DRAW_BASE_SCENE_JS}
-  {draw_fn_js}
-  {apply_lut_js}
-  {render_preview_js}
+  {lut_preview_span_js}
+
+  function __resetPreviewCaches() {{
+    if (typeof lutPreviewCache !== 'undefined' && lutPreviewCache) {{
+      lutPreviewCache.offCanvas = null;
+      lutPreviewCache.offCtx = null;
+      lutPreviewCache.photoImg = null;
+      lutPreviewCache.photoSrc = '';
+      lutPreviewCache.photoW = 0;
+      lutPreviewCache.photoH = 0;
+      lutPreviewCache.w = 0;
+      lutPreviewCache.h = 0;
+      lutPreviewCache.baseImgData = null;
+      lutPreviewCache.baseRgba = null;
+      lutPreviewCache.base32 = null;
+      lutPreviewCache.fullBaseVer = -1;
+      lutPreviewCache.lk = null;
+      lutPreviewCache.matrixKey = '';
+      lutPreviewCache.gammaKey = '';
+      lutPreviewCache.gradedFullVer = -1;
+      lutPreviewCache.gradedStr = -1;
+      lutPreviewCache.gradedImgData = null;
+      lutPreviewCache.gradedRgba = null;
+      lutPreviewCache.graded32 = null;
+      lutPreviewCache.compImgData = null;
+      lutPreviewCache.comp32 = null;
+      lutPreviewCache.compBaseVer = -1;
+      lutPreviewCache.compGradedVer = -1;
+      lutPreviewCache.compSplitX = -1;
+      lutPreviewCache.domLk = null;
+      lutPreviewCache.domMatrixKey = '';
+      lutPreviewCache.domGammaKey = '';
+    }}
+    if (typeof basePixels !== 'undefined') {{
+      basePixels = null;
+    }}
+    if (typeof basePixelsSrc !== 'undefined') {{
+      basePixelsSrc = null;
+    }}
+  }}
 
   function drawBaseSceneNoL1359Probe(ctx, w, h) {{
     if (drawBaseSceneNoL1359Probe._cv && drawBaseSceneNoL1359Probe._w === w && drawBaseSceneNoL1359Probe._h === h) {{
@@ -1324,18 +1558,19 @@ def build_webkit_html(draw_fn_js: str, apply_lut_js: str, render_preview_js: str
       }});
     }}
 
-    // End-to-end renderPreview() check in real WebKit <canvas>
-    const saved = drawBaseScene;
+    // End-to-end renderPreview() check in real WebKit <canvas> against true stock main baseline
     customPhotoImg = null;
-    drawBaseScene = drawBaseSceneStock;
-    renderPreview();
+    __renderPreviewStock();
     const lutCtx = document.getElementById('lutCanvas').getContext('2d');
     const prevStock = lutCtx.getImageData(0, 0, 520, 235).data;
 
-    drawBaseScene = saved;
     drawBaseScene._cv = null;
+    __resetPreviewCaches();
     renderPreview();
     const prevCold = lutCtx.getImageData(0, 0, 520, 235).data;
+    __resetPreviewCaches();
+    renderPreview();
+    const prevWarmScene = lutCtx.getImageData(0, 0, 520, 235).data;
     renderPreview();
     const prevWarm = lutCtx.getImageData(0, 0, 520, 235).data;
 
@@ -1350,7 +1585,7 @@ def build_webkit_html(draw_fn_js: str, apply_lut_js: str, render_preview_js: str
       minAlpha,
       resizeDiffs,
       prevColdDiff: __diffArr(prevStock, prevCold),
-      prevWarmDiff: __diffArr(prevStock, prevWarm),
+      prevWarmDiff: __diffArr(prevStock, prevWarmScene) + __diffArr(prevStock, prevWarm),
     }});
   }};
 
@@ -1444,7 +1679,10 @@ def build_webkit_html(draw_fn_js: str, apply_lut_js: str, render_preview_js: str
       if (variant === 'opt' && (!__savedOpt._cv || __savedOpt._w !== 520 || __savedOpt._h !== 235)) {{
         __savedOpt(ctx, 520, 235);
       }}
-      for (let i = 0; i < iters; i++) renderPreview();
+      for (let i = 0; i < iters; i++) {{
+        __resetPreviewCaches();
+        renderPreview();
+      }}
       drawBaseScene = __savedOpt;
       return 'ok';
     }}
@@ -1480,8 +1718,12 @@ def build_webkit_html(draw_fn_js: str, apply_lut_js: str, render_preview_js: str
     if (workload === 'honest_customPhotoImg') {{
       customPhotoImg = __photoCanvas;
       drawBaseScene = (variant === 'base') ? drawBaseSceneStock : __savedOpt;
-      for (let i = 0; i < iters; i++) renderPreview();
+      for (let i = 0; i < iters; i++) {{
+        __resetPreviewCaches();
+        renderPreview();
+      }}
       customPhotoImg = null;
+      __resetPreviewCaches();
       drawBaseScene = __savedOpt;
       return 'ok';
     }}
@@ -1767,11 +2009,7 @@ class BaseSceneOffscreenCacheTests(unittest.TestCase):
         if not self.wk_bin or self.wk_tmpdir is None:
             self.skipTest("Native macOS WKWebView / CoreGraphics unavailable in headless env")
         script = extract_script()
-        html = build_webkit_html(
-            extract_js_function(script, "drawBaseScene"),
-            extract_js_function(script, "applyLutRgb"),
-            extract_js_function(script, "renderPreview"),
-        )
+        html = build_webkit_html(extract_lut_preview_span(script))
         html_path = Path(self.wk_tmpdir.name) / "verify.html"
         html_path.write_text(html, encoding="utf-8")
         proc = subprocess.run(
@@ -1884,11 +2122,7 @@ def run_full_benchmarks(rounds: int = 19) -> None:
                 script = extract_script()
                 html_path = Path(td) / "bench.html"
                 html_path.write_text(
-                    build_webkit_html(
-                        extract_js_function(script, "drawBaseScene"),
-                        extract_js_function(script, "applyLutRgb"),
-                        extract_js_function(script, "renderPreview"),
-                    ),
+                    build_webkit_html(extract_lut_preview_span(script)),
                     encoding="utf-8",
                 )
                 run = subprocess.run(
