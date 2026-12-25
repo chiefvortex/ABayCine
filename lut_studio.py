@@ -9,6 +9,7 @@ import math
 import os
 import struct
 import zlib
+from array import array
 from pathlib import Path
 from typing import Any
 
@@ -93,7 +94,7 @@ def get_builtin_presets() -> list[dict[str, Any]]:
     ]
 
 
-def _trilinear(table: list[tuple[float, float, float]], size: int, r: float, g: float, b: float) -> tuple[float, float, float]:
+def _trilinear(table: array, size: int, r: float, g: float, b: float) -> tuple[float, float, float]:
     r = max(0.0, min(1.0, r)) * (size - 1)
     g = max(0.0, min(1.0, g)) * (size - 1)
     b = max(0.0, min(1.0, b)) * (size - 1)
@@ -103,9 +104,10 @@ def _trilinear(table: list[tuple[float, float, float]], size: int, r: float, g: 
     b1 = min(b0 + 1, size - 1)
     dr, dg, db = r - r0, g - g0, b - b0
 
-    def at(ri: int, gi: int, bi: int) -> tuple[float, float, float]:
-        # Standard .CUBE order: R fastest, then G, then B
-        return table[ri + gi * size + bi * size * size]
+    def at(ri: int, gi: int, bi: int) -> array:
+        # Flat RGB triples in standard .CUBE order: R fastest, then G, then B
+        i = 3 * (ri + gi * size + bi * size * size)
+        return table[i : i + 3]
 
     c000, c100 = at(r0, g0, b0), at(r1, g0, b0)
     c010, c110 = at(r0, g1, b0), at(r1, g1, b0)
@@ -141,7 +143,7 @@ def _ycbcr709_to_rgb(y: float, cb: float, cr: float) -> tuple[float, float, floa
 
 
 def _build_residual_grid(
-    table: list[tuple[float, float, float]],
+    table: array,
     size: int,
     matrix: list[int],
 ) -> list[int]:
@@ -230,7 +232,7 @@ def parse_cube_file(path: str) -> dict[str, Any]:
     title = p.stem[:24]
     size_3d = 0
     size_1d = 0
-    rows: list[tuple[float, float, float]] = []
+    rows = array("d")  # flat RGB triples; a 65^3 LUT is 6.6 MB here vs ~40 MB as tuples
 
     with p.open("r", encoding="utf-8", errors="ignore") as f:
         for raw_ln in f:
@@ -238,6 +240,12 @@ def parse_cube_file(path: str) -> dict[str, Any]:
             if not ln or ln.startswith("#"):
                 continue
             parts = ln.split()
+            if ln[0] in "0123456789-." and len(parts) >= 3:  # table row: skip the keyword checks
+                try:
+                    rows.extend((float(parts[0]), float(parts[1]), float(parts[2])))
+                except ValueError:
+                    pass
+                continue
             key = parts[0].upper()
             if key == "TITLE":
                 t = ln[5:].strip().strip('"').strip("'")
@@ -251,12 +259,12 @@ def parse_cube_file(path: str) -> dict[str, Any]:
                 continue
             elif len(parts) >= 3:
                 try:
-                    rows.append((float(parts[0]), float(parts[1]), float(parts[2])))
+                    rows.extend((float(parts[0]), float(parts[1]), float(parts[2])))
                 except ValueError:
                     continue
 
-    if size_3d > 1 and len(rows) >= size_3d ** 3:
-        table = rows[: size_3d ** 3]
+    if size_3d > 1 and len(rows) >= 3 * size_3d ** 3:
+        table = rows
         # 1. Extract 96-point neutral tone curve (luma of gray ramp)
         gamma: list[int] = []
         for i in range(96):
@@ -276,17 +284,17 @@ def parse_cube_file(path: str) -> dict[str, Any]:
         # 3. Build 405-word hardware residual grid (5x9x9 YCbCr) for full 3D look
         grid = _build_residual_grid(table, size_3d, matrix)
         has_grid = 1 if any(grid) else 0
-    elif size_1d > 1 and len(rows) >= size_1d:
-        table = rows[:size_1d]
+    elif size_1d > 1 and len(rows) >= 3 * size_1d:
+        table = rows
         gamma = []
         for i in range(96):
             pos = (i / 95.0) * (size_1d - 1)
             i0 = int(pos)
             i1 = min(i0 + 1, size_1d - 1)
             f = pos - i0
-            ro = table[i0][0] * (1 - f) + table[i1][0] * f
-            go = table[i0][1] * (1 - f) + table[i1][1] * f
-            bo = table[i0][2] * (1 - f) + table[i1][2] * f
+            ro = table[3 * i0] * (1 - f) + table[3 * i1] * f
+            go = table[3 * i0 + 1] * (1 - f) + table[3 * i1 + 1] * f
+            bo = table[3 * i0 + 2] * (1 - f) + table[3 * i1 + 2] * f
             lum = 0.2126 * ro + 0.7152 * go + 0.0722 * bo
             gamma.append(max(0, min(1023, int(round(lum * 1023.0)))))
         matrix = [1024, 0, 0, 0, 1024, 0, 0, 0, 1024]
