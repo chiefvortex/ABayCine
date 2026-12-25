@@ -316,24 +316,128 @@ def appSelectionCommand():
   return pkg
 
 
+_FDAT_ROOT_CACHE = {}
+_FDAT_CACHE = {}
+
+
+def _scanFdatRoot(fdatDir):
+ dirs = []
+ dats = set()
+ with os.scandir(fdatDir) as it:
+  for entry in it:
+   name = entry.name
+   try:
+    if name.endswith('.dat') and entry.is_file():
+     dats.add(name[:-4])
+    elif entry.is_dir():
+     dirs.append(name)
+   except OSError:
+    continue
+ return tuple(d for d in dirs if d in dats)
+
+
+def _getFdatSlot(fdatDir):
+ try:
+  rootMtime = os.stat(fdatDir).st_mtime_ns
+ except OSError:
+  return None
+ rootKey = (fdatDir, rootMtime)
+ socs = _FDAT_ROOT_CACHE.get(rootKey)
+ if socs is None:
+  try:
+   socs = _scanFdatRoot(fdatDir)
+  except OSError:
+   return None
+  if len(_FDAT_ROOT_CACHE) >= 8:
+   _FDAT_ROOT_CACHE.clear()
+  _FDAT_ROOT_CACHE[rootKey] = socs
+ try:
+  subMtimes = tuple((s, os.stat(fdatDir + s).st_mtime_ns) for s in socs)
+ except OSError:
+  _FDAT_ROOT_CACHE.pop(rootKey, None)
+  try:
+   socs = _scanFdatRoot(fdatDir)
+   subMtimes = tuple((s, os.stat(fdatDir + s).st_mtime_ns) for s in socs)
+  except OSError:
+   return None
+  _FDAT_ROOT_CACHE[rootKey] = socs
+ cacheKey = (fdatDir, rootMtime, subMtimes)
+ slot = _FDAT_CACHE.get(cacheKey)
+ if slot is None:
+  if len(_FDAT_CACHE) >= 8:
+   _FDAT_CACHE.clear()
+  slot = [None, None, {}]
+  _FDAT_CACHE[cacheKey] = slot
+ return socs, slot
+
+
 def getFdats():
  fdatDir = scriptRoot + '/updatershell/fdat/'
- for dir in os.listdir(fdatDir):
-  if os.path.isdir(fdatDir + dir):
-   payloadFile = fdatDir + dir + '.dat'
-   if os.path.isfile(payloadFile):
-    for model in os.listdir(fdatDir + dir):
-     hdrFile = fdatDir + dir + '/' + model
-     if os.path.isfile(hdrFile) and hdrFile.endswith('.hdr'):
-      yield model[:-4], (hdrFile, payloadFile)
+ res = _getFdatSlot(fdatDir)
+ if res is None:
+  return
+ socs, slot = res
+ if slot[0] is None:
+  entries = []
+  fdats = {}
+  for soc in socs:
+   payloadFile = fdatDir + soc + '.dat'
+   socDir = fdatDir + soc
+   try:
+    with os.scandir(socDir) as it:
+     for entry in it:
+      name = entry.name
+      if name.endswith('.hdr'):
+       try:
+        if entry.is_file():
+         pair = (socDir + '/' + name, payloadFile)
+         model = name[:-4]
+         entries.append((model, pair))
+         fdats[model] = pair
+       except OSError:
+        continue
+   except OSError:
+    continue
+  slot[0] = tuple(entries)
+  slot[1] = fdats
+ yield from slot[0]
 
 
 def getFdat(device):
- fdats = dict(getFdats())
- while device != '' and not device[-1:].isdigit() and device not in fdats:
-  device = device[:-1]
- if device in fdats:
-  hdrFile, payloadFile = fdats[device]
+ fdatDir = scriptRoot + '/updatershell/fdat/'
+ res = _getFdatSlot(fdatDir)
+ if res is None:
+  return None
+ socs, slot = res
+ fdats = slot[1]
+ if fdats is not None:
+  cand = device
+  while cand != '' and not cand[-1:].isdigit() and cand not in fdats:
+   cand = cand[:-1]
+  pair = fdats.get(cand)
+ else:
+  probes = slot[2]
+  if device in probes:
+   pair = probes[device]
+  elif '/' in device or os.sep in device or (os.altsep and os.altsep in device):
+   pair = None
+   probes[device] = None
+  else:
+   pair = None
+   cand = device
+   revSocs = socs[::-1]
+   while True:
+    for soc in revSocs:
+     hdrFile = fdatDir + soc + '/' + cand + '.hdr'
+     if os.path.isfile(hdrFile):
+      pair = (hdrFile, fdatDir + soc + '.dat')
+      break
+    if pair is not None or cand == '' or cand[-1:].isdigit():
+     break
+    cand = cand[:-1]
+   probes[device] = pair
+ if pair is not None:
+  hdrFile, payloadFile = pair
   with open(hdrFile, 'rb') as hdr, open(payloadFile, 'rb') as payload:
    return hdr.read() + payload.read()
 
