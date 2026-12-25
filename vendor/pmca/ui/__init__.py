@@ -11,19 +11,59 @@ class UiRoot(Tk):
  def __init__(self):
   Tk.__init__(self)
   self._queue = Queue()
-  self._processQueue()
+  self._queueLock = threading.Lock()
+  self._queueScheduled = False
+  self.bind('<<UiQueue>>', self._processQueue)
+
+ def _scheduleQueue(self):
+  try:
+   ismapped = getattr(self, 'winfo_ismapped', None)
+   if ismapped is not None and not ismapped():
+    self.after(10, self._processQueue)
+    return
+   self.event_generate('<<UiQueue>>', when='tail')
+  except Exception:
+   try:
+    self.after(10, self._processQueue)
+   except Exception:
+    with self._queueLock:
+     self._queueScheduled = False
 
  def run(self, func):
   """Post functions to run them on the main thread"""
-  self._queue.put(func)
+  with self._queueLock:
+   self._queue.put(func)
+   if self._queueScheduled:
+    return
+   self._queueScheduled = True
+  self._scheduleQueue()
 
- def _processQueue(self):
-  while True:
-   try:
-    self._queue.get(block=False)()
-   except Empty:
-    break
-  self.after(100, self._processQueue)
+ def _processQueue(self, event=None):
+  completed = False
+  try:
+   while True:
+    while True:
+     try:
+      func = self._queue.get(block=False)
+     except Empty:
+      break
+     func()
+    with self._queueLock:
+     if self._queue.empty():
+      self._queueScheduled = False
+      completed = True
+      return
+  finally:
+   if not completed:
+    needReschedule = False
+    with self._queueLock:
+     if self._queue.empty():
+      self._queueScheduled = False
+     else:
+      self._queueScheduled = True
+      needReschedule = True
+    if needReschedule:
+     self._scheduleQueue()
 
 
 class UiFrame(Frame):

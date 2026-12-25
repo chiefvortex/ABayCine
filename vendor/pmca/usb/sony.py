@@ -638,6 +638,8 @@ class SonyMtpAppInstallDevice(MtpDevice, SonyAppInstallDevice):
   if info.magic != self.InfoMsgHeaderMagic:
    raise Exception('Wrong magic')
 
+  if info.dataSize == 0:
+   return b''
   response, data = self.driver.sendReadCommand(self.PTP_OC_GetProxyMessage, [0])
   self._checkResponse(response, [self.PTP_RC_NoData])
   return data[:info.dataSize]
