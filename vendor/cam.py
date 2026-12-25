@@ -87,6 +87,7 @@ cam.py - ZV-E10
 """
 import hashlib
 import os
+import shlex
 import struct
 import sys
 import time
@@ -240,6 +241,40 @@ def human(n):
     return f'{n/1048576:.1f}MB' if n >= 1048576 else f'{n/1024:.0f}KB'
 
 
+def _count_and_sample_diffs(a: bytes, b: bytes, max_samples: int = 32):
+    if a == b:
+        return 0, []
+    la, lb = len(a), len(b)
+    n = la if la < lb else lb
+    cnt = abs(la - lb)
+    samples = []
+    mva = memoryview(a)
+    mvb = memoryview(b)
+    for base in range(0, n, 65536):
+        end_outer = base + 65536
+        if end_outer > n:
+            end_outer = n
+        if mva[base:end_outer].tobytes() == mvb[base:end_outer].tobytes():
+            continue
+        for sub in range(base, end_outer, 1024):
+            end_sub = sub + 1024
+            if end_sub > end_outer:
+                end_sub = end_outer
+            sa = mva[sub:end_sub].tobytes()
+            sb = mvb[sub:end_sub].tobytes()
+            if sa == sb:
+                continue
+            if len(samples) < max_samples:
+                for off, (ba, bb) in enumerate(zip(sa, sb), sub):
+                    if ba != bb:
+                        cnt += 1
+                        if len(samples) < max_samples:
+                            samples.append((off, ba, bb))
+            else:
+                cnt += sum(1 for ba, bb in zip(sa, sb) if ba != bb)
+    return cnt, samples
+
+
 # ----------------  ----------------
 #  busybox applet caps 
 #  .cam_state.json df
@@ -259,6 +294,9 @@ def _load_state():
 def _save_state(st):
     import json
     try:
+        parent = os.path.dirname(STATE_FILE)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
         with open(STATE_FILE, 'w', encoding='utf-8') as f:
             json.dump(st, f, indent=1, ensure_ascii=False)
     except Exception:
@@ -293,16 +331,72 @@ def read_or_die(path):
     return data
 
 
+_C_CODE = C.__code__
+
+
+def _rm_jiritsu_tmp(path):
+    if _conn is None and getattr(C, '__code__', None) is _C_CODE:
+        return
+    try:
+        C().delete_file(path)
+    except BaseException:
+        pass
+
+
+def _parse_size_field(val):
+    if not val or val in ('MISSING', 'OK'):
+        return None
+    if val.isdigit():
+        return int(val)
+    toks = val.split()
+    if len(toks) >= 5 and toks[4].isdigit():
+        return int(toks[4])
+    return None
+
+
 # ----------------  ----------------
 
 def cmd_info():
     j = C()
     print('==  ==')
     ver = read('/version.txt')
-    if ver[0] != 1:
-        code, out = sh('cat /version.txt 2>/dev/null', timeout=8.0)
-        if code == 0 and out.strip():
-            ver = (1, out.strip().encode('latin1'))
+    need_ver = (ver[0] != 1)
+    size_query = (
+        'for f in /usr/bin/im.elf /usr/lib/libJiritsu.so; do '
+        'if [ -e "$f" ]; then '
+        'echo "__SZ__:$f:$(ls -lnL "$f" 2>/dev/null || ls -ln "$f" 2>/dev/null '
+        '|| stat -c %s "$f" 2>/dev/null || wc -c < "$f" 2>/dev/null || echo OK)"; '
+        'else echo "__SZ__:$f:MISSING"; fi; done'
+    )
+    sh_sizes = {}
+    sh_ran = False
+
+    def _run_info_sh(include_ver):
+        nonlocal ver, sh_ran
+        sh_ran = True
+        cmd = (
+            f'echo __VER_B__; cat /version.txt 2>/dev/null; echo __VER_E__; {size_query}'
+            if include_ver else size_query
+        )
+        code, out = sh(cmd, timeout=8.0)
+        if code == 0 and out:
+            if include_ver and '__VER_B__' in out and '__VER_E__' in out:
+                vb = out.find('__VER_B__') + len('__VER_B__')
+                ve = out.find('__VER_E__', vb)
+                if ve >= vb:
+                    vtxt = out[vb:ve].strip()
+                    if vtxt:
+                        ver = (1, vtxt.encode('latin1', 'replace'))
+            for ln in out.splitlines():
+                if ln.startswith('__SZ__:'):
+                    rest = ln[len('__SZ__:'):]
+                    if ':' in rest:
+                        k, v = rest.split(':', 1)
+                        sh_sizes[k.strip()] = v.strip()
+
+    if need_ver:
+        _run_info_sh(include_ver=True)
+
     if ver[0] == 1:
         print(f'  : {ver[1].decode("latin1").strip()}')
     else:
@@ -313,38 +407,24 @@ def cmd_info():
 
     print('\n==  ==')
     ensure_mount()
-    sh_sizes = {}
     for p, note in [('/tmp/jiritsu/tmmc.jit', 'Jiritsu '),
                     ('/tmp/jiritsu/libJit.so', 'JIT '),
                     ('/usr/bin/im.elf', ''),
                     ('/usr/lib/libJiritsu.so', '')]:
-        resp, d = read(p)
-        if resp == 1:
-            state = f'{human(len(d))}'
-        elif not _is_jiritsu_path(p) and resp == 128:
-            if not sh_sizes:
-                c_sz, out_sz = sh(
-                    'for f in /usr/bin/im.elf /usr/lib/libJiritsu.so; do '
-                    'if [ -e "$f" ]; then echo "$f=$(wc -c < "$f" 2>/dev/null || echo OK)"; '
-                    'else echo "$f=MISSING"; fi; done',
-                    timeout=8.0,
-                )
-                if c_sz == 0:
-                    for ln in out_sz.splitlines():
-                        if '=' in ln:
-                            k, v = ln.split('=', 1)
-                            sh_sizes[k.strip()] = v.strip()
+        if _is_jiritsu_path(p):
+            resp, d = read(p)
+            state = f'{human(len(d))}' if resp == 1 else ''
+        else:
+            if not sh_ran:
+                _run_info_sh(include_ver=False)
             sz_val = sh_sizes.get(p)
-            if sz_val and sz_val.isdigit():
-                state = f'{human(int(sz_val))}'
-            elif sz_val == 'OK':
-                state = ''
-            elif sz_val == 'MISSING':
+            sz_num = _parse_size_field(sz_val)
+            if sz_num is not None:
+                state = f'{human(sz_num)}'
+            elif sz_val in ('OK', 'MISSING') or (sz_val is not None and sz_val != ''):
                 state = ''
             else:
-                state = '0xff01'
-        else:
-            state = ''
+                state = '0xff01' if ver[0] == 128 else ''
         print(f'  {p:32s} {state:10s} {note}')
 
     print('\n==  ==')
@@ -361,12 +441,68 @@ def cmd_parts(probe=False):
             print(f'{dev:12s} {size:>12d} {human(size):>9s}  {note}')
         return
     print(f'{"dev":12s} {"size(B)":>12s} {"MB":>8s}  head')
-    for dev in PARTS:
-        resp, d = read(f'/dev/{dev}')
-        if resp != 1:
-            print(f'{dev:12s}  resp={resp}')
+    phdr_tmp = f'{REMOTE_DIR}/_phdr.bin'
+    ph1_tmp = f'{REMOTE_DIR}/_ph1.bin'
+    dev_list = ' '.join(shlex.quote(d) for d in PARTS)
+    script = (
+        f'rm -f {phdr_tmp} {ph1_tmp}; : > {phdr_tmp}; '
+        'cat /proc/partitions 2>/dev/null; '
+        'echo __PARTS_END__; '
+        f'for d in {dev_list}; do '
+        f'if [ -e "/dev/$d" ] && busybox dd if="/dev/$d" of={ph1_tmp} bs=8 count=1 2>/dev/null; then '
+        f'n=$(wc -c < {ph1_tmp} 2>/dev/null); set -- $n; n=${{1:-0}}; '
+        f'cat {ph1_tmp} >> {phdr_tmp}; '
+        'sz=""; [ -r "/sys/class/block/$d/size" ] && sz=$(cat "/sys/class/block/$d/size" 2>/dev/null); '
+        'set -- $sz; sz=${1:-}; '
+        'echo "OK $d $n $sz"; '
+        'else echo "MISS $d"; fi; '
+        f'done; rm -f {ph1_tmp}'
+    )
+    code, out = sh(script, timeout=30.0)
+    if code != 0 or '__PARTS_END__' not in out:
+        _rm_jiritsu_tmp(phdr_tmp)
+        for dev, (size, _note) in PARTS.items():
+            print(f'{dev:12s} {size:>12d} {size/1048576:>8.1f}  (probe unavailable: exit={code})')
+        return
+
+    resp, phdr_blob = read(phdr_tmp)
+    _rm_jiritsu_tmp(phdr_tmp)
+    if resp != 1:
+        phdr_blob = b''
+
+    part_sec, status_sec = out.split('__PARTS_END__', 1)
+    proc_sizes = {}
+    for line in part_sec.splitlines():
+        toks = line.split()
+        if len(toks) >= 4 and toks[2].isdigit():
+            proc_sizes[toks[3]] = int(toks[2]) * 1024
+
+    dev_info = {}
+    pos = 0
+    for line in status_sec.splitlines():
+        toks = line.split()
+        if not toks:
             continue
-        print(f'{dev:12s} {len(d):>12d} {len(d)/1048576:>8.1f}  {d[:8].hex()}')
+        if toks[0] == 'OK' and len(toks) >= 3:
+            dname = toks[1]
+            nbytes = int(toks[2]) if toks[2].isdigit() else 0
+            sys_sec = int(toks[3]) * 512 if len(toks) >= 4 and toks[3].isdigit() else None
+            hdr = phdr_blob[pos:pos + nbytes] if resp == 1 else b''
+            pos += nbytes
+            dev_info[dname] = (True, hdr, sys_sec)
+        elif toks[0] == 'MISS' and len(toks) >= 2:
+            dev_info[toks[1]] = (False, b'', None)
+
+    for dev, (fallback_sz, _note) in PARTS.items():
+        ok, hdr, sys_sz = dev_info.get(dev, (False, b'', None))
+        if not ok:
+            print(f'{dev:12s}  missing')
+            continue
+        sz = proc_sizes.get(dev)
+        if sz is None:
+            sz = sys_sz if sys_sz is not None else fallback_sz
+        head_str = hdr[:8].hex() if resp == 1 else f'resp={resp}'
+        print(f'{dev:12s} {sz:>12d} {sz/1048576:>8.1f}  {head_str}')
 
 
 def cmd_backup(devs, all_=False):
@@ -394,7 +530,8 @@ def cmd_restore(dev, confirm=False, force=False):
     local = os.path.join(BACKUP_DIR, f'{dev}.bin')
     if not os.path.exists(local):
         die(f': {local}')
-    blob = open(local, 'rb').read()
+    with open(local, 'rb') as f:
+        blob = f.read()
     print(f' {len(blob)}B  md5={md5(blob)}')
 
     resp, cur = read(f'/dev/{dev}')
@@ -404,13 +541,13 @@ def cmd_restore(dev, confirm=False, force=False):
     if len(cur) != len(blob):
         die('')
 
-    if cur == blob:
+    diffs, _ = _count_and_sample_diffs(cur, blob)
+    if diffs == 0:
         if not force:
             print(' --force ')
             return
         print('--force ')
     else:
-        diffs = sum(1 for a, b in zip(cur, blob) if a != b)
         print(f' {diffs}B')
 
     if not confirm:
@@ -433,23 +570,58 @@ def cmd_restore(dev, confirm=False, force=False):
 def cmd_verify(devs):
     targets = devs or [d for d in PARTS if os.path.exists(os.path.join(BACKUP_DIR, f'{d}.bin'))]
     print(f' {len(targets)} ')
+    existing = [d for d in targets if os.path.exists(os.path.join(BACKUP_DIR, f'{d}.bin'))]
+    remote_md5 = {}
+    batch_dt = 0.0
+    if existing:
+        dev_args = ' '.join(shlex.quote(f'/dev/{d}') for d in existing)
+        t_batch = time.time()
+        code_md5, out_md5 = sh(
+            'if busybox md5sum </dev/null >/dev/null 2>&1; then '
+            f'busybox md5sum {dev_args} 2>/dev/null; '
+            'elif md5sum </dev/null >/dev/null 2>&1; then '
+            f'md5sum {dev_args} 2>/dev/null; fi',
+            timeout=180.0,
+        )
+        batch_dt = (time.time() - t_batch) / max(len(existing), 1)
+        if code_md5 >= 0 and out_md5:
+            for line in out_md5.splitlines():
+                parts = line.strip().split(None, 1)
+                if len(parts) == 2 and len(parts[0]) == 32:
+                    digest = parts[0].lower()
+                    if all(c in '0123456789abcdef' for c in digest):
+                        p = parts[1].strip()
+                        if p.startswith('*'):
+                            p = p[1:]
+                        if p.startswith('/dev/'):
+                            remote_md5[p[5:]] = digest
+
     bad = 0
     for dev in targets:
         local = os.path.join(BACKUP_DIR, f'{dev}.bin')
         if not os.path.exists(local):
             print(f'  - {dev:12s} ')
             continue
-        old = open(local, 'rb').read()
+        with open(local, 'rb') as f:
+            old = f.read()
+        local_digest = md5(old)
+        rmd5 = remote_md5.get(dev)
+        if rmd5 is not None and rmd5 == local_digest:
+            print(f'  OK {dev:12s} {human(len(old)):>9s}   [{batch_dt:.1f}s]')
+            continue
         t0 = time.time()
         resp, new = read(f'/dev/{dev}')
         if resp != 1:
-            print(f'  X {dev:12s} resp={resp}')
+            if rmd5 is not None and rmd5 != local_digest:
+                print(f'  ! {dev:12s}  md5={rmd5} (resp={resp})')
+            else:
+                print(f'  X {dev:12s} resp={resp}')
             bad += 1
             continue
-        if old == new:
+        diff = _count_and_sample_diffs(old, new)[0] if len(old) == len(new) else -1
+        if diff == 0:
             print(f'  OK {dev:12s} {human(len(old)):>9s}   [{time.time()-t0:.1f}s]')
         else:
-            diff = sum(1 for a, b in zip(old, new) if a != b) if len(old) == len(new) else -1
             print(f'  ! {dev:12s}  {diff}B')
             bad += 1
     return bad
@@ -1044,26 +1216,41 @@ def _int(v):
 def cmd_hex(remote, offset=0, length=256):
     """ dd """
     offset, length = _int(offset), _int(length)
-    code, out = sh(f'ls -l {remote}')
-    parts = out.split()
-    size = None
-    if len(parts) >= 5:
+    if offset < 0:
+        offset = 0
+    if length <= 0:
+        return
+    tmp = f'{REMOTE_DIR}/_hex.bin'
+    if length <= 256 * 1024 and remote != tmp:
+        qremote = shlex.quote(remote)
+        skip = offset // 512
+        rem = offset % 512
+        count = (rem + length + 511) // 512
+        script = (
+            f'rm -f {tmp}; '
+            f'if [ ! -e {qremote} ]; then echo __HEX_ERR__:MISSING; '
+            f'elif busybox dd if={qremote} of={tmp} bs=512 skip={skip} count={count} 2>/dev/null; '
+            f'then echo __HEX_OK__; '
+            f'else rm -f {tmp}; echo __HEX_ERR__:DD; fi'
+        )
+        code, out = sh(script, timeout=30.0)
         try:
-            size = int(parts[4])
-        except ValueError:
-            size = None
-    if size is not None and size > 8 * 1024 * 1024:
-        tmp = '/log/camtool/hex.bin'
-        _sh('mkdir -p /log/camtool', quiet=True)
-        skip, lead = offset // 512, offset % 512
-        count = (lead + length + 511) // 512
-        _sh(f'dd if={remote} of={tmp} bs=512 skip={skip} count={count} 2>/dev/null',
-            quiet=True)
-        resp, d = read(tmp)
-        _sh(f'rm -f {tmp}', quiet=True)
-        if resp != 1:
-            die('')
-        d = d[lead:lead + length]
+            if code == 0 and '__HEX_ERR__:MISSING' in out:
+                die(f' {remote} (missing)')
+            if code == 0 and '__HEX_OK__' in out:
+                resp, d = read(tmp)
+                if resp != 1:
+                    die(f' resp={resp}')
+                d = d[rem:rem + length]
+            elif remote.startswith('/dev/'):
+                die(f' {remote} (sh exit={code})')
+            else:
+                resp, d = read(remote)
+                if resp != 1:
+                    die(f' resp={resp}')
+                d = d[offset:offset + length]
+        finally:
+            _rm_jiritsu_tmp(tmp)
     else:
         resp, d = read(remote)
         if resp != 1:
@@ -1225,14 +1412,64 @@ SNAP_CMDS = [
 ]
 
 
+def _parse_snapshot_batch(text, nonce):
+    results = []
+    pos = 0
+    for name, cmd in SNAP_CMDS:
+        b_mark = f'__SNAP_B_{nonce}_{name}__'
+        e_mark = f'__SNAP_E_{nonce}_{name}__:'
+        b_idx = text.find(b_mark, pos)
+        if b_idx < 0:
+            return None
+        after_b = b_idx + len(b_mark)
+        if text[after_b:after_b + 2] == '\r\n':
+            body_start = after_b + 2
+        elif text[after_b:after_b + 1] == '\n':
+            body_start = after_b + 1
+        else:
+            return None
+        e_idx = text.find(e_mark, body_start)
+        if e_idx < 0:
+            return None
+        tail_start = e_idx + len(e_mark)
+        nl_idx = text.find('\n', tail_start)
+        if nl_idx < 0:
+            code_str = text[tail_start:].strip()
+            next_pos = len(text)
+        else:
+            code_str = text[tail_start:nl_idx].strip()
+            next_pos = nl_idx + 1
+        if not code_str:
+            return None
+        try:
+            code = int(code_str)
+        except ValueError:
+            return None
+        results.append((name, cmd, code, text[body_start:e_idx]))
+        pos = next_pos
+    return results
+
+
 def cmd_snapshot():
     """/"""
     stamp = time.strftime('%Y%m%d_%H%M%S')
     outdir = os.path.join(EVIDENCE_DIR, 'snapshots', stamp)
     os.makedirs(outdir, exist_ok=True)
     print(f' -> {outdir}')
+    nonce = os.urandom(6).hex()
+    lines = []
     for name, cmd in SNAP_CMDS:
-        code, out = sh(cmd, timeout=40)
+        lines.append(f'echo __SNAP_B_{nonce}_{name}__')
+        lines.append(f'( {cmd} )')
+        lines.append(f'echo __SNAP_E_{nonce}_{name}__:$?')
+    b_code, b_out = sh('\n'.join(lines), timeout=60.0)
+    parsed = _parse_snapshot_batch(b_out, nonce) if (b_code >= 0 and b_out) else None
+    if parsed is None:
+        parsed = []
+        for name, cmd in SNAP_CMDS:
+            code, out = sh(cmd, timeout=40)
+            parsed.append((name, cmd, code, out))
+    for name, cmd, code, out in parsed:
         with open(os.path.join(outdir, f'{name}.txt'), 'w', encoding='utf-8') as f:
             f.write(f'# {cmd}  (exit={code})\n')
             f.write(out)
@@ -1333,29 +1570,60 @@ def cmd_diff(remote_a, remote_b):
     b = read_or_die(remote_b)
     print(f'A {remote_a}  {len(a)}B  md5={md5(a)}')
     print(f'B {remote_b}  {len(b)}B  md5={md5(b)}')
-    if a == b:
+    full_diff, _ = _count_and_sample_diffs(a, b, max_samples=0)
+    if full_diff == 0:
         print('')
         return
     if len(a) != len(b):
         print(f': {len(a)} vs {len(b)}')
     n = min(len(a), len(b))
+    mva = memoryview(a)[:n]
+    mvb = memoryview(b)[:n]
+    total, _ = _count_and_sample_diffs(mva, mvb, max_samples=32)
+    if total == 0:
+        print(' 0B 0 ')
+        return
     ranges = []
+    num_ranges = 0
     start = None
-    for i in range(n):
-        if a[i] != b[i]:
-            if start is None:
-                start = i
-        elif start is not None:
-            ranges.append((start, i - 1))
-            start = None
+    for base in range(0, n, 65536):
+        end_outer = min(base + 65536, n)
+        if mva[base:end_outer].tobytes() == mvb[base:end_outer].tobytes():
+            if start is not None:
+                if len(ranges) < 20:
+                    ranges.append((start, base - 1))
+                num_ranges += 1
+                start = None
+            continue
+        for sub in range(base, end_outer, 1024):
+            end_sub = min(sub + 1024, end_outer)
+            sa = mva[sub:end_sub].tobytes()
+            sb = mvb[sub:end_sub].tobytes()
+            if sa == sb:
+                if start is not None:
+                    if len(ranges) < 20:
+                        ranges.append((start, sub - 1))
+                    num_ranges += 1
+                    start = None
+                continue
+            for i, (ba, bb) in enumerate(zip(sa, sb), sub):
+                if ba != bb:
+                    if start is None:
+                        start = i
+                elif start is not None:
+                    if len(ranges) < 20:
+                        ranges.append((start, i - 1))
+                    num_ranges += 1
+                    start = None
     if start is not None:
-        ranges.append((start, n - 1))
-    total = sum(e - s + 1 for s, e in ranges)
-    print(f' {total}B {len(ranges)} ')
+        if len(ranges) < 20:
+            ranges.append((start, n - 1))
+        num_ranges += 1
+    print(f' {total}B {num_ranges} ')
     for s, e in ranges[:20]:
         print(f'  0x{s:08x}..0x{e:08x} ({e-s+1}B)')
-    if len(ranges) > 20:
-        print(f'    {len(ranges)-20} ')
+    if num_ranges > 20:
+        print(f'    {num_ranges-20} ')
     s = ranges[0][0]
     lo = max(0, s - 16)
     hi = min(n, s + 48)
@@ -1370,34 +1638,56 @@ def cmd_diff(remote_a, remote_b):
 def cmd_tail(remote, nbytes=4096):
     """ 500MB  /log dd """
     nbytes = _int(nbytes)
-    code, out = sh(f'ls -l {remote}')
-    parts = out.split()
-    size = None
-    if len(parts) >= 5:
-        try:
-            size = int(parts[4])
-        except ValueError:
-            size = None
-    if size is None:
-        print('')
-        resp, d = read(remote)
-        if resp != 1:
-            die(f' resp={resp}')
-        d = d[-nbytes:]
-    elif size > 4 * 1024 * 1024:
-        skip = max(0, size - nbytes)
-        tmp = '/log/camtool/tail.bin'
-        _sh('mkdir -p /log/camtool', quiet=True)
-        _sh(f'dd if={remote} of={tmp} bs=1 skip={skip} 2>/dev/null', quiet=True)
-        resp, d = read(tmp)
-        _sh(f'rm -f {tmp}', quiet=True)
-        if resp != 1:
-            die('')
-    else:
-        resp, d = read(remote)
-        if resp != 1:
-            die(f' resp={resp}')
-        d = d[-nbytes:]
+    if nbytes <= 0:
+        return
+    tmp = f'{REMOTE_DIR}/_tail.bin'
+    qremote = shlex.quote(remote)
+    max_NonSeek_Blocks = max(64, (nbytes + 4095) // 4096)
+    script = (
+        f'rm -f {tmp}; '
+        f'if [ ! -e {qremote} ]; then echo __TAIL_ERR__:MISSING; '
+        f'else '
+        f'sz=$(wc -c < {qremote} 2>/dev/null); set -- $sz; sz=${{1:-0}}; '
+        f'case "$sz" in ""|*[!0-9]*) sz=0 ;; esac; '
+        f'if [ "$sz" -eq 0 ]; then '
+        f'(busybox tail -c {nbytes} {qremote} > {tmp} 2>/dev/null '
+        f'|| busybox dd if={qremote} of={tmp} bs=4096 count={max_NonSeek_Blocks} 2>/dev/null '
+        f'|| : > {tmp}); '
+        f'echo "__TAIL_OK__:$sz"; '
+        f'elif [ "$sz" -le {nbytes} ]; then '
+        f'cat {qremote} > {tmp} 2>/dev/null; '
+        f'echo "__TAIL_OK__:$sz"; '
+        f'else '
+        f'off=$((sz - {nbytes})); skip=$((off / 512)); '
+        f'cnt=$(( (sz - skip * 512 + 511) / 512 + 2 )); '
+        f'if busybox dd if={qremote} of={tmp} bs=512 skip=$skip count=$cnt 2>/dev/null && [ -s {tmp} ]; then '
+        f'echo "__TAIL_OK__:$sz"; '
+        f'elif busybox tail -c {nbytes} {qremote} > {tmp} 2>/dev/null && [ -s {tmp} ]; then '
+        f'echo "__TAIL_OK__:$sz"; '
+        f'else '
+        f'busybox dd if={qremote} of={tmp} bs=4096 count={max_NonSeek_Blocks} 2>/dev/null; '
+        f'echo "__TAIL_OK__:$sz"; '
+        f'fi; fi; fi'
+    )
+    code, out = sh(script, timeout=30.0)
+    try:
+        if code == 0 and '__TAIL_ERR__:MISSING' in out:
+            die(f' {remote} (missing)')
+        if code == 0 and '__TAIL_OK__:' in out and remote != tmp:
+            resp, d = read(tmp)
+            if resp != 1:
+                die(f' resp={resp}')
+            d = d[-nbytes:]
+        elif remote.startswith('/dev/'):
+            die(f' {remote} (sh exit={code})')
+        else:
+            resp, d = read(remote)
+            if resp != 1:
+                die(f' resp={resp}')
+            d = d[-nbytes:]
+    finally:
+        if remote != tmp:
+            _rm_jiritsu_tmp(tmp)
     sys.stdout.write(d.decode('latin1'))
     if d and not d.endswith(b'\n'):
         print()
@@ -1411,7 +1701,19 @@ def cmd_grep(pattern, remote, ignore_case=False):
 
 def cmd_lsr(root='/', pattern=None, limit=2000):
     """busybox  find ls -lR """
-    code, out = sh(f'ls -lR {root}', timeout=120)
+    clean_root = (root or '/').rstrip('/') or '/'
+    exclude_virtual = (clean_root == '/')
+    if exclude_virtual:
+        script = (
+            'echo "/:"; ls -l / 2>/dev/null; '
+            'for e in /*; do '
+            '[ "$e" = "/proc" ] || [ "$e" = "/sys" ] || [ ! -e "$e" ] && continue; '
+            'if [ -d "$e" ] && [ ! -L "$e" ]; then echo ""; ls -lR "$e" 2>/dev/null; fi; '
+            'done'
+        )
+        code, out = sh(script, timeout=120)
+    else:
+        code, out = sh(f'ls -lR {shlex.quote(clean_root)}', timeout=120)
     cur = ''
     hits = []
     for line in out.splitlines():
@@ -1421,9 +1723,15 @@ def cmd_lsr(root='/', pattern=None, limit=2000):
         p = line.split()
         if len(p) >= 8 and p[0][:1] in ('-', 'd', 'l', 'c', 'b'):
             name = p[-1]
+            if exclude_virtual:
+                if cur in ('', '/') and name in ('proc', 'sys'):
+                    continue
+                if cur in ('/proc', '/sys') or cur.startswith('/proc/') or cur.startswith('/sys/'):
+                    continue
             if pattern and pattern.lower() not in name.lower():
                 continue
-            hits.append((p[0], p[4], f'{cur}/{name}' if cur else name))
+            full_path = f'/{name}' if cur == '/' else (f'{cur}/{name}' if cur else name)
+            hits.append((p[0], p[4], full_path))
     for mode, size, path in hits[:limit]:
         print(f'{mode:11s} {size:>10s}  {path}')
     print(f' {len(hits)} ' + ('' if len(hits) <= limit else f' {limit}'))
