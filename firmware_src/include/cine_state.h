@@ -9,11 +9,10 @@
 #include "ui_cine.h"
 
 #define CINE_MAGIC          0x43413733u /* "CA73" */
-#define CINE_HOLD_MS        550u
 
 /* LookPicker data layer supports up to 64 look slots (0 = Stock, 1..64 = LUT slots).
- * zvc_fl4 RTOS currently populates the first ZVC_LOOK_COUNT (18) slots; the
- * 56-slot 3D LUT FilmSims3D RTOS backend can fill the remaining slots later. */
+ * 56 LUTs are built in. zvc_fl4 itself holds 2 live slots, and every applied look is
+ * written to one of them in turn (see lp_nav_dir). */
 #define LP_MAX_SLOTS        64
 #define LP_TOTAL_ITEMS      (LP_MAX_SLOTS + 1)
 #define LP_ROWS             6
@@ -29,16 +28,6 @@ enum {
     CINE_VIEW_DOUBLE   = 3,  /* In-Camera 24MP Double Exposure Studio */
     CINE_VIEW_DBL_PREV = 4,  /* In-Camera Full-Color Preview of /DOUBLE/DBL_XXXX.JPG */
     CINE_VIEW_BIG6     = 5   /* Full-Screen Sony FX6 / VENICE BIG 6 (Home) Screen */
-};
-
-/* Cine HUD overlay style on Live View */
-enum {
-    HUD_OFF     = 0,
-    HUD_ARRI    = 1,
-    HUD_SONY_FX = 2,
-    HUD_BMD     = 3,
-    HUD_BIG_SIX = 4,
-    HUD_COUNT   = 5
 };
 
 /* 16 real Aspect Ratio frame guides (+ OFF) */
@@ -73,12 +62,10 @@ enum {
     CM_TAB_COUNT  = 5
 };
 
-/* LookPicker Tabs (3 clear tabs) */
+/* LookPicker Tabs */
 enum {
     LP_TAB_LOOKS  = 0,
-    LP_TAB_TUNE   = 1,
-    LP_TAB_IMPORT = 2,
-    LP_TAB_COUNT  = 3
+    LP_TAB_IMPORT = 2
 };
 
 /* LookPicker Category Filter Pills (ALL / FUJI / SONY / CINE / FILM) */
@@ -87,12 +74,11 @@ enum {
     LP_FILTER_FUJI = 1,
     LP_FILTER_SONY = 2,
     LP_FILTER_CINE = 3,
-    LP_FILTER_FILM = 4,
-    LP_FILTER_COUNT = 5
+    LP_FILTER_FILM = 4
 };
 
-/* 6 active hardware ISP axes (zvc_fl4_fw203.ko) + 4 extended axes (ready for
- * the upcoming 10-axis kernel driver; UI-live & state-persisted now). */
+/* 6 hardware ISP axes (zvc_fl4_fw203.ko register word) + 4 extended axes, which
+ * cine_lut_apply_ext_pkt() bakes into the packet sent to /proc/cine_lut. */
 enum {
     PAR_CONTRAST   = 0,
     PAR_HIGHLIGHT  = 1,
@@ -141,7 +127,6 @@ struct cine_app {
 
     /* System handles & Ticker widget */
     void    *ws_sys;
-    void    *infra_keys;
     void    *ticker_layer;
     uint32_t ticker_layer_id;
     uintptr_t orig_ticker_vptr;
@@ -154,15 +139,8 @@ struct cine_app {
     /* Context Isolation (Live View vs Sony Menu vs Playback) */
     volatile uint32_t hud_suppressed;     /* 1 while user opened Sony Menu / Settings / Playback */
     volatile uint32_t playback_active;    /* 1 while user is inside Sony Playback */
-    volatile uint32_t active_view;        /* CINE_VIEW_NONE / MENU / PICKER */
+    volatile uint32_t active_view;        /* CINE_VIEW_NONE / MENU / PICKER / DOUBLE / DBL_PREV / BIG6 */
     uint32_t dirty;                       /* 1 = redraw needed on UI thread */
-
-    /* Hold-Trash detector (short press = Sony EVF/LCD intact; hold >= 550ms = Cine Menu) */
-    volatile uint32_t trash_down;
-    volatile uint32_t trash_down_ms;
-    volatile uint32_t trash_hold_fired;
-    volatile uint32_t trash_replaying;    /* 1 while re-injecting short Trash to Sony */
-    void             *evmgr_ptr;          /* captured EventManager* for safe short-press replay */
 
     /* Input queue (input thread -> UI thread) */
     struct input_queue inq;
@@ -179,22 +157,21 @@ struct cine_app {
     uint32_t wait_touch_release; /* Prevents swipe-lift from immediately closing overlay */
 
     /* ---------------- Cine Menu State (2-column A7C nav) ---------------- */
-    int32_t  cm_tab;           /* 0..2 (HUD / LOOK / SYSTEM) */
+    int32_t  cm_tab;           /* CM_TAB_HUD .. CM_TAB_SYSTEM (0..4) */
     int32_t  cm_focus_col;     /* 0 = Tab column (left), 1 = Item list (right) */
-    int32_t  cm_item;          /* 0..3 selected item inside current tab */
+    int32_t  cm_item;          /* 0..3 item in the current tab; BIG 6: tile 0..5, -1 = none */
 
     /* Cine HUD & Video Recording Settings */
     int32_t  frame_guide;      /* GUIDE_OFF .. GUIDE_916 */
     int32_t  center_mark;      /* 0=OFF, 1=CROSS, 2=CORNERS, 3=BOTH */
-    int32_t  rec_tally;        /* 0=OFF, 1=BIG 6 HUD, 2=REC TALLY, 3=BIG6+TALLY */
+    int32_t  rec_tally;        /* 0=OFF, 1=BIG 6 HOME, 2=MINI HUD, 3=TALLY */
     int32_t  rec_lock_mode;    /* 0=OFF, 1=AWB, 2=AE, 3=AWB+AE (Auto lock on REC!) */
     int32_t  venc_bitrate;     /* 0=STOCK(100M), 1=150M, 2=200M (real /proc/cine_venc B0..B2) */
-    int32_t  venc_422;         /* 0=4:2:0, 1=1080p 10-bit 4:2:2 (real /proc/cine_venc C0..C1) */
-    int32_t  venc_opengate;    /* 0=OFF, 1=Open Gate 3:2 6K 24p/25p (real /proc/cine_venc O0..O1) */
-    int32_t  lcd_color_idx;    /* 0..15 (7 = Stock Neutral) Monitor-Only LCD/EVF PanelColor */
+    int32_t  venc_422;         /* 0=4:2:0, 1=1080p 4:2:2, 2=4K + HD 4:2:2 (real /proc/cine_venc C0..C2) */
+    int32_t  venc_opengate;    /* 0=OFF, 1=Open Gate 3:2 in 4K 24p NTSC (real /proc/cine_venc G0..G1) */
     int32_t  matte_dim;        /* 0=LINE, 1=DIM 50% */
 
-    /* ---------------- Live Telemetry & REC Auto-Lock (Wave 2 Big 6) ---------------- */
+    /* ---------------- Live Telemetry & REC Auto-Lock (Big 6) ---------------- */
     uintptr_t vu2_base;        /* runtime r-xp base of /usr/lib/viewUnified2.so */
     uint32_t  tel_last_ms;     /* fast tick (~33ms in BIG 6 for 30fps Audio VU) */
     uint32_t  tel_slow_last_ms;/* slow tick (~200ms for ISO/WB/Shutter/Batt) */
@@ -214,9 +191,9 @@ struct cine_app {
     int32_t   tel_audio_pk_l;  /* CH1 Sony hardware peak hold (0..15) */
     int32_t   tel_audio_pk_r;  /* CH2 Sony hardware peak hold (0..15) */
     int32_t   tel_mov_fmt;     /* 11=XAVC S 4K, 10=XAVC S HD, 3=AVCHD, 4=MP4 */
-    int32_t   tel_mov_fps;     /* 10=60p/50p, 14=30p/25p, 11=24p, 4/6=120p/100p */
-    int32_t   tel_mov_br;      /* 2=100M, 3=60M, 1=50M, 4=25M, 5/6=16M */
-    int32_t   tel_mov_pal;     /* 0=NTSC, 1=PAL (0x010704fd) */
+    int32_t   tel_mov_fps;     /* 1=60p/50p, 2=30p/25p, 3=24p, 4=120p/100p */
+    int32_t   tel_mov_br;      /* 14=100M, 11=60M, 10=50M, 6=25M, 4=16M */
+    int32_t   tel_mov_pal;     /* 0x010704fd: 1=NTSC, 0=PAL */
     int32_t   tel_ael_active;  /* 1 if AE locked */
     int32_t   tel_awbl_active; /* 1 if AWB locked */
     int32_t   rec_ae_locked;   /* 1 if WE locked AE on REC start */
@@ -224,32 +201,27 @@ struct cine_app {
     volatile uint32_t big6_return_pending; /* 1 while inside Sony native ISO/WB/Shutter view */
     volatile uint32_t big6_open_ms;        /* timestamp when Sony native view was opened */
     volatile uint32_t big6_reopen_at_ms;   /* non-zero: reopen BIG 6 at this timestamp */
-    volatile uint32_t last_key_id; /* Live hex key detector */
     int32_t  opt_hold_trash;   /* 1 = Short-press Trash opens Cine Menu */
     int32_t  opt_swipe_picker; /* 1 = Swipe Left opens LookPicker */
     int32_t  opt_swipe_menu;   /* 1 = Swipe Top opens Cine Menu */
 
     /* ---------------- Cine LookPicker State (Up to 64 LUTs + 10 Tune + SD) ---------------- */
     int32_t  lp_tab;           /* LP_TAB_LOOKS / IMPORT */
-    int32_t  lp_focus_col;     /* 2-Zone Hardware Focus: 0 = Zone 1 (Brand & Look List), 1 = Zone 2 (Bottom Tune Bar) */
+    int32_t  lp_focus_col;     /* Hardware focus: 0 = Brand & Look List, 1 = Bottom Tune Bar, 2 = DONE button */
     int32_t  lp_cursor;        /* 0 = Stock, 1..lp_active_count */
-    int32_t  lp_scroll;        /* rolling 5-row window (index inside active category filter) */
+    int32_t  lp_scroll;        /* rolling 6-row window (index inside active category filter) */
     int32_t  lp_sel;           /* currently applied LUT slot (0..64) */
     int32_t  lp_last_sel;      /* last non-zero LUT slot (1..64) */
     int32_t  lp_filter;        /* LP_FILTER_ALL / FUJI / SONY / CINE / FILM */
-    int32_t  lp_nav_dir;       /* -1/0/+1 last D-pad direction (hold-repeat fast jump) */
-    uint32_t lp_nav_ms;        /* timestamp of last D-pad nav press */
+    int32_t  lp_nav_dir;       /* last zvc_fl4 slot written (1 <-> 2, 0 = none yet) */
     int32_t  lp_ab_orig;       /* 1 = A/B comparing original Stock */
     int32_t  lp_tune_idx;      /* 0..9 active Tune axis (PAR_*) */
     int32_t  lp_tune_scroll;   /* Bottom Tune Page: 0 = Page 1/2, 1 = Page 2/2 */
     int32_t  lp_pack_cursor;   /* 0 = Built-in 56 (3D), 1..sd.pack_count */
     int32_t  lp_pack_scroll;
-    int32_t  lp_pack_applied;
     int32_t  lp_catalog_ready;
-    int32_t  lp_last_rc;
     int32_t  lp_active_count;  /* 1..LP_MAX_SLOTS */
     int32_t  lp_custom_pack;   /* 0 = Built-in, 1 = SD Pack */
-    uint32_t lp_cur_digest;
     uint8_t *lp_sd_pkts;       /* mmap2 buffer, up to 18 x 2048 B SD pack packets */
 
     struct lp_slot_adj slot_adj[LP_TOTAL_ITEMS];
@@ -261,7 +233,7 @@ struct cine_app {
 
     /* ---------------- In-Camera Double Exposure Studio ---------------- */
     int32_t  dbl_mode;         /* 0=SCREEN, 1=AVERAGE, 2=LIGHTEN, 3=ADD, 4=DARKEN */
-    int32_t  dbl_mix_idx;      /* 0..4 (50/50, 60/40, 70/30, 40/60, 30/70) */
+    int32_t  dbl_mix_idx;      /* 0..9 = 10%..100% opacity */
     int32_t  dbl_cursor;       /* 0..3 */
     int32_t  dbl_busy;         /* 1 while streaming MCU blend in progress */
     int32_t  dbl_pct;          /* 0..100 */
@@ -279,7 +251,7 @@ struct cine_app {
     char     dbl_out_path[64];
     char     dbl_status[64];
 
-    /* GPU Bitmap Layer (GEN_CacheInsImg 480x320) for Ghost Overlay & Preview */
+    /* GPU Bitmap Layer (GEN_CacheInsImg 240x160) for Ghost Overlay & Preview */
     void    *dbl_bmp_layer;
     uint32_t dbl_bmp_layer_id;
     int32_t  dbl_bmp_ready;
@@ -305,24 +277,32 @@ extern uint8_t __smod_bss[] __attribute__((visibility("hidden")));
 #define CINE_APP ((struct cine_app *)(void *)__smod_bss)
 _Static_assert(sizeof(struct cine_app) <= 98304, "struct cine_app exceeds 98304-byte SMOD BSS budget");
 
+/* Back to Live View. BIG 6 HOME (rec_tally 1) is only a full-screen view, so leaving turns it off. */
+static inline void cine_close_overlay(struct cine_app *app) {
+    app->active_view = CINE_VIEW_NONE;
+    if (app->rec_tally == 1) app->rec_tally = 0;
+    app->dirty = 1u;
+}
+
 /* Module APIs */
 void cine_menu_init(struct cine_app *app);
 void cine_menu_handle_key(struct cine_app *app, uint32_t key);
-void cine_menu_handle_touch(struct cine_app *app, int x, int y, int pressed);
+void cine_menu_handle_touch(struct cine_app *app, int x, int y);
 void cine_menu_render(struct cine_app *app);
 void cine_hud_render(struct cine_app *app);
 void cine_big6_render(struct cine_app *app);
 void cine_big6_handle_key(struct cine_app *app, uint32_t key);
-void cine_big6_handle_touch(struct cine_app *app, int x, int y, int pressed);
+void cine_big6_handle_touch(struct cine_app *app, int x, int y);
 
 void cine_lp_init(struct cine_app *app);
 void cine_lp_open(struct cine_app *app);
 void cine_lp_handle_key(struct cine_app *app, uint32_t key);
-void cine_lp_handle_touch(struct cine_app *app, int x, int y, int pressed);
+void cine_lp_handle_touch(struct cine_app *app, int x, int y);
 void cine_lp_render(struct cine_app *app);
-void cine_lp_update_status(struct cine_app *app);
 int32_t cine_lp_apply_slot(struct cine_app *app, int32_t slot);
 void cine_lp_reset_active_adj(struct cine_app *app);
+void cine_lp_set_param(struct cine_app *app, int idx, int32_t val);
+void cine_lp_toggle_ab(struct cine_app *app);
 
 void cine_dbl_init(struct cine_app *app);
 void cine_dbl_open(struct cine_app *app);
@@ -331,7 +311,7 @@ void cine_dbl_toggle_auto(struct cine_app *app);
 void cine_dbl_teardown(struct cine_app *app);
 void cine_dbl_tick(struct cine_app *app);
 void cine_dbl_handle_key(struct cine_app *app, uint32_t key);
-void cine_dbl_handle_touch(struct cine_app *app, int x, int y, int pressed);
+void cine_dbl_handle_touch(struct cine_app *app, int x, int y);
 void cine_dbl_render(struct cine_app *app);
 void cine_dbl_bmp_set_visible(struct cine_app *app, int vis);
 
@@ -344,5 +324,6 @@ void cine_fc_tick(struct cine_app *app);
 void cine_fc_render_legend(const struct cine_app *app, struct ui_ctx *ui);
 
 int cine_ogtag_install(struct cine_app *app);
+void cine_ogtag_teardown(struct cine_app *app);
 
 #endif /* CINE_STATE_H */

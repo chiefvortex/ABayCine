@@ -19,28 +19,8 @@
 #define FC_LUT_CH1_OFF  0x450u /* G: 17 x uint32_t */
 #define FC_LUT_CH2_OFF  0x4A0u /* B: 17 x uint32_t */
 
-#define FC_NR_OPEN      5
-#define FC_NR_CLOSE     6
-#define FC_NR_MUNMAP    91
-#define FC_NR_MMAP2     192
 #define FC_O_RDWR_SYNC  0x101002 /* O_RDWR (2) | O_SYNC (0x101000) */
-#define FC_PROT_RW      3        /* PROT_READ | PROT_WRITE */
 #define FC_MAP_SHARED   1
-
-static inline long fc_sc6(long n, long a, long b, long c, long d, long e, long f) {
-    register long r0 __asm__("r0") = a;
-    register long r1 __asm__("r1") = b;
-    register long r2 __asm__("r2") = c;
-    register long r3 __asm__("r3") = d;
-    register long r4 __asm__("r4") = e;
-    register long r5 __asm__("r5") = f;
-    register long r7 __asm__("r7") = n;
-    __asm__ volatile("svc #0"
-                     : "+r"(r0)
-                     : "r"(r1), "r"(r2), "r"(r3), "r"(r4), "r"(r5), "r"(r7)
-                     : "memory");
-    return r0;
-}
 
 /* Palette colours in table channel order (R, G, B), 0..1023. Index 0 = keep Sony's grey curve. */
 static const uint16_t kFcCol[27][3] = {
@@ -91,10 +71,10 @@ static const uint32_t kLutChOff[3] = { FC_LUT_CH0_OFF, FC_LUT_CH1_OFF, FC_LUT_CH
 
 static int fc_map_panel(struct cine_app *app) {
     if (app->fc_panel_va) return 1;
-    int fd = (int)cine_sc3(FC_NR_OPEN, (long)"/dev/mem", FC_O_RDWR_SYNC, 0);
+    int fd = (int)cine_sc3(CINE_NR_OPEN, (long)"/dev/mem", FC_O_RDWR_SYNC, 0);
     if (fd < 0) return 0;
-    long va = fc_sc6(FC_NR_MMAP2, 0, 4096, FC_PROT_RW, FC_MAP_SHARED, fd, (long)(FC_PANEL_PHYS >> 12));
-    (void)cine_sc3(FC_NR_CLOSE, fd, 0, 0);
+    long va = cine_sc6(CINE_NR_MMAP2, 0, 4096, CINE_PROT_RW, FC_MAP_SHARED, fd, (long)(FC_PANEL_PHYS >> 12));
+    (void)cine_sc3(CINE_NR_CLOSE, fd, 0, 0);
     if ((unsigned long)va >= 0xfffff000UL || va == 0) return 0;
     app->fc_panel_va = (uintptr_t)va;
     return 1;
@@ -102,7 +82,7 @@ static int fc_map_panel(struct cine_app *app) {
 
 static void fc_unmap_panel(struct cine_app *app) {
     if (app->fc_panel_va) {
-        (void)cine_sc3(FC_NR_MUNMAP, (long)app->fc_panel_va, 4096, 0);
+        (void)cine_sc3(CINE_NR_MUNMAP, (long)app->fc_panel_va, 4096, 0);
         app->fc_panel_va = 0u;
     }
 }
@@ -138,7 +118,6 @@ static void fc_write_palette(struct cine_app *app, int pal_idx) {
 
 static void fc_restore_stock(struct cine_app *app) {
     if (!app->fc_bak_valid) return;
-    if (!fc_map_panel(app)) return;
     /* Restore LUT first, then chroma */
     for (int c = 0; c < 3; c++) {
         volatile uint32_t *lut = (volatile uint32_t *)(app->fc_panel_va + kLutChOff[c]);
@@ -189,7 +168,6 @@ void cine_fc_tick(struct cine_app *app) {
 }
 
 void cine_fc_render_legend(const struct cine_app *app, struct ui_ctx *ui) {
-    if (app->fc_mode <= 0) return;
     /* 15 grey steps (0..14) placed at 4 px/IRE across x=120..540 (box y=396..436) */
     static const uint16_t kStepX[16] = {
         0u, 15u, 44u, 73u, 102u, 132u, 161u, 190u,

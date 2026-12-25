@@ -2,7 +2,9 @@
  * cine_venc_fw203.ko — Clean Pure-RAM VENC Bitrate & Pro 4:2:2 (4K + HD) Control Module
  * Target: Sony ILCE-7C FW 2.03 (Linux 3.0.27_nl-rt106+ SMP preempt mod_unload ARMv7)
  *
- * Interface: /proc/cine_venc (write-only 2-char commands, 0666):
+ * Interface: /proc/cine_lut  (0666): one 2048-byte packet, activates that 3D LUT grid.
+ *            /proc/cine_venc (0666): 2-char commands:
+ *   "G0"/"G1"  = Open Gate 3:2 (R726, 4K 24p NTSC) off / on
  *   "B0".."B2" = Bitrate (proper HRD c1/c2 exponent scaling, mantissas kept stock):
  *                B0 = Stock (4K 100M | HD 24-60p 50M  | HD 120p 100M)
  *                B1 = High  (4K 150M | HD 24-60p 100M | HD 120p 150M)
@@ -22,11 +24,9 @@
 #include <stdint.h>
 #include "og_a7c_r726.h"
 
-typedef unsigned long (*kallsyms_fn)(const char *name);
 typedef void *(*proc_create_data_fn)(const char *name, unsigned short mode,
                                      void *parent, const void *fops, void *data);
 typedef unsigned long (*copy_from_user_fn)(void *to, const void *from, unsigned long n);
-typedef int (*printk_fn)(const char *fmt, ...);
 
 extern unsigned long kallsyms_lookup_name(const char *name);
 extern int printk(const char *fmt, ...);
@@ -138,17 +138,14 @@ static void write_venc_hrd(uint32_t base, uint32_t raw_br, uint8_t c1, uint8_t c
 static void apply_bitrate(int mode) {
     if (!verify_avcam_live()) return;
     if (mode == 1) {
-        /* High: 4K 150M | HD 24-60p 100M | HD 120p 150M */
         for (int i = 0; i < 3; i++) write_venc_hrd(kVenc4k100m[i], VENC_BR_150M, 0x08u, 0x06u);
         for (int i = 0; i < 5; i++) write_venc_hrd(kVencFhd50[i],  VENC_BR_100M, 0x07u, 0x05u);
         for (int i = 0; i < 2; i++) write_venc_hrd(kVencFhd120[i], VENC_BR_150M, 0x08u, 0x06u);
     } else if (mode == 2) {
-        /* Max: 4K 200M | HD 24-60p 194M | HD 120p 200M */
         for (int i = 0; i < 3; i++) write_venc_hrd(kVenc4k100m[i], VENC_BR_200M, 0x08u, 0x06u);
         for (int i = 0; i < 5; i++) write_venc_hrd(kVencFhd50[i],  VENC_BR_194M, 0x08u, 0x06u);
         for (int i = 0; i < 2; i++) write_venc_hrd(kVencFhd120[i], VENC_BR_200M, 0x08u, 0x06u);
     } else {
-        /* Stock: 4K 100M | HD 24-60p 50M | HD 120p 100M */
         for (int i = 0; i < 3; i++) write_venc_hrd(kVenc4k100m[i], VENC_BR_100M, 0x07u, 0x05u);
         for (int i = 0; i < 5; i++) write_venc_hrd(kVencFhd50[i],  VENC_BR_50M,  0x06u, 0x04u);
         for (int i = 0; i < 2; i++) write_venc_hrd(kVencFhd120[i], VENC_BR_100M, 0x07u, 0x05u);
@@ -156,9 +153,6 @@ static void apply_bitrate(int mode) {
 }
 
 /* Switch XAVC S presets between Stock 4:2:0 and High 4:2:2 10-bit coded (Profile 122).
- * mode 0 = OFF (all Stock 4:2:0)
- * mode 1 = 1080p 4:2:2 (HD 24/25/30/50/60p 50M + HD 100/120p 100M)
- * mode 2 = 4K + HD 4:2:2 (4K 24/25/30p 100M + all HD 50M/100M)
  */
 static void apply_chroma_422(int mode) {
     if (!verify_avcam_live()) return;
@@ -284,7 +278,7 @@ static void apply_opengate_r726(int enable) {
 static long cine_venc_write(void *file, const char *ubuf, unsigned long count, long long *ppos) {
     char cmd[8];
     unsigned long n = (count < 7u) ? count : 7u;
-    if (n < 2u || !g_copy_from_user) return (long)count;
+    if (n < 2u) return (long)count;
     for (unsigned long i = 0; i < 8u; i++) cmd[i] = 0;
     if (g_copy_from_user(cmd, ubuf, n) != 0) return -14 /* -EFAULT */;
 
@@ -339,7 +333,7 @@ static int find_zvc_ptrs(void) {
 static long cine_lut_write(void *file, const char *ubuf, unsigned long count, long long *ppos) {
     (void)file;
     (void)ppos;
-    if (!g_copy_from_user || count != ZVC_PKT_BYTES) return -22; /* -EINVAL */
+    if (count != ZVC_PKT_BYTES) return -22; /* -EINVAL */
     if (!find_zvc_ptrs()) return -19; /* -ENODEV */
     if (g_copy_from_user(g_lut_stage, ubuf, ZVC_PKT_BYTES) != 0u) return -14; /* -EFAULT */
 

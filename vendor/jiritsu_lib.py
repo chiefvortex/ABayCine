@@ -1,40 +1,14 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """
-jiritsu_lib.py - MSC auth -> 0x0336 ->  auth -> 
-
- probe/dump 
+jiritsu_lib.py - Sony USB service access: MSC auth -> 0x0336 -> service auth -> Jiritsu commands.
 """
 import os
 import struct
 import sys
 import time
 
-# ----  Sony-PMCA-RE (ma1co, MIT) ----
-# $PMCA_ROOT > ../ref_a7c2_fl23/a7c2_fl23_preview > ../vendor
-#  vendor 
-#   export PMCA_ROOT=/path/to/a7c2-fl23-research/a7c2_fl23_preview
-_HERE = os.path.dirname(os.path.abspath(__file__))
-_CANDS = [
-    os.environ.get('PMCA_ROOT'),
-    os.path.join(_HERE, '..', 'ref_a7c2_fl23', 'a7c2_fl23_preview'),
-    os.path.join(_HERE, 'vendor'),
-]
-for _p in _CANDS:
-    if not _p:
-        continue
-    _sub = None
-    if os.path.isdir(os.path.join(_p, 'pmca')):
-        _sub = _p
-    elif os.path.isdir(os.path.join(_p, 'vendor', 'pmca')):
-        _sub = os.path.join(_p, 'vendor')
-    if _sub:
-        sys.path.insert(0, _sub)
-        sys.path.insert(0, _p)
-        break
-else:
-    sys.exit(' Sony-PMCA-RE clone ma1co/Sony-PMCA-RE \n'
-             '  QAQLeonard/a7c2-fl23-research vendor/pmca\n'
-             '   export PMCA_ROOT=< pmca/ >')
+# pmca/ (Sony-PMCA-RE, ma1co, MIT) sits next to this file
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import usb.core
 import usb.util
@@ -70,17 +44,12 @@ def wait_for(pid, timeout):
 
 
 def present():
-    """ PID """
+    """PIDs of the camera modes (MSC, service) currently on the bus."""
     return [pid for pid in (MSC_PID, SVC_PID) if find(pid) is not None]
 
 
-def reset_devices(settle=2.5, verbose=False):
-    """USB 
-
-     0x0336 / 0x0D29  reset 
-    'NoneType' object has no attribute 'cmd'claim  stall
-    
-    """
+def reset_devices(settle=2.5):
+    """USB-reset any 0x0336 / 0x0D29 device to clear stale claims and stalls. Returns the PIDs hit."""
     hit = []
     for pid in (SVC_PID, MSC_PID):
         d = find(pid)
@@ -89,9 +58,8 @@ def reset_devices(settle=2.5, verbose=False):
         hit.append(pid)
         try:
             d.reset()
-        except Exception as e:
-            if verbose:
-                print(f'  reset 0x{pid:04x} : {type(e).__name__}: {e}')
+        except Exception:
+            pass
         try:
             usb.util.dispose_resources(d)
         except Exception:
@@ -102,18 +70,14 @@ def reset_devices(settle=2.5, verbose=False):
 
 
 class Jiritsu:
-    """"""
+    """Jiritsu command channel over an authenticated Senser session."""
 
     def __init__(self, auth, ch):
         self.auth = auth
         self.ch = ch
 
-    # ----  ----
     def pkt(self, pfunc, data, retries=2, delay=0.6):
-        """USB  GenericUsbException   MOUNT/
-         5s 
-        FORMAT/FIRMUP retries=0
-        """
+        """Send a packet, retrying USB errors. Use retries=0 for non-idempotent FORMAT/FIRMUP."""
         last = None
         for i in range(retries + 1):
             try:
@@ -133,7 +97,7 @@ class Jiritsu:
             return ('short', len(out)), out
         return struct.unpack_from('<I', out)[0], out[4:]
 
-    # ---- Jiritsu  /tmp/jiritsu ----
+    # ---- Jiritsu file access (/tmp/jiritsu only) ----
     def select(self, path):
         return self.jiritsu(15, b'\0' + path.encode() + b'\0')
 
@@ -149,7 +113,7 @@ class Jiritsu:
         self.select(path)
         return self.jiritsu(18, b'\0\xff')
 
-    # ---- FileControl pFunc 0xff01----
+    # ---- FileControl (pFunc 0xff01) ----
     def file_read(self, filename):
         fn = filename.encode('latin1')
         fn += b'\0' * (4 - len(fn) % 4)
@@ -162,16 +126,6 @@ class Jiritsu:
         hdr = struct.pack('<HH', 1, len(fn))     # cmd=WRITE
         return self.pkt(0xff01, hdr + fn + data)
 
-    def file_delete(self, filename):
-        fn = filename.encode('latin1')
-        fn += b'\0' * (4 - len(fn) % 4)
-        hdr = struct.pack('<HH', 3, len(fn))     # cmd=DELETE
-        return self.pkt(0xff01, hdr + fn)
-
-    # ---- MemoryDump pFunc 0xff03----
-    def mem_dump(self, base, size):
-        return self.pkt(0xff03, struct.pack('<II', base, size))
-
     def stop(self):
         try:
             self.auth.stop()
@@ -179,19 +133,15 @@ class Jiritsu:
             pass
 
 
-def connect(timeout=90, verbose=True):
-    """ Jiritsu  None"""
+def connect(timeout=90):
+    """Switch the camera to service mode if needed and authenticate. None if it does not appear."""
     usb_to = int(os.environ.get('CAM_USB_TIMEOUT', '15000'))
     dev = find(SVC_PID)
     if dev is None:
         msc = find(MSC_PID)
         if msc is None:
-            if verbose:
-                print('X  0x0D29 / 0x0336')
             return None
         msc.default_timeout = usb_to
-        if verbose:
-            print('MSC auth...')
         auth = SonySenserAuthDevice(GenericUsbDriver(UsbBackend(msc)))
         auth.start()
         auth.authenticate()
@@ -199,29 +149,19 @@ def connect(timeout=90, verbose=True):
             usb.util.dispose_resources(msc)
         except Exception:
             pass
-        if verbose:
-            print(f'   0x0336 {timeout}s...')
         dev = wait_for(SVC_PID, timeout)
         if dev is None:
-            if verbose:
-                print('X 0x0336 ')
             return None
-        if verbose:
-            print('  0x0336 ')
 
     dev.default_timeout = usb_to
-    if verbose:
-        print('service auth...')
     auth = SonySenserAuthDevice(GenericUsbDriver(UsbBackend(dev)))
     auth.start()
     auth.authenticate()
-    if verbose:
-        print('  OK')
     return Jiritsu(auth, SonySenserDevice(auth.driver))
 
 
 def health(j):
-    """ Jiritsu  2.02 / 2.03"""
+    """True if the session answers a Jiritsu or file read (FW 2.02 and 2.03 differ in which work)."""
     try:
         st, _ = j.jiritsu(0x400d)
         if isinstance(st, int) and st in (0, 0x10000006):
@@ -238,41 +178,35 @@ def health(j):
 LAST_ERROR = ''
 
 
-#  USB  PID
+# Camera USB mode by PID
 MODE_HINT = {
-    0x0D29: ' MSC', 0x0D29: 'A7C MSC',
-    0x0D96: 'MTP/PTP  ',
-    0x0336: ' Senser',
-    0x0994: 'HID ',
+    0x0D29: 'Mass Storage',
+    0x0D96: 'MTP/PTP',
+    0x0336: 'Senser service',
+    0x0994: 'HID',
 }
 
 
 def scan_sony():
-    """ 054C  PID"""
+    """PIDs of every Sony (054C) USB device."""
     devs = list(usb.core.find(find_all=True, idVendor=0x054c,
                               backend=libusb_backend()))
     return [d.idProduct for d in devs]
 
 
-def mode_hint(pids=None):
-    """ PID """
-    pids = scan_sony() if pids is None else pids
-    if not pids:
-        return ''
-    return ''.join(f'0x{p:04X} = {MODE_HINT.get(p, "")}' for p in pids)
+def mode_hint(pids):
+    """Describe the given Sony PIDs."""
+    return ', '.join(f'0x{p:04X} = {MODE_HINT.get(p, "unknown")}' for p in pids)
 
 
-def probe_usb_state(pid=None):
-    """ USB  open
+def probe_usb_state(pid):
+    """Check whether the USB device can be opened, without claiming it.
 
-    ok       :   
-    hung     :  claim   USB 
-               /
-    no_driver: libusb_open  NOT_SUPPORTED Windows 
-               USBSTOR  Zadig  libusbK/WinUSB
-    absent   : 
+    ok        : answers a descriptor request
+    hung      : present but claimed elsewhere or stalled; needs a USB reset or replug
+    no_driver : libusb cannot open it; on Windows bind libusbK/WinUSB with Zadig (not USBSTOR)
+    absent    : not on the bus
     """
-    pid = pid or (SVC_PID if find(SVC_PID) is not None else MSC_PID)
     d = find(pid)
     if d is None:
         return 'absent'
@@ -280,12 +214,10 @@ def probe_usb_state(pid=None):
         r = d.ctrl_transfer(0x80, 0x06, 0x0100, 0, 18, 2000)
         return 'ok' if len(r) >= 18 else 'hung'
     except NotImplementedError:
-        # libusb_open  LIBUSB_ERROR_NOT_SUPPORTED(-12) pyusb 
-        # NotImplementedError   libusb 
-        # Windows  USBSTOR 
+        # pyusb raises this for LIBUSB_ERROR_NOT_SUPPORTED (-12): Windows still binds USBSTOR
         return 'no_driver'
     except usb.core.USBError as e:
-        # Windows: 13=EACCES()-12=NOT_SUPPORTED
+        # Windows: 13 = EACCES, -12 = NOT_SUPPORTED
         if getattr(e, 'errno', None) in (13, -12):
             return 'no_driver'
         return 'hung'
@@ -293,92 +225,63 @@ def probe_usb_state(pid=None):
         return 'hung'
 
 
-def connect_hardened(attempts=4, timeout=60, verbose=True, verify=True):
-    """
-
-     USB  460 
-    
-    """
+def connect_hardened(attempts=4, timeout=60):
+    """Connect with health check, USB reset and retries. None on failure, reason in LAST_ERROR."""
     global LAST_ERROR
     soft_done = False
     svc_attempted = False
     for i in range(1, attempts + 1):
         pids = present()
-        if verbose:
-            print(f'[ {i}/{attempts}] : '
-                  f'{["0x%04x" % p for p in pids] or ""}')
         if not pids:
             others = [p for p in scan_sony() if p not in (MSC_PID, SVC_PID)]
             if others:
                 if svc_attempted and 0x0994 in others:
                     LAST_ERROR = (
-                        ' 0x0336 0x0994'
-                        ' Zadig  054C:0336  libusbK  0D95'
-                        ' USB '
+                        'The camera left service mode 0x0336 for HID 0x0994. On Windows, use Zadig to '
+                        'give 054C:0336 the libusbK driver (not only 054C:0D29), then replug USB.'
                     )
                 else:
-                    LAST_ERROR = f' USB {mode_hint(others)}'
-                if verbose:
-                    print('  ' + LAST_ERROR)
+                    LAST_ERROR = f'The camera is in another USB mode: {mode_hint(others)}'
                 return None
             if wait_for(MSC_PID, 15) is None:
-                LAST_ERROR = '0x0D29 / 0x0336 '
+                LAST_ERROR = 'No camera found (0x0D29 / 0x0336)'
                 continue
             pids = present()
 
         target_pid = SVC_PID if SVC_PID in pids else MSC_PID
         st = probe_usb_state(target_pid)
-        if verbose:
-            print(f'  USB  (0x{target_pid:04x}): {st}')
         if st == 'no_driver':
-            role = ' Senser' if target_pid == SVC_PID else ' MSC'
-            LAST_ERROR = (f'054C:{target_pid:04X}{role} libusb   '
-                          f' Zadig  054C:{target_pid:04X}  libusbK/WinUSB')
-            if verbose:
-                print('  ' + LAST_ERROR)
+            LAST_ERROR = (f'libusb cannot open 054C:{target_pid:04X} ({MODE_HINT[target_pid]}). '
+                          f'On Windows, use Zadig to give it the libusbK or WinUSB driver.')
             return None
         if st == 'hung':
             if not soft_done:
                 soft_done = True
-                if verbose:
-                    print('     + clear_halt ')
-                reset_devices(verbose=verbose)
+                reset_devices()
                 continue
-            LAST_ERROR = (' USB '
-                          '   USB ')
-            if verbose:
-                print('  ' + LAST_ERROR)
+            LAST_ERROR = 'The USB connection is still stuck after a reset. Replug the USB cable.'
             return None
 
         if target_pid == MSC_PID:
             svc_attempted = True
         try:
-            j = connect(timeout=timeout, verbose=verbose)
+            j = connect(timeout=timeout)
             if j is None:
-                LAST_ERROR = ('0x0336  Zadig  '
-                              '054C:0336  libusbK ')
-            elif verify and not health(j):
-                LAST_ERROR = 'health '
+                LAST_ERROR = ('Service mode 0x0336 did not appear. On Windows, use Zadig to give '
+                              '054C:0336 the libusbK driver.')
+            elif not health(j):
+                LAST_ERROR = 'The service session failed its health check'
                 try:
                     j.stop()
                 except Exception:
                     pass
             else:
                 LAST_ERROR = ''
-                if verbose:
-                    print('  ')
                 return j
         except Exception as e:
             LAST_ERROR = f'{type(e).__name__}: {e}'
 
-        if verbose:
-            print(f'  : {LAST_ERROR}')
         if i < attempts:
-            if verbose:
-                print('   USB reset ')
-            reset_devices(verbose=verbose)
+            reset_devices()
             timeout = min(timeout * 2, 180)
-    if verbose:
-        print(f'X  {attempts} : {LAST_ERROR}')
     return None
-
