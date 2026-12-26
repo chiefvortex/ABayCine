@@ -61,7 +61,34 @@ BUILTIN_PRESETS = [
 ]
 
 
+_S_CURVE_CACHE: dict[tuple[float, float, float], tuple[int, ...]] = {
+    (1.0, 0.0, 1.0): tuple(max(0, min(1023, int(round((i / 95.0) * 1023.0)))) for i in range(96)),
+}
+_S_CURVE_CACHE_GET = _S_CURVE_CACHE.get
+_S_CURVE_NUM_TYPES = (float, int, bool)
+
 def _make_s_curve(contrast: float = 1.0, lift: float = 0.0, gain: float = 1.0) -> list[int]:
+    if contrast.__class__ is lift.__class__ is gain.__class__ is float:
+        cached = _S_CURVE_CACHE_GET((contrast, lift, gain))
+        if cached is not None:
+            return [*cached]
+        key: tuple[float, float, float] | None = (
+            (contrast, lift, gain) if (contrast == contrast and lift == lift and gain == gain) else None
+        )
+    elif (
+        contrast.__class__ in _S_CURVE_NUM_TYPES
+        and lift.__class__ in _S_CURVE_NUM_TYPES
+        and gain.__class__ in _S_CURVE_NUM_TYPES
+        and contrast == contrast
+        and lift == lift
+        and gain == gain
+    ):
+        key = (contrast, lift, gain)
+        cached = _S_CURVE_CACHE_GET(key)
+        if cached is not None:
+            return [*cached]
+    else:
+        key = None
     out: list[int] = []
     for i in range(96):
         x = i / 95.0
@@ -72,6 +99,12 @@ def _make_s_curve(contrast: float = 1.0, lift: float = 0.0, gain: float = 1.0) -
             y = 1.0 - 0.5 * ((2.0 * (1.0 - x)) ** contrast)
         y = lift + y * (gain - lift)
         out.append(max(0, min(1023, int(round(y * 1023.0)))))
+    if key is not None:
+        if not (contrast.__class__ is lift.__class__ is gain.__class__ is float):
+            key = (float(contrast), float(lift), float(gain))
+        if len(_S_CURVE_CACHE) >= 256:
+            _S_CURVE_CACHE.pop(next(iter(_S_CURVE_CACHE)))
+        _S_CURVE_CACHE[key] = tuple(out)
     return out
 
 
