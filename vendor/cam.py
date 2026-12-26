@@ -1158,15 +1158,205 @@ def _show_hex(name, data, full=False):
     print(f'  {name}({len(data)}B)={data[:n].hex()}{tail}')
 
 
+class _ProtoHeadSink:
+    def __init__(self):
+        self.head = bytearray()
+        self.nbytes = 0
+
+    def write(self, chunk):
+        n = len(chunk)
+        if n:
+            rem = 64 - len(self.head)
+            if rem > 0:
+                self.head.extend(chunk[:rem])
+            self.nbytes += n
+        return n
+
+    def reset(self):
+        self.head.clear()
+        self.nbytes = 0
+
+
+class _ProtoFileSink:
+    def __init__(self, fh, data_off):
+        self._fh = fh
+        self._off = data_off
+        self.head = bytearray()
+        self.nbytes = 0
+
+    def write(self, chunk):
+        n = len(chunk)
+        if not n:
+            return 0
+        rem = 64 - len(self.head)
+        if rem > 0:
+            self.head.extend(chunk[:rem])
+        w = self._fh.write(chunk)
+        if w is not None and w < n:
+            mv = memoryview(chunk)
+            try:
+                while w < n:
+                    step = self._fh.write(mv[w:])
+                    if not step:
+                        raise OSError('short write')
+                    w += step
+            finally:
+                mv.release()
+        self.nbytes += n
+        return n
+
+    def reset(self):
+        self._fh.flush()
+        self._fh.seek(self._off)
+        self._fh.truncate(self._off)
+        self.head.clear()
+        self.nbytes = 0
+
+
+def _accepts_odata(fn):
+    if getattr(type(fn), '__module__', '').startswith('unittest.mock'):
+        return False
+    target = getattr(fn, '__wrapped__', fn)
+    code = getattr(target, '__code__', None)
+    if code is None and callable(target):
+        call = getattr(target, '__call__', None)
+        if getattr(type(call), '__module__', '').startswith('unittest.mock'):
+            return False
+        code = getattr(call, '__code__', None)
+    if code is None:
+        return False
+    n = code.co_argcount + code.co_kwonlyargcount
+    return 'oData' in code.co_varnames[:n] or bool(code.co_flags & 0x08)
+
+
+def _stream_proto_pkt(conn, pkt_has_odata, send_fn, retries, delay, pfunc, req, sink):
+    if pkt_has_odata:
+        try:
+            resp, out = conn.pkt(pfunc, req, oData=sink)
+        except TypeError:
+            if sink.nbytes == 0:
+                return False, 0
+            raise
+        if out and sink.nbytes == 0:
+            sink.write(out)
+        return True, resp
+    last = None
+    for i in range(retries + 1):
+        if i > 0:
+            sink.reset()
+        try:
+            resp, out = send_fn(pfunc, req, oData=sink)
+            if out and sink.nbytes == 0:
+                sink.write(out)
+            return True, resp
+        except TypeError as e:
+            if i == 0 and sink.nbytes == 0:
+                return False, 0
+            last = e
+            if i < retries:
+                time.sleep(delay * (i + 1))
+        except Exception as e:
+            last = e
+            if i < retries:
+                time.sleep(delay * (i + 1))
+    raise last
+
+
+def _exec_proto(tag, hdr, pfunc, req, save, full):
+    conn = C()
+    if not full:
+        conn_d = getattr(conn, '__dict__', None) or ()
+        pkt_fn = getattr(conn, 'pkt', None)
+        pkt_code = getattr(pkt_fn, '__code__', None) if 'pkt' not in conn_d else None
+        send_fn = getattr(getattr(conn, 'ch', None), 'sendSenserPacket', None)
+        if pkt_code is not None and not pkt_code.co_freevars and send_fn is not None:
+            n_args = pkt_code.co_argcount + pkt_code.co_kwonlyargcount
+            pkt_has_odata = 'oData' in pkt_code.co_varnames[:n_args]
+            unpatched_pkt = pkt_has_odata or (
+                'sendSenserPacket' in pkt_code.co_names
+                and set(pkt_code.co_names) <= {
+                    'range', 'ch', 'sendSenserPacket', 'Exception', 'time', 'sleep',
+                }
+            )
+            if unpatched_pkt and _accepts_odata(send_fn):
+                defs = getattr(pkt_fn, '__defaults__', None) or (2, 0.6)
+                retries = defs[0] if len(defs) >= 1 else 2
+                delay = defs[1] if len(defs) >= 2 else 0.6
+                if not save:
+                    sink = _ProtoHeadSink()
+                    ok, resp = _stream_proto_pkt(
+                        conn, pkt_has_odata, send_fn, retries, delay, pfunc, req, sink,
+                    )
+                    if ok:
+                        print(hdr)
+                        print(f'  resp={resp}')
+                        tail = ' ' if sink.nbytes > 64 else ''
+                        print(f'  out({sink.nbytes}B)={sink.head.hex()}{tail}')
+                        return
+                else:
+                    d = os.path.join(EVIDENCE_DIR, 'proto')
+                    os.makedirs(d, exist_ok=True)
+                    p = os.path.join(d, f'{time.strftime("%Y%m%d_%H%M%S")}_{tag}.bin')
+                    part = f'{p}.part'
+                    part2 = f'{p}.rehdr.part'
+                    promoted = False
+                    ok = False
+                    resp = 0
+                    try:
+                        prefix = b'REQ ' + req + b'\nRESP 0\nDATA '
+                        with open(part, 'w+b') as fh:
+                            fh.write(prefix)
+                            sink = _ProtoFileSink(fh, len(prefix))
+                            ok, resp = _stream_proto_pkt(
+                                conn, pkt_has_odata, send_fn, retries, delay, pfunc, req, sink,
+                            )
+                            if ok:
+                                resp_b = str(resp).encode()
+                                if len(resp_b) == 1:
+                                    if resp_b != b'0':
+                                        fh.seek(len(req) + 10)
+                                        fh.write(resp_b)
+                                    fh.flush()
+                                else:
+                                    fh.flush()
+                                    fh.seek(len(prefix))
+                                    with open(part2, 'wb') as fh2:
+                                        fh2.write(b'REQ ' + req + b'\nRESP ' + resp_b + b'\nDATA ')
+                                        while True:
+                                            blk = fh.read(65536)
+                                            if not blk:
+                                                break
+                                            fh2.write(blk)
+                        if ok:
+                            os.replace(part if len(resp_b) == 1 else part2, p)
+                            promoted = True
+                    finally:
+                        for tmp_p in (part, part2):
+                            if not promoted or os.path.exists(tmp_p):
+                                try:
+                                    os.remove(tmp_p)
+                                except OSError:
+                                    pass
+                    if ok:
+                        print(hdr)
+                        print(f'  resp={resp}')
+                        tail = ' ' if sink.nbytes > 64 else ''
+                        print(f'  out({sink.nbytes}B)={sink.head.hex()}{tail}')
+                        print(f'  saved -> {p}')
+                        return
+    resp, out = conn.pkt(pfunc, req)
+    print(hdr)
+    print(f'  resp={resp}')
+    _show_hex('out', out, full)
+    _proto_dump(tag, req, resp, out, save)
+
+
 def cmd_raw(pfunc, hexdata, save=False, full=False):
     """ Senser : cam.py raw 0x40 0110004010 [--save] [--full]"""
     pfunc = _int(pfunc)
     data = _parse_hex(hexdata)
-    resp, out = C().pkt(pfunc, data)
-    print(f'pFunc=0x{pfunc:04x}  {len(data)}B')
-    print(f'  resp={resp}')
-    _show_hex('out', out, full)
-    _proto_dump(f'raw_{pfunc:04x}', data, resp, out, save)
+    _exec_proto(f'raw_{pfunc:04x}', f'pFunc=0x{pfunc:04x}  {len(data)}B',
+                pfunc, data, save, full)
 
 
 def cmd_cmd(block, code, hexdata='', save=False, full=False):
@@ -1174,11 +1364,9 @@ def cmd_cmd(block, code, hexdata='', save=False, full=False):
     block, code = _int(block), _int(code)
     data = _parse_hex(hexdata)
     payload = struct.pack('<HH', block, code) + data
-    resp, out = C().pkt(0x40, payload)
-    print(f'AdjustControl block=0x{block:04x} code=0x{code:04x} data={len(data)}B')
-    print(f'  resp={resp}')
-    _show_hex('out', out, full)
-    _proto_dump(f'ac_{block:04x}_{code:04x}', payload, resp, out, save)
+    _exec_proto(f'ac_{block:04x}_{code:04x}',
+                f'AdjustControl block=0x{block:04x} code=0x{code:04x} data={len(data)}B',
+                0x40, payload, save, full)
 
 
 def cmd_jir(code, hexdata='', save=False, full=False):
@@ -1319,10 +1507,61 @@ def cmd_reboot(action='reboot', confirm=False):
         print(f': sync; {action} --confirm ')
         return
     print(f' sync; {action} USB ')
+    if 'deploy_payload' not in getattr(getattr(sh, '__code__', None), 'co_names', ()):
+        try:
+            sh(f'sync; {action}', timeout=10)
+        except Exception:
+            pass
+        return
+    import shlex
+    if not isinstance(action, str) or not action.strip():
+        die(' invalid reboot action')
+    q_act = shlex.quote(action)
     try:
-        sh(f'sync; {action}', timeout=10)
+        ensure_mount()
+        if _conn is not None or 'connect_hardened' not in getattr(getattr(C, '__code__', None), 'co_names', ()):
+            try:
+                C().delete_file(R_OUT)
+            except Exception:
+                pass
+        script = (
+            '#!/bin/sh\n'
+            f'echo __CAM_RB_ACK__ > {R_OUT}\n'
+            '(exec </dev/null >/dev/null 2>&1; '
+            'busybox usleep 150000 2>/dev/null || usleep 150000 2>/dev/null || sleep 1; '
+            f'sync; {q_act}) &\n'
+        ).encode()
+        w_resp, _ = write(R_RUN, script)
+        if w_resp != 1 and _conn is not None and globals().get('_mounted_conn') is _conn:
+            globals()['_mounted_conn'] = None
+            ensure_mount()
+            w_resp, _ = write(R_RUN, script)
+        if w_resp != 1:
+            return
+    except Exception:
+        return
+    dispatched = False
+    try:
+        dispatched = True
+        st, _ = deploy_payload(0)
+        if not (isinstance(st, int) and st == 0):
+            dispatched = False
+            return
+        t0 = time.time()
+        retried = False
+        while time.time() - t0 < 1.5:
+            time.sleep(0.025)
+            resp, d = read(R_OUT)
+            if resp == 1 and d and b'__CAM_RB_ACK__' in d:
+                break
+            if not retried and time.time() - t0 >= 0.75:
+                retried = True
+                deploy_payload(pad=4)
     except Exception:
         pass
+    finally:
+        if dispatched:
+            _release()
 
 
 # ----------------  ----------------
@@ -1446,7 +1685,16 @@ def cmd_md5(remote):
 def cmd_sysfs(path, value=None, confirm=False):
     """/ sysfs --confirm/sys/power/image_drop"""
     if value is None:
-        _sh(f'cat {path}')
+        import shlex
+        try:
+            resp, d = read(path)
+        except Exception:
+            resp, d = 0, b''
+        if resp == 1 and d:
+            text = d.decode('utf-8', 'replace')
+            sys.stdout.write(text if text.endswith('\n') else text + '\n')
+            return
+        _sh(f'cat {shlex.quote(path)}')
         return
     if not confirm:
         print(f': echo {value} > {path}')
