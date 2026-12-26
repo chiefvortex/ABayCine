@@ -22,9 +22,22 @@ PID_SERVICE = 0x0336
 
 
 def resource_dir() -> Path:
-    if getattr(sys, "frozen", False) and hasattr(sys, "_MEIPASS"):
-        return Path(sys._MEIPASS)  # type: ignore[attr-defined]
-    return Path(__file__).resolve().parent
+    sd = sys.__dict__
+    if "frozen" in sd and sd["frozen"]:
+        meipass = sd.get("_MEIPASS")
+        if meipass is not None:
+            cache = getattr(resource_dir, "_cache", None)
+            if cache is not None and cache[0] and cache[1] == meipass:
+                return cache[2]
+            path = Path(meipass)
+            resource_dir._cache = (True, meipass, path)  # type: ignore[attr-defined]
+            return path
+    cache = getattr(resource_dir, "_cache", None)
+    if cache is not None and not cache[0] and cache[1] == __file__:
+        return cache[2]
+    path = Path(__file__).resolve().parent
+    resource_dir._cache = (False, __file__, path)  # type: ignore[attr-defined]
+    return path
 
 
 def check_camera_usb() -> dict:
