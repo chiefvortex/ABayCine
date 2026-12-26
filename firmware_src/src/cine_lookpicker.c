@@ -479,7 +479,14 @@ static void lp_move_filtered(struct cine_app *app, int delta) {
     int npos = (pos + delta) % count;
     if (npos < 0) npos += count;
     int32_t slot = lp_filtered_slot_at(app, npos);
-    if (slot > 0) lp_select_slot(app, slot);
+    if (slot > 0) {
+        if (slot == app->lp_sel && !app->lp_ab_orig && app->lp_cursor == slot) {
+            app->lp_last_sel = slot;
+            lp_sync_scroll(app);
+        } else {
+            lp_select_slot(app, slot);
+        }
+    }
 }
 
 /* ---------------- 10-Axis Tune Helpers ---------------- */
@@ -990,8 +997,22 @@ void cine_lp_handle_touch(struct cine_app *app, int x, int y, int pressed) {
             } else if (i < 4) {
                 lp_select_tune(app, (int32_t)kPage2Tiles[i]);
             } else if (i == 4) {
-                lp_enter_zone2(app);
-                cine_lp_reset_active_adj(app); /* RESET -> ZERO */
+                int32_t rs = (app->lp_sel > 0) ? app->lp_sel : app->lp_last_sel;
+                if (rs < 1 || rs > lp_ui_slot_count(app)) rs = 1;
+                const struct lp_slot_adj *ra = &app->slot_adj[rs];
+                int need_rst = (app->lp_ab_orig != 0) || lp_adj_is_toned(ra) || (ra->strength10 != 10u);
+                if (app->lp_sel == 0) {
+                    if (need_rst) lp_reset_adj(&app->slot_adj[rs]);
+                    lp_enter_zone2(app);
+                } else {
+                    int32_t pg = lp_param_page(app->lp_tune_idx);
+                    if (app->lp_focus_col != 1 || app->lp_tune_scroll != pg || app->lp_cursor != rs) {
+                        app->lp_cursor = rs;
+                        lp_enter_zone2(app);
+                        app->dirty = 1u;
+                    }
+                    if (need_rst || app->lp_sel != rs) cine_lp_reset_active_adj(app);
+                }
             } else {
                 lp_toggle_ab(app); /* A/B -> ORIG / LOOK */
                 app->lp_focus_col = 1;
