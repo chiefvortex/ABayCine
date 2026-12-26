@@ -977,40 +977,94 @@ class SonySenserCamera(object):
  SONY_FILE_CONTROL_READ = 2
  SONY_FILE_CONTROL_DELETE = 3
 
+ _st = __import__('struct')
+ _PACK_HH = _st.Struct('<HH').pack
+ _PACK_HHB = _st.Struct('<HHB').pack
+ _PACK_HHH = _st.Struct('<HHH').pack
+ _PACK_HHI = _st.Struct('<HHI').pack
+ _PACK_II = _st.Struct('<II').pack
+ del _st
+ _LARGE_WRITE_THRESHOLD = 0x8000
+
  def __init__(self, dev):
   self.dev = dev
 
- def _sendProductInfoPacket(self, category, command, data=b''):
-  header = self.CommandHeader.pack(category=category, command=command)
-  res, data = self.dev.sendSenserPacket(self.SONY_PFUNC_ProductInfo, header + data)
+ def _dispatchSenserPayload(self, pFunc, prefix, data=b'', outFile=None, passOut=False):
+  send_fn = self.dev.sendSenserPacket
+  if not data:
+   return send_fn(pFunc, prefix, outFile) if passOut else send_fn(pFunc, prefix)
+  if type(data) is bytes and len(prefix) + len(data) <= self._LARGE_WRITE_THRESHOLD:
+   payload = prefix + data
+   return send_fn(pFunc, payload, outFile) if passOut else send_fn(pFunc, payload)
+  mv = data if isinstance(data, memoryview) else memoryview(data)
+  if mv.format != 'B' or mv.ndim != 1:
+   mv = mv.cast('B')
+  plen = len(prefix)
+  total = plen + len(mv)
+  if total <= self._LARGE_WRITE_THRESHOLD:
+   payload = prefix + (data if type(data) is bytes else bytes(mv))
+   return send_fn(pFunc, payload, outFile) if passOut else send_fn(pFunc, payload)
+  fn = getattr(send_fn, '__wrapped__', send_fn)
+  code = getattr(fn, '__code__', None)
+  names = code.co_names if code is not None else ()
+  if 'SenserMaxSize' not in names and '_exchange' in names:
+   ex = getattr(self.dev, '_exchange', None)
+   ex = getattr(ex, '__wrapped__', ex)
+   ex_code = getattr(ex, '__code__', None)
+   if ex_code is not None:
+    names = ex_code.co_names
+  if 'SenserMaxSize' in names:
+   if 'memoryview' in names:
+    buf = bytearray(total)
+    buf[:plen] = prefix
+    buf[plen:] = mv
+    view = memoryview(buf)
+    try:
+     return send_fn(pFunc, view, outFile) if passOut else send_fn(pFunc, view)
+    finally:
+     view.release()
+   payload = _PrefixedPayloadView(prefix, mv)
+  else:
+   payload = prefix + (data if type(data) is bytes else bytes(mv))
+  return send_fn(pFunc, payload, outFile) if passOut else send_fn(pFunc, payload)
+
+ def _sendProductInfoRaw(self, prefix, data=b''):
+  res, resp = self._dispatchSenserPayload(self.SONY_PFUNC_ProductInfo, prefix, data)
   if res != 1:
    raise Exception('Senser product info error %d' % res)
-  return data
+  return resp
 
- def _sendAdjustControlPacket(self, block, code, data=b''):
-  header = self.CommandHeader.pack(category=block, command=code)
-  res, data = self.dev.sendSenserPacket(self.SONY_PFUNC_AdjustControl, header + data)
+ def _sendAdjustControlRaw(self, prefix, data=b''):
+  res, resp = self._dispatchSenserPayload(self.SONY_PFUNC_AdjustControl, prefix, data)
   if res != 0:
    raise Exception('Senser adjust control error %d' % res)
-  return data
+  return resp
+
+ def _sendProductInfoPacket(self, category, command, data=b''):
+  return self._sendProductInfoRaw(self._PACK_HH(category, command), data)
+
+ def _sendAdjustControlPacket(self, block, code, data=b''):
+  return self._sendAdjustControlRaw(self._PACK_HH(block, code), data)
 
  def _sendFileControlPacket(self, cmd, filename, data=b'', outFile=None):
   filename = filename.encode('latin1')
-  filename += b'\0' * (4 - len(filename) % 4)
-  header = self.FileControlHeader.pack(cmd=cmd, filenameSize=len(filename))
-  res, data = self.dev.sendSenserPacket(self.SONY_PFUNC_FileControl, header + filename + data, outFile)
+  filename += b'\0' * (4 - (len(filename) & 3))
+  prefix = self._PACK_HH(cmd, len(filename)) + filename
+  res, resp = self._dispatchSenserPayload(self.SONY_PFUNC_FileControl, prefix, data, outFile, True)
   if res != 1:
    raise Exception('Senser file control error %d' % res)
-  return data
+  return resp
 
  def _sendMemoryDumpPacket(self, base, size, data=b'', outFile=None):
-  header = self.MemoryDumpHeader.pack(base=base, size=size)
-  res, data = self.dev.sendSenserPacket(self.SONY_PFUNC_MemoryDump, header + data, outFile)
-  if res not in [0, 1]:
+  prefix = self._PACK_II(base, size)
+  res, resp = self._dispatchSenserPayload(self.SONY_PFUNC_MemoryDump, prefix, data, outFile, True)
+  if res not in (0, 1):
    raise Exception('Senser memory dump error %d' % res)
-  return data
+  return resp
 
  def readHasp(self):
+  if type(self) is SonySenserCamera and '_sendProductInfoPacket' not in self.__dict__:
+   return self._sendProductInfoRaw(self._PACK_HHB(*self.SONY_PRODUCT_INFO_READ_HASP, 0))
   return self._sendProductInfoPacket(*self.SONY_PRODUCT_INFO_READ_HASP, dump8(0))
 
  def readFile(self, filename, outFile=None):
@@ -1026,9 +1080,17 @@ class SonySenserCamera(object):
   return self._sendMemoryDumpPacket(base, size, b'', outFile)
 
  def writeMemory(self, base, data):
-  self._sendMemoryDumpPacket(base, len(data), data)
+  nbytes = data.nbytes if isinstance(data, memoryview) else len(data)
+  self._sendMemoryDumpPacket(base, nbytes, data)
 
  def setTerminalEnable(self, enable):
+  if type(self) is SonySenserCamera and '_sendProductInfoPacket' not in self.__dict__ and '_sendAdjustControlPacket' not in self.__dict__:
+   self._sendProductInfoRaw(self._PACK_HHB(*self.SONY_PRODUCT_INFO_TERM_CHANGE, 1 if enable else 0))
+   try:
+    self._sendAdjustControlRaw(self._PACK_HHB(*self.SONY_ADJUST_SENSER_TERM_MODE, 2 if enable else 0))
+   except:
+    pass
+   return
   self._sendProductInfoPacket(*self.SONY_PRODUCT_INFO_TERM_CHANGE, dump8(1 if enable else 0))
   try:
    self._sendAdjustControlPacket(*self.SONY_ADJUST_SENSER_TERM_MODE, dump8(2 if enable else 0))
@@ -1036,22 +1098,97 @@ class SonySenserCamera(object):
    pass
 
  def readBackup(self, id):
+  if type(self) is SonySenserCamera and '_sendAdjustControlPacket' not in self.__dict__:
+   return self._sendAdjustControlRaw(self._PACK_HHI(*self.SONY_ADJUST_BACKUP_READ, id))
   return self._sendAdjustControlPacket(*self.SONY_ADJUST_BACKUP_READ, dump32le(id))
 
  def writeBackup(self, id, data):
-  self._sendAdjustControlPacket(*self.SONY_ADJUST_BACKUP_WRITE, dump32le(id) + data)
+  if type(self) is SonySenserCamera and '_sendAdjustControlPacket' not in self.__dict__:
+   self._sendAdjustControlRaw(self._PACK_HHI(*self.SONY_ADJUST_BACKUP_WRITE, id), data)
+   return
+  self._sendAdjustControlPacket(*self.SONY_ADJUST_BACKUP_WRITE, dump32le(id) + bytes(data))
 
  def saveBackup(self, subsystem):
+  if type(self) is SonySenserCamera and '_sendAdjustControlPacket' not in self.__dict__:
+   self._sendAdjustControlRaw(self._PACK_HHH(*self.SONY_ADJUST_BACKUP_SAVE, subsystem))
+   return
   self._sendAdjustControlPacket(*self.SONY_ADJUST_BACKUP_SAVE, dump16le(subsystem))
 
  def setBackupPresetData(self, protectMode, data):
-  return self._sendAdjustControlPacket(*self.SONY_ADJUST_BACKUP_PDT_WRITE, dump32le(protectMode) + data)
+  if type(self) is SonySenserCamera and '_sendAdjustControlPacket' not in self.__dict__:
+   return self._sendAdjustControlRaw(self._PACK_HHI(*self.SONY_ADJUST_BACKUP_PDT_WRITE, protectMode), data)
+  return self._sendAdjustControlPacket(*self.SONY_ADJUST_BACKUP_PDT_WRITE, dump32le(protectMode) + bytes(data))
 
  def getBackupPresetData(self, fromMemory):
+  if type(self) is SonySenserCamera and '_sendAdjustControlPacket' not in self.__dict__:
+   return self._sendAdjustControlRaw(self._PACK_HHB(*self.SONY_ADJUST_BACKUP_PDT_READ, 1 if fromMemory else 0))
   return self._sendAdjustControlPacket(*self.SONY_ADJUST_BACKUP_PDT_READ, dump8(1 if fromMemory else 0))
 
  def getBackupPresetDataStatus(self):
+  if type(self) is SonySenserCamera and '_sendAdjustControlPacket' not in self.__dict__:
+   return self._sendAdjustControlRaw(self._PACK_HH(*self.SONY_ADJUST_BACKUP_PDT_STAT))
   return self._sendAdjustControlPacket(*self.SONY_ADJUST_BACKUP_PDT_STAT)
 
  def setBackupId1(self, value):
+  if type(self) is SonySenserCamera and '_sendAdjustControlPacket' not in self.__dict__:
+   return parse8(self._sendAdjustControlRaw(self._PACK_HHB(*self.SONY_ADJUST_BACKUP_ID1, 1 if value else 0)))
   return parse8(self._sendAdjustControlPacket(*self.SONY_ADJUST_BACKUP_ID1, dump8(1 if value else 0)))
+
+
+class _PrefixedPayloadView(object):
+ __slots__ = ('_prefix', '_mv')
+
+ def __init__(self, prefix, mv):
+  if mv.format != 'B' or mv.ndim != 1:
+   mv = mv.cast('B')
+  self._prefix = prefix
+  self._mv = mv
+
+ def __len__(self):
+  return len(self._prefix) + len(self._mv)
+
+ def __bool__(self):
+  return bool(self._prefix) or len(self._mv) != 0
+
+ def __eq__(self, other):
+  if other == b'':
+   return not self._prefix and len(self._mv) == 0
+  if isinstance(other, _PrefixedPayloadView):
+   return self._prefix == other._prefix and self._mv == other._mv
+  return NotImplemented
+
+ def __ne__(self, other):
+  if other == b'':
+   return bool(self._prefix) or len(self._mv) != 0
+  eq = self.__eq__(other)
+  return NotImplemented if eq is NotImplemented else not eq
+
+ def __getitem__(self, item):
+  prefix = self._prefix
+  mv = self._mv
+  plen = len(prefix)
+  total = plen + len(mv)
+  if isinstance(item, slice):
+   start, stop, step = item.indices(total)
+   if step != 1:
+    return (prefix + bytes(mv))[item]
+   if item.stop is None:
+    if start <= 0:
+     return prefix + bytes(mv) if item.start is None else self
+    if start >= plen:
+     return mv[start - plen:]
+    return _PrefixedPayloadView(prefix[start:], mv)
+   if stop <= start:
+    return b''
+   if stop <= plen:
+    return prefix[start:stop]
+   if start >= plen:
+    return bytes(mv[start - plen:stop - plen])
+   return (prefix if start == 0 else prefix[start:]) + bytes(mv[:stop - plen])
+  idx = item if item >= 0 else total + item
+  if idx < 0 or idx >= total:
+   raise IndexError('index out of range')
+  return prefix[idx] if idx < plen else mv[idx - plen]
+
+
+SonySenserCamera._PrefixedPayloadView = _PrefixedPayloadView

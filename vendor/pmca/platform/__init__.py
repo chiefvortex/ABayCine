@@ -1,15 +1,89 @@
 import os
 import posixpath
 
-from .android import *
+import importlib as _importlib
+
 from .backend import *
-from .backup import *
-from .properties import *
-from .tweaks import *
 from ..io import *
 from ..shell import *
-from ..shell.interactive import *
 from ..shell.parser import *
+
+_LAZY_SUBMODULES = {
+ 'AndroidInterface': '.android',
+ 'ApkParser': '.android',
+ 'BaseBackupProp': '.backup',
+ 'BackupProp': '.backup',
+ 'CompoundBackupProp': '.backup',
+ 'BackupDataInterface': '.backup',
+ 'BackupPlatformDataInterface': '.backup',
+ 'BackupFileDataInterface': '.backup',
+ 'BackupPlatformFileDataInterface': '.backup',
+ 'BackupPatchDataInterface': '.backup',
+ 'BackupInterface': '.backup',
+ 'BackupHeader': '.backup',
+ 'SubsystemTableEntry': '.backup',
+ 'PropertyTableEntryV2': '.backup',
+ 'PropertyTableEntryV4': '.backup',
+ 'OversizeProperty': '.backup',
+ 'VariableSizeProperty': '.backup',
+ 'BackupPropertyPtr': '.backup',
+ 'BackupFile': '.backup',
+ 'Property': '.properties',
+ 'BackupProperty': '.properties',
+ 'StrBackupProperty': '.properties',
+ 'HexBackupProperty': '.properties',
+ 'BackupRegionProperty': '.properties',
+ 'FirmwareVersionProperty': '.properties',
+ 'PropertyInterface': '.properties',
+ 'BaseTweak': '.tweaks',
+ 'BackupTweak': '.tweaks',
+ 'BooleanBackupTweak': '.tweaks',
+ 'RecLimitTweak': '.tweaks',
+ 'RecLimit4kTweak': '.tweaks',
+ 'LanguageTweak': '.tweaks',
+ 'TweakInterface': '.tweaks',
+ 'run_interactive_shell': '..shell.interactive',
+ 'start_socket_server': '..shell.interactive',
+ 'console_loop': '..shell.interactive',
+ 'stdin_loop': '..shell.interactive',
+ 'stdout_loop': '..shell.interactive',
+}
+
+__all__ = [
+ 'CameraShell',
+ 'PlatformBackend',
+ 'ShellPlatformBackend',
+ 'FilePlatformBackend',
+ 'MemoryPlatformBackend',
+ 'BootloaderPlatformBackend',
+ 'AndroidPlatformBackend',
+ 'BackupPlatformBackend',
+ 'ProgressFile',
+ 'BaseCommand',
+ 'SubCommand',
+ 'Command',
+ 'ResidueCommand',
+ 'Shell',
+ 'ArgParser',
+] + list(_LAZY_SUBMODULES.keys())
+
+def __getattr__(name):
+ rel = _LAZY_SUBMODULES.get(name)
+ if rel is not None:
+  mod = _importlib.import_module(rel, __name__)
+  g = globals()
+  for sym, target in _LAZY_SUBMODULES.items():
+   if target == rel and sym not in g and hasattr(mod, sym):
+    g[sym] = getattr(mod, sym)
+  if name in g:
+   return g[name]
+  val = getattr(mod, name)
+  g[name] = val
+  return val
+ raise AttributeError('module %r has no attribute %r' % (__name__, name))
+
+def __dir__():
+ return sorted(set(globals().keys()) | set(__all__))
 
 
 class CameraShell(Shell):
@@ -137,13 +211,16 @@ class CameraShell(Shell):
   self.backend.setBackupProtection(False)
 
  def tweak(self):
-  tweakInterface = TweakInterface(self.backend)
+  tweak_cls = globals().get('TweakInterface')
+  if tweak_cls is None:
+   tweak_cls = __getattr__('TweakInterface')
+  tweakInterface = tweak_cls(self.backend)
+  tweaks = list(tweakInterface.getTweaks())
+  if not tweaks:
+   print('No tweaks available')
+   return
+  initial = {id: status for id, _, status, _ in tweaks}
   while True:
-   tweaks = list(tweakInterface.getTweaks())
-   if not tweaks:
-    print('No tweaks available')
-    break
-
    for i, (id, desc, status, value) in enumerate(tweaks):
     print('%d: [%s] %s' % (i + 1, ('X' if status else ' '), desc))
     print('       %s' % value)
@@ -162,9 +239,28 @@ class CameraShell(Shell):
     break
 
    if i == 0:
-    tweakInterface.apply()
+    if any(status != initial[id] for id, _, status, _ in tweaks):
+     tweakInterface.apply()
     break
    else:
-    id, desc, status, value = tweaks[i - 1]
+    id, desc, status, _ = tweaks[i - 1]
     tweakInterface.setEnabled(id, not status)
+    tweaks[i - 1] = (id, desc, tweakInterface.enabled(id), tweakInterface.strValue(id))
     print('')
+
+
+for _m, _sym in (
+ ('info', 'PropertyInterface'),
+ ('shell', 'run_interactive_shell'),
+ ('install', 'AndroidInterface'),
+ ('patchBackup', 'BackupPatchDataInterface'),
+):
+ def _bind_lazy_method(_fn=getattr(CameraShell, _m), _s=_sym):
+  def _method(self, *args, **kwargs):
+   if _s not in globals():
+    __getattr__(_s)
+   return _fn(self, *args, **kwargs)
+  _method.__name__ = _fn.__name__
+  return _method
+ setattr(CameraShell, _m, _bind_lazy_method())
+del _m, _sym, _bind_lazy_method
