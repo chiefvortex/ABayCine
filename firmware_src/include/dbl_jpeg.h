@@ -141,23 +141,69 @@ static int jdec_skip(struct jdec *d, int n) {
 static void jdec_build_huff(struct jdec_huff *ht) {
     int code = 0;
     int p = 0;
-    for (int i = 0; i < 256; i++) ht->fast_len[i] = 0;
+    _Static_assert((__builtin_offsetof(struct jdec_huff, fast_sym) & 3u) == 0u &&
+                   (__builtin_offsetof(struct jdec_huff, fast_len) & 3u) == 0u,
+                   "jdec_huff fast tables must be 4-byte aligned");
+    uint32_t *fs32 = (uint32_t *)(void *)ht->fast_sym;
+    uint32_t *fl32 = (uint32_t *)(void *)ht->fast_len;
+    uint16_t *fs16 = (uint16_t *)(void *)ht->fast_sym;
+    uint16_t *fl16 = (uint16_t *)(void *)ht->fast_len;
     for (int l = 1; l <= 16; l++) {
         int cnt = ht->bits[l];
         ht->valoffset[l] = p - code;
-        for (int k = 0; k < cnt; k++) {
-            uint8_t sym = ht->hval[p];
-            if (l <= 8) {
-                int shift = 8 - l;
-                int base = code << shift;
-                int fill = 1 << shift;
-                for (int j = 0; j < fill; j++) {
-                    ht->fast_sym[base + j] = sym;
-                    ht->fast_len[base + j] = (uint8_t)l;
+        if (l <= 6) {
+            int wshift = 6 - l;
+            int wfill = 1 << wshift;
+            uint32_t lw = (uint32_t)l * 0x01010101u;
+            for (int k = 0; k < cnt; k++) {
+                uint8_t sym = (p < 256) ? ht->hval[p] : 0u;
+                int wbase = code << wshift;
+                if (code >= 0 && wbase + wfill <= 64) {
+                    uint32_t sw = (uint32_t)sym * 0x01010101u;
+                    uint32_t *sp = fs32 + wbase;
+                    uint32_t *lp = fl32 + wbase;
+                    for (int j = 0; j < wfill; j++) {
+                        __asm__ volatile("" : "+r"(sp), "+r"(lp));
+                        *sp++ = sw;
+                        *lp++ = lw;
+                    }
                 }
+                p++;
+                code++;
             }
-            p++;
-            code++;
+        } else if (l == 7) {
+            for (int k = 0; k < cnt; k++) {
+                __asm__ volatile("" : "+r"(code));
+                uint8_t sym = (p < 256) ? ht->hval[p] : 0u;
+                if ((uint32_t)code < 128u) {
+                    fs16[code] = (uint16_t)((uint32_t)sym * 0x0101u);
+                    fl16[code] = (uint16_t)(7u * 0x0101u);
+                }
+                p++;
+                code++;
+            }
+        } else if (l == 8) {
+            for (int k = 0; k < cnt; k++) {
+                __asm__ volatile("" : "+r"(code));
+                uint8_t sym = (p < 256) ? ht->hval[p] : 0u;
+                if ((uint32_t)code < 256u) {
+                    ht->fast_sym[code] = sym;
+                    ht->fast_len[code] = 8u;
+                }
+                p++;
+                code++;
+            }
+            int filled = (code < 0) ? 0 : ((code > 256) ? 256 : code);
+            while ((filled & 3) != 0) ht->fast_len[filled++] = 0u;
+            uint32_t *zp = fl32 + (filled >> 2);
+            uint32_t *ze = fl32 + 64;
+            while (zp < ze) {
+                __asm__ volatile("" : "+r"(zp));
+                *zp++ = 0u;
+            }
+        } else {
+            p += cnt;
+            code += cnt;
         }
         ht->maxcode[l] = (cnt > 0) ? (code - 1) : -1;
         code <<= 1;
@@ -853,38 +899,85 @@ static void jenc_write_dct_zz(struct jenc *e, const int32_t *zz_deq, int comp_id
     const uint16_t *ac_c = (comp_idx == 0) ? e->ac_y_code  : e->ac_c_code;
     const uint8_t  *ac_l = (comp_idx == 0) ? e->ac_y_len   : e->ac_c_len;
 
-    int32_t q[64];
-    for (int i = 0; i < 64; i++) {
-        int32_t v = zz_deq[i];
-        int32_t r = (int32_t)qtr[i];
-        q[i] = (v >= 0) ? ((v * r + 32768) >> 16) : -((-v * r + 32768) >> 16);
+    int32_t q0 = 0;
+    int32_t v0 = zz_deq[0];
+    if (v0 != 0) {
+        int32_t s0 = v0 >> 31;
+        uint32_t av0 = ((uint32_t)v0 ^ (uint32_t)s0) - (uint32_t)s0;
+        uint32_t mag0 = (av0 * (uint32_t)qtr[0] + 32768u) >> 16;
+        q0 = (int32_t)((mag0 ^ (uint32_t)s0) - (uint32_t)s0);
     }
-
-    int diff = q[0] - e->dc_prev[comp_idx];
-    e->dc_prev[comp_idx] = q[0];
-    int nb = jenc_bitlen(diff);
+    int diff = q0 - e->dc_prev[comp_idx];
+    e->dc_prev[comp_idx] = q0;
+    int ds = diff >> 31;
+    uint32_t dmag = ((uint32_t)diff ^ (uint32_t)ds) - (uint32_t)ds;
+    int nb = (dmag == 0u) ? 0 : (32 - __builtin_clz(dmag));
     if (nb > 11) nb = 11;
-    jenc_put_bits(e, dc_c[nb], dc_l[nb]);
-    if (nb > 0) {
-        int val = (diff < 0) ? (diff + (1 << nb) - 1) : diff;
-        jenc_put_bits(e, (uint32_t)val, nb);
+    uint32_t dmask = (1u << nb) - 1u;
+    uint32_t dval = (uint32_t)(diff + (ds & (int)dmask)) & dmask;
+    jenc_put_bits(e, ((uint32_t)dc_c[nb] << nb) | dval, (int)dc_l[nb] + nb);
+
+    int scan_end = 63;
+    for (int b = 56; b >= 8; b -= 8) {
+        if ((zz_deq[b] | zz_deq[b + 1] | zz_deq[b + 2] | zz_deq[b + 3] |
+             zz_deq[b + 4] | zz_deq[b + 5] | zz_deq[b + 6] | zz_deq[b + 7]) != 0) {
+            break;
+        }
+        scan_end = b - 1;
+    }
+    if (scan_end == 7 &&
+        (zz_deq[1] | zz_deq[2] | zz_deq[3] | zz_deq[4] |
+         zz_deq[5] | zz_deq[6] | zz_deq[7]) == 0) {
+        scan_end = 0;
     }
 
-    int last_nz = 63;
-    while (last_nz > 0 && q[last_nz] == 0) last_nz--;
+    int last_nz = scan_end;
+    int32_t s_tail = 0;
+    uint32_t mag_tail = 0u;
+    while (last_nz > 0) {
+        int32_t vt = zz_deq[last_nz];
+        if (vt != 0) {
+            int32_t st = vt >> 31;
+            uint32_t avt = ((uint32_t)vt ^ (uint32_t)st) - (uint32_t)st;
+            uint32_t magt = (avt * (uint32_t)qtr[last_nz] + 32768u) >> 16;
+            if (magt != 0u) {
+                s_tail = st;
+                mag_tail = magt;
+                break;
+            }
+        }
+        last_nz--;
+    }
+
     int zrun = 0;
     for (int i = 1; i <= last_nz; i++) {
-        int v = q[i];
-        if (v == 0) {
-            zrun++;
-            if (zrun == 16) { jenc_put_bits(e, ac_c[0xF0], ac_l[0xF0]); zrun = 0; }
+        int32_t s = s_tail;
+        uint32_t mag = mag_tail;
+        if (i < last_nz) {
+            int32_t dv = zz_deq[i];
+            mag = 0u;
+            if (dv != 0) {
+                s = dv >> 31;
+                uint32_t av = ((uint32_t)dv ^ (uint32_t)s) - (uint32_t)s;
+                mag = (av * (uint32_t)qtr[i] + 32768u) >> 16;
+            }
+        }
+        if (mag == 0u) {
+            if (++zrun == 16) { jenc_put_bits(e, ac_c[0xF0], ac_l[0xF0]); zrun = 0; }
         } else {
-            int sz = jenc_bitlen(v);
+            int sz = 32 - __builtin_clz(mag);
             if (sz > 10) sz = 10;
+            uint32_t mask = (1u << sz) - 1u;
+            int32_t v = (int32_t)((mag ^ (uint32_t)s) - (uint32_t)s);
+            uint32_t uval = (uint32_t)(v + (s & (int32_t)mask)) & mask;
             uint8_t sym = (uint8_t)((zrun << 4) | sz);
-            jenc_put_bits(e, ac_c[sym], ac_l[sym]);
-            int val = (v < 0) ? (v + (1 << sz) - 1) : v;
-            jenc_put_bits(e, (uint32_t)val, sz);
+            int clen = (int)ac_l[sym];
+            if (clen + sz <= 24) {
+                jenc_put_bits(e, ((uint32_t)ac_c[sym] << sz) | uval, clen + sz);
+            } else {
+                jenc_put_bits(e, ac_c[sym], clen);
+                jenc_put_bits(e, uval, sz);
+            }
             zrun = 0;
         }
     }
@@ -929,57 +1022,190 @@ static int dbl_dct_blend_mcu_row(struct jdec *da, struct jdec *db, struct jenc *
 
 static int jenc_open_sub(struct jenc *e, struct dbl_fsys *fs, const char *path,
                          uint16_t width, uint16_t height, uint8_t y_hv) {
-    uint8_t *p = (uint8_t *)e;
-    for (uint32_t i = 0; i < sizeof(*e); i++) p[i] = 0;
+    _Static_assert((__builtin_offsetof(struct jenc, buf) & 3u) == 0u &&
+                   (__builtin_offsetof(struct jenc, dc_y_code) & 3u) == 0u &&
+                   __builtin_offsetof(struct jenc, dc_c_code)  - __builtin_offsetof(struct jenc, dc_y_code) == 24u &&
+                   __builtin_offsetof(struct jenc, dc_y_len)   - __builtin_offsetof(struct jenc, dc_y_code) == 48u &&
+                   __builtin_offsetof(struct jenc, dc_c_len)   - __builtin_offsetof(struct jenc, dc_y_code) == 60u &&
+                   __builtin_offsetof(struct jenc, ac_y_code)  - __builtin_offsetof(struct jenc, dc_y_code) == 72u &&
+                   __builtin_offsetof(struct jenc, ac_c_code)  - __builtin_offsetof(struct jenc, dc_y_code) == 584u &&
+                   __builtin_offsetof(struct jenc, ac_y_len)   - __builtin_offsetof(struct jenc, dc_y_code) == 1096u &&
+                   __builtin_offsetof(struct jenc, ac_c_len)   - __builtin_offsetof(struct jenc, dc_y_code) == 1352u &&
+                   __builtin_offsetof(struct jenc, qt_y_recip) - __builtin_offsetof(struct jenc, dc_y_code) == 1608u &&
+                   __builtin_offsetof(struct jenc, qt_c_recip) - __builtin_offsetof(struct jenc, dc_y_code) == 1736u &&
+                   sizeof(((struct jenc *)0)->qt_c_recip) == 128u,
+                   "jenc precomputed table layout mismatch");
+    (void)jenc_build_huff;
     e->fs = fs;
+    e->fh = 0;
+    e->pos = 0u;
+    e->bitbuf = 0u;
+    e->bitcnt = 0;
     e->width = width;
     e->height = height;
+    e->dc_prev[0] = 0;
+    e->dc_prev[1] = 0;
+    e->dc_prev[2] = 0;
+    e->err = 0;
     uint32_t fh = 0u;
     if (dbl_fsys_open_write(fs, path, &fh) != 0) return -1;
     e->fh = (int)fh;
 
-    jenc_build_huff(kStdDcYBits, kStdDcYVals, e->dc_y_code, e->dc_y_len);
-    jenc_build_huff(kStdDcCBits, kStdDcCVals, e->dc_c_code, e->dc_c_len);
-    jenc_build_huff(kStdAcYBits, kStdAcYVals, e->ac_y_code, e->ac_y_len);
-    jenc_build_huff(kStdAcCBits, kStdAcCVals, e->ac_c_code, e->ac_c_len);
+    static const uint32_t kPreTbl32[466] = {
+        0x5A585A5Au, 0x5A5E5A59u, 0x5A5C5A5Fu, 0x5A445A54u, 0x5A245A64u, 0x5BA45AA4u, 0x5A5B5A5Au, 0x5A5C5A58u,
+        0x5A445A54u, 0x5A245A64u, 0x5BA45AA4u, 0x5DA459A4u, 0x59595958u, 0x5F5E5959u, 0x53525D5Cu, 0x59585858u,
+        0x5D5C5F5Eu, 0x51505352u, 0x5A5A5A50u, 0x5A5E5A5Bu, 0x5A405A51u, 0x5AA25A22u, 0xA5D859ACu, 0x5A5AA5D9u,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0x5A565A5Au, 0x5A235A41u, 0x5DAC5BACu, 0xA5DFA5DEu, 0xA5DDA5DCu, 0x5A5AA5D2u,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0x5A465A5Au, 0x59AD5AA3u, 0xA5D355AEu, 0xA5D1A5D0u, 0xA5D7A5D6u, 0x5A5AA5D4u,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0x5A605A5Au, 0x55AF5BADu, 0xA5CAA5D5u, 0xA5C8A5CBu, 0xA5CEA5C9u, 0x5A5AA5CFu,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0x5A615A5Au, 0xA5CC59A2u, 0xA5C2A5CDu, 0xA5C0A5C3u, 0xA5C6A5C1u, 0x5A5AA5C7u,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0x5A205A5Au, 0xA5C45DADu, 0xA5FAA5C5u, 0xA5F8A5FBu, 0xA5FEA5F9u, 0x5A5AA5FFu,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0x5A215A5Au, 0xA5FC55ACu, 0xA5F2A5FDu, 0xA5F0A5F3u, 0xA5F6A5F1u, 0x5A5AA5F7u,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0x5AA05A5Au, 0xA5F455ADu, 0xA5EAA5F5u, 0xA5E8A5EBu, 0xA5EEA5E9u, 0x5A5AA5EFu,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0x5BA25A5Au, 0xA5EC259Au, 0xA5E2A5EDu, 0xA5E0A5E3u, 0xA5E6A5E1u, 0x5A5AA5E7u,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0x5BA35A5Au, 0xA5E5A5E4u, 0xA59BA59Au, 0xA599A598u, 0xA59FA59Eu, 0x5A5AA59Cu,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0x5BA05A5Au, 0xA592A59Du, 0xA590A593u, 0xA596A591u, 0xA594A597u, 0x5A5AA595u,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0x59A35A5Au, 0xA58BA58Au, 0xA589A588u, 0xA58FA58Eu, 0xA58DA58Cu, 0x5A5AA582u,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0x59A05A5Au, 0xA580A583u, 0xA586A581u, 0xA584A587u, 0xA5BAA585u, 0x5A5AA5BBu,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0x5DA25A5Au, 0xA5B9A5B8u, 0xA5BFA5BEu, 0xA5BDA5BCu, 0xA5B3A5B2u, 0x5A5AA5B0u,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0xA5B15A5Au, 0xA5B7A5B6u, 0xA5B5A5B4u, 0xA5ABA5AAu, 0xA5A9A5A8u, 0x5A5AA5AEu,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0xA5AF5DA3u, 0xA5ADA5ACu, 0xA5A3A5A2u, 0xA5A1A5A0u, 0xA5A7A5A6u, 0x5A5AA5A4u,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0x5A5B5A5Au, 0x5A505A5Eu, 0x5A435A42u, 0x5A225A62u, 0x59AC5BAEu, 0x5A5A55AEu,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0x5A515A5Au, 0x5AAC5A63u, 0x5DAC5BAFu, 0xA5D255AFu, 0xA5D0A5D3u, 0x5A5AA5D1u,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0x5A405A5Au, 0x59AD5AADu, 0x259855ACu, 0xA5D7A5D6u, 0xA5D5A5D4u, 0x5A5AA5CAu,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0x5A415A5Au, 0x59A25AA2u, 0xA5CB55ADu, 0xA5C9A5C8u, 0xA5CFA5CEu, 0x5A5AA5CCu,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0x5A605A5Au, 0xA5CD5BACu, 0xA5C3A5C2u, 0xA5C1A5C0u, 0xA5C7A5C6u, 0x5A5AA5C4u,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0x5A615A5Au, 0xA5C559A3u, 0xA5FBA5FAu, 0xA5F9A5F8u, 0xA5FFA5FEu, 0x5A5AA5FCu,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0x5A235A5Au, 0xA5FD5DADu, 0xA5F3A5F2u, 0xA5F1A5F0u, 0xA5F7A5F6u, 0x5A5AA5F4u,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0x5A205A5Au, 0xA5F55DA2u, 0xA5EBA5EAu, 0xA5E9A5E8u, 0xA5EFA5EEu, 0x5A5AA5ECu,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0x5AA35A5Au, 0xA5E2A5EDu, 0xA5E0A5E3u, 0xA5E6A5E1u, 0xA5E4A5E7u, 0x5A5AA5E5u,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0x5BAD5A5Au, 0xA59BA59Au, 0xA599A598u, 0xA59FA59Eu, 0xA59DA59Cu, 0x5A5AA592u,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0x5BA25A5Au, 0xA590A593u, 0xA596A591u, 0xA594A597u, 0xA58AA595u, 0x5A5AA58Bu,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0x5BA35A5Au, 0xA589A588u, 0xA58FA58Eu, 0xA58DA58Cu, 0xA583A582u, 0x5A5AA580u,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0x5BA05A5Au, 0xA586A581u, 0xA584A587u, 0xA5BAA585u, 0xA5B8A5BBu, 0x5A5AA5B9u,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0x5DA35A5Au, 0xA5BFA5BEu, 0xA5BDA5BCu, 0xA5B3A5B2u, 0xA5B1A5B0u, 0x5A5AA5B6u,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0x65BA5A5Au, 0xA5B4A5B7u, 0xA5AAA5B5u, 0xA5A8A5ABu, 0xA5AEA5A9u, 0x5A5AA5AFu,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0x259959A0u, 0xA5ADA5ACu, 0xA5A3A5A2u, 0xA5A1A5A0u, 0xA5A7A5A6u, 0x5A5AA5A4u,
+        0x5A5A5A5Au, 0x5A5A5A5Au, 0x5958585Eu, 0x525D5F5Eu, 0x5A4A4A50u, 0x5A5A5A5Au, 0x5D5F5E5Au, 0x4A4A5153u,
+        0x5A4A4A4Au, 0x5A5A5A5Au, 0x50525F5Au, 0x4A4A4A56u, 0x5A4A4A4Au, 0x5A5A5A5Au, 0x56535C5Au, 0x4A4A4A4Au,
+        0x5A4A4A4Au, 0x5A5A5A5Au, 0x4A505C5Au, 0x4A4A4A4Au, 0x5A4A4A4Au, 0x5A5A5A5Au, 0x4A515D5Au, 0x4A4A4A4Au,
+        0x5A4A4A4Au, 0x5A5A5A5Au, 0x4A565D5Au, 0x4A4A4A4Au, 0x5A4A4A4Au, 0x5A5A5A5Au, 0x4A56525Au, 0x4A4A4A4Au,
+        0x5A4A4A4Au, 0x5A5A5A5Au, 0x4A55535Au, 0x4A4A4A4Au, 0x5A4A4A4Au, 0x5A5A5A5Au, 0x4A4A535Au, 0x4A4A4A4Au,
+        0x5A4A4A4Au, 0x5A5A5A5Au, 0x4A4A535Au, 0x4A4A4A4Au, 0x5A4A4A4Au, 0x5A5A5A5Au, 0x4A4A505Au, 0x4A4A4A4Au,
+        0x5A4A4A4Au, 0x5A5A5A5Au, 0x4A4A505Au, 0x4A4A4A4Au, 0x5A4A4A4Au, 0x5A5A5A5Au, 0x4A4A515Au, 0x4A4A4A4Au,
+        0x5A4A4A4Au, 0x5A5A5A5Au, 0x4A4A4A5Au, 0x4A4A4A4Au, 0x5A4A4A4Au, 0x5A5A5A5Au, 0x4A4A4A51u, 0x4A4A4A4Au,
+        0x5A4A4A4Au, 0x5A5A5A5Au, 0x5E595858u, 0x5D5C5F5Fu, 0x5A565053u, 0x5A5A5A5Au, 0x525C5E5Au, 0x4A565153u,
+        0x5A4A4A4Au, 0x5A5A5A5Au, 0x50525F5Au, 0x4A4A5556u, 0x5A4A4A4Au, 0x5A5A5A5Au, 0x50525F5Au, 0x4A4A4A56u,
+        0x5A4A4A4Au, 0x5A5A5A5Au, 0x4A535C5Au, 0x4A4A4A4Au, 0x5A4A4A4Au, 0x5A5A5A5Au, 0x4A505C5Au, 0x4A4A4A4Au,
+        0x5A4A4A4Au, 0x5A5A5A5Au, 0x4A515D5Au, 0x4A4A4A4Au, 0x5A4A4A4Au, 0x5A5A5A5Au, 0x4A515D5Au, 0x4A4A4A4Au,
+        0x5A4A4A4Au, 0x5A5A5A5Au, 0x4A4A525Au, 0x4A4A4A4Au, 0x5A4A4A4Au, 0x5A5A5A5Au, 0x4A4A535Au, 0x4A4A4A4Au,
+        0x5A4A4A4Au, 0x5A5A5A5Au, 0x4A4A535Au, 0x4A4A4A4Au, 0x5A4A4A4Au, 0x5A5A5A5Au, 0x4A4A535Au, 0x4A4A4A4Au,
+        0x5A4A4A4Au, 0x5A5A5A5Au, 0x4A4A535Au, 0x4A4A4A4Au, 0x5A4A4A4Au, 0x5A5A5A5Au, 0x4A4A515Au, 0x4A4A4A4Au,
+        0x5A4A4A4Au, 0x5A5A5A5Au, 0x4A4A545Au, 0x4A4A4A4Au, 0x5A4A4A4Au, 0x5A5A5A5Au, 0x4A4A5550u, 0x4A4A4A4Au,
+        0x5A4A4A4Au, 0x5A5A5A5Au, 0xDA5ADA5Au, 0xDA5ADA5Au, 0xDA5A0F0Fu, 0xDA5ADA5Au, 0xDA5ADA5Au, 0xDA5A0F0Fu,
+        0x0F0FDA5Au, 0x70F10F0Fu, 0x0F0F1A5Au, 0x0F0F0F0Fu, 0x7EC80F0Fu, 0x69696969u, 0x70F11A5Au, 0x7EC87A5Au,
+        0x7A5A4628u, 0x7EC87A5Au, 0x7A5A7A5Au, 0x43C04628u, 0x4D1C49EBu, 0x43C04628u, 0x43C04F0Fu, 0x7A5A7A5Au,
+        0x4B4B4D1Cu, 0x4F0F4D1Cu, 0x481349EBu, 0x48134813u, 0x46284813u, 0x4A5A4D1Cu, 0x4A5A5555u, 0x55554813u,
+        0x481349EBu, 0x48134813u, 0x0F0FDA5Au, 0x0F0F0F0Fu, 0x0F0F0F0Fu, 0x1A5A7EC8u, 0x7EC81A5Au, 0x46284813u,
+        0x46287A5Au, 0x48134813u, 0x48134813u, 0x48134813u, 0x48134813u, 0x48134813u, 0x48134813u, 0x48134813u,
+        0x48134813u, 0x48134813u, 0x48134813u, 0x48134813u, 0x48134813u, 0x48134813u, 0x48134813u, 0x48134813u,
+        0x48134813u, 0x48134813u, 0x48134813u, 0x48134813u, 0x48134813u, 0x48134813u, 0x48134813u, 0x48134813u,
+        0x48134813u, 0x48134813u
+    };
+    static const uint32_t kPreHdr32[153] = {
+        0xBAA582A5u, 0x1C104A5Au, 0x5B5A1C13u, 0x5B5A5A5Bu, 0x5A5A5B5Au, 0x195A81A5u, 0x5858585Au, 0x58585958u,
+        0x59585858u, 0x59595858u, 0x59595E5Cu, 0x5F5D5959u, 0x525C5E5Fu, 0x5252535Du, 0x5352525Du, 0x53515750u,
+        0x52505650u, 0x51555152u, 0x54545756u, 0x51535454u, 0x544A4B4Au, 0x5454574Bu, 0x5A81A554u, 0x59585B19u,
+        0x59595959u, 0x5D5E5E5Du, 0x53525354u, 0x54545454u, 0x54545454u, 0x54545454u, 0x54545454u, 0x54545454u,
+        0x54545454u, 0x54545454u, 0x54545454u, 0x54545454u, 0x54545454u, 0x54545454u, 0x54545454u, 0x9AA55454u,
+        0x5A524B5Au, 0x595A5A5Au, 0x585A785Bu, 0x4B595B4Bu, 0x5A9EA55Bu, 0x5B5A5A45u, 0x5B5B5B5Fu, 0x5A5B5B5Bu,
+        0x5A5A5A5Au, 0x5B5A5A5Au, 0x5F5E5958u, 0x53525D5Cu, 0x9EA55150u, 0x5A4AEF5Au, 0x59595B58u, 0x5F595E58u,
+        0x5A5E5E5Fu, 0x5B275B5Au, 0x5E5A5958u, 0x7B485F4Bu, 0x495C1B6Bu, 0x785D3B0Bu, 0xDB684E2Bu, 0x7952FBCBu,
+        0x4F9BEB18u, 0x7EAA8B08u, 0xD8283869u, 0x4D4C5053u, 0x7F404342u, 0x73727D7Cu, 0x6C6F6E70u, 0x6063626Du,
+        0x1C1F1E19u, 0x1013121Du, 0x0C0F0E09u, 0x0003020Du, 0x3C3F3E39u, 0x3033323Du, 0x2C2F2E29u, 0x2023222Du,
+        0xDCDFDED9u, 0xD0D3D2DDu, 0xCFCEC9C8u, 0xC3C2CDCCu, 0xFEF9F8C0u, 0xF2FDFCFFu, 0xE9E8F0F3u, 0xEDECEFEEu,
+        0x98E0E3E2u, 0x9C9F9E99u, 0x9093929Du, 0x8F8E8988u, 0x83828D8Cu, 0xB9B8BB80u, 0xBDBCBFBEu, 0xABB0B3B2u,
+        0xAFAEA9A8u, 0xA3A2ADACu, 0x5A9EA5A0u, 0x595A5B45u, 0x5B5B5B5Bu, 0x5B5B5B5Bu, 0x5A5A5A5Bu, 0x5B5A5A5Au,
+        0x5F5E5958u, 0x53525D5Cu, 0x9EA55150u, 0x5A4BEF5Au, 0x5E585B58u, 0x5D5E595Eu, 0x5A5E5E5Fu, 0x5A2D585Bu,
+        0x4B59585Bu, 0x6B7B5F5Eu, 0x0B1B485Cu, 0x492B3B5Du, 0x52DB6878u, 0xFBCB184Eu, 0x79539BEBu, 0x4FAA0869u,
+        0x508B2838u, 0xBB6E7E4Cu, 0x424DAB7Fu, 0x7D7C4043u, 0x6F707372u, 0x63626D6Cu, 0x1F1E1960u, 0x13121D1Cu,
+        0x0F0E0910u, 0x03020D0Cu, 0x3F3E3900u, 0x33323D3Cu, 0x2F2E2930u, 0x23222D2Cu, 0xDED9D820u, 0xD2DDDCDFu,
+        0xC9C8D0D3u, 0xCDCCCFCEu, 0xF8C0C3C2u, 0xFCFFFEF9u, 0xF0F3F2FDu, 0xEFEEE9E8u, 0xE3E2EDECu, 0x9E9998E0u,
+        0x929D9C9Fu, 0x89889093u, 0x8D8C8F8Eu, 0xB8808382u, 0xBCBFBEB9u, 0xB0B3B2BDu, 0xAFAEA9A8u, 0xA3A2ADACu,
+        0x5A5A5AA0u
+    };
+
+    const uint8_t *pre_hdr_b = (const uint8_t *)(const void *)kPreHdr32;
+    uint32_t qt_diff = 0u;
     for (int i = 0; i < 64; i++) {
-        e->qt_y_recip[i] = (uint16_t)((65536u + (uint32_t)(kEncQtY[i] >> 1)) / (uint32_t)kEncQtY[i]);
-        e->qt_c_recip[i] = (uint16_t)((65536u + (uint32_t)(kEncQtC[i] >> 1)) / (uint32_t)kEncQtC[i]);
+        __asm__ volatile("" : "+r"(qt_diff));
+        qt_diff |= (uint32_t)(kEncQtY[i] ^ pre_hdr_b[25 + i] ^ 0x5Au) |
+                   (uint32_t)(kEncQtC[i] ^ pre_hdr_b[94 + i] ^ 0x5Au);
     }
 
-    /* SOI + APP0 JFIF */
-    static const uint8_t kHdr[] = {
-        0xFF,0xD8, 0xFF,0xE0, 0x00,0x10, 'J','F','I','F',0x00, 0x01,0x01, 0x00, 0x00,0x01, 0x00,0x01, 0x00,0x00
-    };
-    jenc_put_bytes(e, kHdr, (int)sizeof(kHdr));
-
-    /* DQT Y (0) & C (1) */
-    uint8_t dqt_y[5] = { 0xFF, 0xDB, 0x00, 0x43, 0x00 };
-    jenc_put_bytes(e, dqt_y, 5); jenc_put_bytes(e, kEncQtY, 64);
-    uint8_t dqt_c[5] = { 0xFF, 0xDB, 0x00, 0x43, 0x01 };
-    jenc_put_bytes(e, dqt_c, 5); jenc_put_bytes(e, kEncQtC, 64);
-
-    /* SOF0 (y_hv: 0x22=4:2:0, 0x21=4:2:2 native Sony!) */
-    uint8_t sof[19] = {
-        0xFF,0xC0, 0x00,0x11, 0x08,
-        (uint8_t)(height >> 8), (uint8_t)(height & 0xFF),
-        (uint8_t)(width  >> 8), (uint8_t)(width  & 0xFF),
-        0x03,
-        0x01, y_hv, 0x00,
-        0x02, 0x11, 0x01,
-        0x03, 0x11, 0x01
-    };
-    jenc_put_bytes(e, sof, 19);
-
-    /* DHT x 4 */
-    uint8_t dht_dcy[5] = { 0xFF, 0xC4, 0x00, 0x1F, 0x00 };
-    jenc_put_bytes(e, dht_dcy, 5); jenc_put_bytes(e, kStdDcYBits, 16); jenc_put_bytes(e, kStdDcYVals, 12);
-    uint8_t dht_acy[5] = { 0xFF, 0xC4, 0x00, 0xB5, 0x10 };
-    jenc_put_bytes(e, dht_acy, 5); jenc_put_bytes(e, kStdAcYBits, 16); jenc_put_bytes(e, kStdAcYVals, 162);
-    uint8_t dht_dcc[5] = { 0xFF, 0xC4, 0x00, 0x1F, 0x01 };
-    jenc_put_bytes(e, dht_dcc, 5); jenc_put_bytes(e, kStdDcCBits, 16); jenc_put_bytes(e, kStdDcCVals, 12);
-    uint8_t dht_acc[5] = { 0xFF, 0xC4, 0x00, 0xB5, 0x11 };
-    jenc_put_bytes(e, dht_acc, 5); jenc_put_bytes(e, kStdAcCBits, 16); jenc_put_bytes(e, kStdAcCVals, 162);
+    if (qt_diff == 0u && (((uintptr_t)e & 3u) == 0u)
+#if defined(__BYTE_ORDER__) && defined(__ORDER_LITTLE_ENDIAN__)
+        && (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+#endif
+    ) {
+        uint32_t *tdst = (uint32_t *)(void *)e->dc_y_code;
+        const uint32_t *tsrc = kPreTbl32;
+        for (uint32_t i = 0u; i < 466u; i++) {
+            __asm__ volatile("" : "+r"(tdst), "+r"(tsrc));
+            *tdst++ = (*tsrc++) ^ 0x5A5A5A5Au;
+        }
+        uint32_t *hdst = (uint32_t *)(void *)e->buf;
+        const uint32_t *hsrc = kPreHdr32;
+        for (uint32_t i = 0u; i < 153u; i++) {
+            __asm__ volatile("" : "+r"(hdst), "+r"(hsrc));
+            *hdst++ = (*hsrc++) ^ 0x5A5A5A5Au;
+        }
+        e->buf[163] = (uint8_t)(height >> 8);
+        e->buf[164] = (uint8_t)(height & 0xFFu);
+        e->buf[165] = (uint8_t)(width  >> 8);
+        e->buf[166] = (uint8_t)(width  & 0xFFu);
+        e->buf[169] = y_hv;
+        e->pos = 609u;
+    } else {
+        uint8_t *tz = (uint8_t *)(void *)e->dc_y_code;
+        for (uint32_t i = 0u; i < 1864u; i++) {
+            __asm__ volatile("" : "+r"(tz));
+            *tz++ = 0u;
+        }
+        jenc_build_huff(kStdDcYBits, kStdDcYVals, e->dc_y_code, e->dc_y_len);
+        jenc_build_huff(kStdDcCBits, kStdDcCVals, e->dc_c_code, e->dc_c_len);
+        jenc_build_huff(kStdAcYBits, kStdAcYVals, e->ac_y_code, e->ac_y_len);
+        jenc_build_huff(kStdAcCBits, kStdAcCVals, e->ac_c_code, e->ac_c_len);
+        for (int i = 0; i < 64; i++) {
+            e->qt_y_recip[i] = (uint16_t)((65536u + (uint32_t)(kEncQtY[i] >> 1)) / (uint32_t)kEncQtY[i]);
+            e->qt_c_recip[i] = (uint16_t)((65536u + (uint32_t)(kEncQtC[i] >> 1)) / (uint32_t)kEncQtC[i]);
+        }
+        static const uint8_t kHdr[20] = {
+            0xFF,0xD8, 0xFF,0xE0, 0x00,0x10, 'J','F','I','F',0x00, 0x01,0x01, 0x00, 0x00,0x01, 0x00,0x01, 0x00,0x00
+        };
+        static const uint8_t kDqtY[5] = { 0xFF, 0xDB, 0x00, 0x43, 0x00 };
+        static const uint8_t kDqtC[5] = { 0xFF, 0xDB, 0x00, 0x43, 0x01 };
+        static const uint8_t kDhtDcY[5] = { 0xFF, 0xC4, 0x00, 0x1F, 0x00 };
+        static const uint8_t kDhtAcY[5] = { 0xFF, 0xC4, 0x00, 0xB5, 0x10 };
+        static const uint8_t kDhtDcC[5] = { 0xFF, 0xC4, 0x00, 0x1F, 0x01 };
+        static const uint8_t kDhtAcC[5] = { 0xFF, 0xC4, 0x00, 0xB5, 0x11 };
+        uint8_t sof[19];
+        sof[0] = 0xFFu; sof[1] = 0xC0u; sof[2] = 0x00u; sof[3] = 0x11u; sof[4] = 0x08u;
+        sof[5] = (uint8_t)(height >> 8); sof[6] = (uint8_t)(height & 0xFFu);
+        sof[7] = (uint8_t)(width  >> 8); sof[8] = (uint8_t)(width  & 0xFFu);
+        sof[9] = 0x03u;
+        sof[10] = 0x01u; sof[11] = y_hv;  sof[12] = 0x00u;
+        sof[13] = 0x02u; sof[14] = 0x11u; sof[15] = 0x01u;
+        sof[16] = 0x03u; sof[17] = 0x11u; sof[18] = 0x01u;
+        jenc_put_bytes(e, kHdr, 20);
+        jenc_put_bytes(e, kDqtY, 5);   jenc_put_bytes(e, kEncQtY, 64);
+        jenc_put_bytes(e, kDqtC, 5);   jenc_put_bytes(e, kEncQtC, 64);
+        jenc_put_bytes(e, sof, 19);
+        jenc_put_bytes(e, kDhtDcY, 5); jenc_put_bytes(e, kStdDcYBits, 16); jenc_put_bytes(e, kStdDcYVals, 12);
+        jenc_put_bytes(e, kDhtAcY, 5); jenc_put_bytes(e, kStdAcYBits, 16); jenc_put_bytes(e, kStdAcYVals, 162);
+        jenc_put_bytes(e, kDhtDcC, 5); jenc_put_bytes(e, kStdDcCBits, 16); jenc_put_bytes(e, kStdDcCVals, 12);
+        jenc_put_bytes(e, kDhtAcC, 5); jenc_put_bytes(e, kStdAcCBits, 16); jenc_put_bytes(e, kStdAcCVals, 162);
+    }
 
     /* SOS */
     static const uint8_t kSos[14] = {
