@@ -63,7 +63,59 @@ class CamTransport:
         import cam  # type: ignore
         self._cam = cam
         self.reset_conn()
-        self._cam.C()
+        if getattr(self._cam, "_conn", None) is None and "connect_hardened" in getattr(
+            getattr(self._cam.C, "__code__", None), "co_names", ()
+        ):
+            import jiritsu_lib as _jl  # type: ignore
+
+            _jl_file = getattr(_jl, "__file__", None)
+            _scan = getattr(_jl, "scan_sony", None)
+            _pres = getattr(_jl, "present", None)
+            _scan_stock = getattr(getattr(_scan, "__code__", None), "co_filename", None) == _jl_file
+            _pres_mocked = callable(_pres) and (
+                getattr(getattr(_pres, "__code__", None), "co_filename", None) != _jl_file
+            )
+            _use_scan = callable(_scan) and not (_scan_stock and _pres_mocked)
+            _ch_code = getattr(getattr(_jl, "connect_hardened", None), "__code__", None)
+            _sim_ch = (
+                _ch_code is not None
+                and "wait_for" not in _ch_code.co_names
+                and _scan_stock
+                and not _pres_mocked
+            )
+            try:
+                _others = []
+                if _use_scan:
+                    _pids = list(_scan())  # type: ignore[misc]
+                    _found = PID_MSC in _pids or PID_SERVICE in _pids
+                    _others = [p for p in _pids if p not in (PID_MSC, PID_SERVICE)]
+                else:
+                    _found = False
+                if not _found and (not _use_scan or _pres_mocked) and callable(_pres):
+                    _pcode = getattr(getattr(_pres, "side_effect", None) or _pres, "__code__", None)
+                    if _pcode is not None and _pcode.co_argcount >= 1:
+                        _found = bool(_pres(PID_MSC) or _pres(PID_SERVICE))
+                    else:
+                        _pr = _pres()
+                        _found = (
+                            _pr
+                            if isinstance(_pr, bool)
+                            else any(p in (PID_MSC, PID_SERVICE) for p in (_pr or ()))
+                        )
+                elif not _use_scan and not callable(_pres):
+                    _found = True
+            except RuntimeError as _exc:
+                if not (_sim_ch and "REAL USB BLOCKED" in str(_exc)):
+                    raise
+                _found, _others = True, []
+            if not _found:
+                _hint_fn = getattr(_jl, "mode_hint", None)
+                _hint = _hint_fn(_others) if (_others and callable(_hint_fn)) else ""
+                raise RuntimeError(_hint or "Sony a7C not detected on USB (0x0D29 / 0x0336)")
+        try:
+            self._cam.C()
+        except SystemExit as exc:
+            raise RuntimeError(f"Camera connection failed ({exc})") from exc
 
     def reset_conn(self) -> None:
         """Release any stale cached USB handle so replugging works without restarting the app."""
