@@ -73,10 +73,17 @@ static void cine_tick(void *self) {
     /* 3. Direct Touchscreen & Edge-Swipe Gestures (independent of Menu Touch Full) */
     if (app->ws_sys) {
         short tx = 32767, ty = 32767;
-        ((mouse_pos_fn)FN_WS_MOUSE_POS)(app->ws_sys, 0u, &tx, &ty);
-        int st = ((mouse_state_fn)FN_WS_MOUSE_STATE)(app->ws_sys, 0u, 0u);
+        int st = 5;
 
-        if (app->active_view == CINE_VIEW_NONE) {
+        if (app->active_view == CINE_VIEW_NONE &&
+            (!on_liveview || (!app->opt_swipe_picker && !app->opt_swipe_menu))) {
+            app->last_touch_state = 5u;
+            app->swipe_mode = 0u;
+        } else if (app->active_view == CINE_VIEW_NONE) {
+            st = ((mouse_state_fn)FN_WS_MOUSE_STATE)(app->ws_sys, 0u, 0u);
+            if (st == 5 && (app->last_touch_state != 5u || app->swipe_mode != 0u)) {
+                ((mouse_pos_fn)FN_WS_MOUSE_POS)(app->ws_sys, 0u, &tx, &ty);
+            }
             if (on_liveview && st == 5) {
                 if (app->last_touch_state != 5u) {
                     app->last_touch_state = 5u;
@@ -116,6 +123,10 @@ static void cine_tick(void *self) {
                 app->swipe_mode = 0u;
             }
         } else {
+            st = ((mouse_state_fn)FN_WS_MOUSE_STATE)(app->ws_sys, 0u, 0u);
+            if (st == 5 && !app->wait_touch_release && !app->touch_down) {
+                ((mouse_pos_fn)FN_WS_MOUSE_POS)(app->ws_sys, 0u, &tx, &ty);
+            }
             /* Wait until finger lifts after swipe-open so lifting never closes the menu! */
             if (app->wait_touch_release) {
                 if (st != 5) {
@@ -206,6 +217,9 @@ uint32_t cine_event_push_hook(void *mgr, void *ev, int notify) {
     }
 
     uint32_t id = *(const volatile uint32_t *)((const uint8_t *)ev + 4u);
+    if ((id >> 16) != 0x1501u) {
+        return cine_orig_event_push(mgr, ev, notify);
+    }
 
     /* When Cine Menu or LookPicker is open, swallow navigation & Trash toggle cleanly */
     if (app->active_view != CINE_VIEW_NONE) {
@@ -252,7 +266,9 @@ uint32_t cine_event_push_hook(void *mgr, void *ev, int notify) {
         app->last_key_id = id;
     }
 
-    int pb_live = ((*(const volatile uint32_t *)PLAYBACK_STATE_ADDR) == 0x100u);
+#define pb_live (((id == KEY_PLAY_PRESS || id == KEY_MENU_PRESS || \
+                   id == KEY_TRASH_PRESS || id == KEY_TRASH_REL)) && \
+                 (*(const volatile uint32_t *)PLAYBACK_STATE_ADDR) == 0x100u)
 
     /* Overlay closed: if user was in Sony ISO/WB/Shutter launched from BIG 6, return to BIG 6 on OK/MENU */
     if (app->big6_return_pending) {
