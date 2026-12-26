@@ -48,6 +48,7 @@ static int dbl_str_len(const char *s) {
 }
 
 static int dbl_str_cmp_ci(const char *a, const char *b) {
+    while (*a && *a == *b) { a++; b++; }
     while (*a && *b) {
         int ca = (*a >= 'a' && *a <= 'z') ? (*a - 32) : *a;
         int cb = (*b >= 'a' && *b <= 'z') ? (*b - 32) : *b;
@@ -58,13 +59,24 @@ static int dbl_str_cmp_ci(const char *a, const char *b) {
 }
 
 static int dbl_ends_jpg(const char *s) {
-    int n = dbl_str_len(s);
-    if (n < 5) return 0;
-    char c1 = s[n - 3], c2 = s[n - 2], c3 = s[n - 1];
-    if (c1 >= 'a' && c1 <= 'z') c1 -= 32;
-    if (c2 >= 'a' && c2 <= 'z') c2 -= 32;
-    if (c3 >= 'a' && c3 <= 'z') c3 -= 32;
-    return (s[n - 4] == '.' && c1 == 'J' && c2 == 'P' && c3 == 'G');
+    if (!s[0] || !s[1] || !s[2] || !s[3] || !s[4]) return 0;
+    if (s[5] && s[6] && s[7] && s[8] == '.') {
+        uint32_t c1 = (uint8_t)s[9];
+        if (!c1) return 0;
+        uint32_t c2 = (uint8_t)s[10];
+        if (!c2) return 0;
+        uint32_t c3 = (uint8_t)s[11];
+        if (!c3) return 0;
+        if (!s[12]) {
+            return ((((c1 | 0x20u) ^ 'j') | ((c2 | 0x20u) ^ 'p') |
+                     ((c3 | 0x20u) ^ 'g')) == 0u);
+        }
+    }
+    int n = 5 + dbl_str_len(s + 5);
+    return (s[n - 4] == '.' &&
+            ((((uint32_t)(uint8_t)s[n - 3] | 0x20u) ^ 'j') |
+             (((uint32_t)(uint8_t)s[n - 2] | 0x20u) ^ 'p') |
+             (((uint32_t)(uint8_t)s[n - 1] | 0x20u) ^ 'g')) == 0u);
 }
 
 static void dbl_str_copy(char *dst, int cap, const char *src) {
@@ -215,16 +227,22 @@ static int dbl_next_output_path(struct dbl_fsys *fs, char drv, char *out_path, c
     (void)dbl_str_cat(scan_pat, 3, sizeof(scan_pat), "DOUBLE/*");
 
     uint32_t max_num = 0u;
-    uint8_t dta[ZSD_FSYS_DTA_BYTES];
-    for (int i = 0; i < (int)sizeof(dta); i++) dta[i] = 0;
+    uint8_t dta[ZSD_FSYS_DTA_BYTES] __attribute__((aligned(4)));
+    uint32_t *dw = (uint32_t *)(void *)dta;
+    for (uint32_t n = ZSD_FSYS_DTA_BYTES / 16u; n != 0u; n--) {
+        dw[0] = 0u; dw[1] = 0u; dw[2] = 0u; dw[3] = 0u;
+        dw += 4;
+        __asm__ volatile("" : "+r"(dw));
+    }
+    dw[0] = 0u; dw[1] = 0u;
     int rc = fs->base.find_first(scan_pat, 0x80u, dta);
     int iters = 0;
     while (rc == 0 && iters < 2048) {
         iters++;
         const char *fn = dbl_dta_name(dta);
-        if ((fn[0] == 'D' || fn[0] == 'd') &&
-            (fn[1] == 'B' || fn[1] == 'b') &&
-            (fn[2] == 'L' || fn[2] == 'l') &&
+        if (((uint8_t)fn[0] | 0x20u) == 'd' &&
+            ((uint8_t)fn[1] | 0x20u) == 'b' &&
+            ((uint8_t)fn[2] | 0x20u) == 'l' &&
             fn[3] == '_') {
             uint32_t v = 0u;
             for (int k = 4; k < 8 && fn[k] >= '0' && fn[k] <= '9'; k++) {
@@ -236,11 +254,14 @@ static int dbl_next_output_path(struct dbl_fsys *fs, char drv, char *out_path, c
     }
 
     uint32_t next = (max_num < 9999u) ? (max_num + 1u) : 1u;
+    uint32_t q1 = (uint32_t)(((uint64_t)next * 0xCCCCCCCDULL) >> 35);
+    uint32_t q2 = (uint32_t)(((uint64_t)q1 * 0xCCCCCCCDULL) >> 35);
+    uint32_t q3 = (uint32_t)(((uint64_t)q2 * 0xCCCCCCCDULL) >> 35);
     out_short[0] = 'D'; out_short[1] = 'B'; out_short[2] = 'L'; out_short[3] = '_';
-    out_short[4] = (char)('0' + (next / 1000u) % 10u);
-    out_short[5] = (char)('0' + (next / 100u) % 10u);
-    out_short[6] = (char)('0' + (next / 10u) % 10u);
-    out_short[7] = (char)('0' + (next % 10u));
+    out_short[4] = (char)('0' + q3);
+    out_short[5] = (char)('0' + (q2 - q3 * 10u));
+    out_short[6] = (char)('0' + (q1 - q2 * 10u));
+    out_short[7] = (char)('0' + (next - q1 * 10u));
     out_short[8] = '.'; out_short[9] = 'J'; out_short[10] = 'P'; out_short[11] = 'G';
     out_short[12] = '\0';
 
