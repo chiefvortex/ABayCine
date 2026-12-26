@@ -175,6 +175,13 @@ struct cine_timespec {
 };
 
 static inline long cine_sc0(long nr) {
+#if defined(__ARM_ARCH_7A__) && !defined(CINE_HOST_TEST)
+    if (nr == 224L /* __NR_gettid */) {
+        uint32_t tp;
+        __asm__ volatile("mrc p15, 0, %0, c13, c0, 3" : "=r"(tp));
+        if (tp >= 0x10000u) return (long)tp;
+    }
+#endif
     register long r7 __asm__("r7") = nr;
     register long r0 __asm__("r0");
     __asm__ volatile("svc #0" : "=r"(r0) : "r"(r7) : "memory");
@@ -200,10 +207,9 @@ static inline long cine_sc3(long nr, long a0, long a1, long a2) {
 
 static inline uint32_t cine_now_ms(void) {
     struct cine_timespec ts;
-    ts.tv_sec = 0;
-    ts.tv_nsec = 0;
-    cine_sc2(263 /* __NR_clock_gettime */, 1 /* CLOCK_MONOTONIC */, (long)&ts);
-    return (uint32_t)((uint32_t)ts.tv_sec * 1000u + (uint32_t)(ts.tv_nsec / 1000000L));
+    if (cine_sc2(263 /* __NR_clock_gettime */, 1 /* CLOCK_MONOTONIC */, (long)&ts) != 0) return 0u;
+    return (uint32_t)((uint32_t)ts.tv_sec * 1000u +
+                      (uint32_t)(((uint64_t)((uint32_t)ts.tv_nsec >> 6) * 0x8637BD06ULL) >> 45));
 }
 
 static inline uint32_t cine_tid(void) {
@@ -235,18 +241,27 @@ static inline int cine_str_append(char *dst, int pos, int cap, const char *src) 
 }
 
 static inline int cine_uint_append(char *dst, int pos, int cap, uint32_t v) {
-    char tmp[12];
-    int n = 0;
-    if (v == 0u) {
-        tmp[n++] = '0';
-    } else {
-        while (v > 0u && n < 11) {
-            tmp[n++] = (char)('0' + (v % 10u));
-            v /= 10u;
-        }
+    if (cap <= 0 || pos >= cap - 1) {
+        if (cap > 0 && pos == cap - 1) dst[pos] = '\0';
+        return pos;
     }
-    while (n > 0 && pos < cap - 1) dst[pos++] = tmp[--n];
-    if (cap > 0) dst[pos] = '\0';
+    if (v < 10u) {
+        dst[pos++] = (char)('0' + v);
+    } else if (v < 100u) {
+        uint32_t q = (v * 205u) >> 11;
+        dst[pos++] = (char)('0' + q);
+        if (pos < cap - 1) dst[pos++] = (char)('0' + (v - q * 10u));
+    } else {
+        char tmp[12];
+        int n = 0;
+        do {
+            uint32_t q = (uint32_t)(((uint64_t)v * 0xCCCCCCCDULL) >> 35);
+            tmp[n++] = (char)('0' + (v - q * 10u));
+            v = q;
+        } while (v > 0u);
+        while (n > 0 && pos < cap - 1) dst[pos++] = tmp[--n];
+    }
+    dst[pos] = '\0';
     return pos;
 }
 
@@ -267,7 +282,27 @@ static inline int cine_utf8_copy(char *dst, int pos, int cap, const char *src, i
     int last_good = pos;
     if (cap <= 0 || pos >= cap - 1) return pos;
     int limit = (max_bytes < (cap - 1 - pos)) ? max_bytes : (cap - 1 - pos);
-    while (src[i] && i < limit) {
+    if (limit <= 0) {
+        dst[pos] = '\0';
+        return pos;
+    }
+    while (i < limit && (((uintptr_t)(src + i) & 3u) != 0u)) {
+        uint8_t c = (uint8_t)src[i];
+        if (c == 0u || c >= 0x80u) break;
+        dst[pos + i] = (char)c;
+        i++;
+    }
+    if ((((uintptr_t)(src + i) & 3u) == 0u)) {
+        typedef uint32_t cine_u32_ua __attribute__((aligned(1)));
+        while (i <= limit - 4) {
+            uint32_t w = *(const uint32_t *)(const void *)(src + i);
+            if ((((w - 0x01010101u) | w) & 0x80808080u) != 0u) break;
+            *(cine_u32_ua *)(void *)(dst + pos + i) = w;
+            i += 4;
+        }
+    }
+    last_good = pos + i;
+    while (i < limit && src[i]) {
         uint8_t c = (uint8_t)src[i];
         int seq_len = 1;
         if (c < 0x80u) seq_len = 1;
