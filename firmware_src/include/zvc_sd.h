@@ -687,18 +687,71 @@ static void zsd_record_diag(struct zvc_sd_ctx *ctx, uint32_t code) {
 }
 
 static uint32_t zsd_fnv1a_step(uint32_t h, const uint8_t *buf, uint32_t len) {
-    for (uint32_t i = 0u; i < len; i++) {
-        h ^= (uint32_t)buf[i];
-        h *= 16777619u;
+    while (len && (((uintptr_t)buf & 3u) != 0u)) {
+        h = (h ^ (uint32_t)*buf++) * 16777619u;
+        len--;
+    }
+    while (len >= 4u) {
+#if !defined(__BYTE_ORDER__) || (__BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__)
+        uint32_t w = *(const uint32_t *)(const void *)buf;
+#else
+        uint32_t w = zsd_le32(buf);
+#endif
+        h = (h ^ (w & 0xffu)) * 16777619u;
+        h = (h ^ ((w >> 8) & 0xffu)) * 16777619u;
+        h = (h ^ ((w >> 16) & 0xffu)) * 16777619u;
+        h = (h ^ (w >> 24)) * 16777619u;
+        buf += 4;
+        len -= 4u;
+    }
+    while (len) {
+        h = (h ^ (uint32_t)*buf++) * 16777619u;
+        len--;
     }
     return h;
 }
 
 static uint32_t zsd_parse_maps_line(const char *line, const char *suffix) {
-    uint32_t start = 0u;
     int i = 0;
-    while (i < 8) {
-        char c = line[i++];
+    if (line[0] && line[1] && line[2] && line[3] &&
+        line[4] && line[5] && line[6] && line[7] && line[8] == '-') {
+        if ((uint8_t)line[9] > ' ' && (uint8_t)line[10] > ' ' &&
+            (uint8_t)line[11] > ' ' && (uint8_t)line[12] > ' ' &&
+            (uint8_t)line[13] > ' ' && (uint8_t)line[14] > ' ' &&
+            (uint8_t)line[15] > ' ' && (uint8_t)line[16] > ' ' &&
+            line[17] == ' ') {
+            if (line[18] != 'r' || !line[19] || line[20] != 'x') return 0u;
+            if (line[19] != ' ' && (uint8_t)line[21] > ' ' && line[22] == ' ') {
+                if (!zsd_eq_bytes(line + 23, "00000000 ", 9u)) return 0u;
+                i = 32;
+            }
+        }
+    } else {
+        return 0u;
+    }
+    if (i == 0) {
+        i = 9;
+        while (line[i] && line[i] != ' ') i++;
+        if (line[i] != ' ') return 0u;
+        i++;
+        if (line[i] != 'r' || !line[i + 1] || line[i + 2] != 'x') return 0u;
+        while (line[i] && line[i] != ' ') i++;
+        if (line[i] != ' ') return 0u;
+        i++;
+        if (!zsd_eq_bytes(line + i, "00000000 ", 9u)) return 0u;
+        i += 9;
+    }
+
+    int llen = i;
+    while (line[llen]) llen++;
+    int slen = 0;
+    while (suffix[slen]) slen++;
+    if (llen <= slen) return 0u;
+    if (line[llen - slen - 1] != ' ' && line[llen - slen - 1] != '\t') return 0u;
+    if (!zsd_eq_bytes(line + llen - slen, suffix, (uint32_t)slen)) return 0u;
+    uint32_t start = 0u;
+    for (int k = 0; k < 8; k++) {
+        char c = line[k];
         uint32_t d;
         if (c >= '0' && c <= '9') d = (uint32_t)(c - '0');
         else if (c >= 'a' && c <= 'f') d = (uint32_t)(c - 'a' + 10);
@@ -706,24 +759,7 @@ static uint32_t zsd_parse_maps_line(const char *line, const char *suffix) {
         else return 0u;
         start = (start << 4) | d;
     }
-    if (line[i++] != '-') return 0u;
-    while (line[i] && line[i] != ' ') i++;
-    if (line[i] != ' ') return 0u;
-    i++;
-    /* Expect r-xp and file offset 00000000 */
-    if (line[i] != 'r' || line[i + 2] != 'x') return 0u;
-    while (line[i] && line[i] != ' ') i++;
-    if (line[i] != ' ') return 0u;
-    i++;
-    if (!zsd_eq_bytes(line + i, "00000000 ", 9u)) return 0u;
-
-    int llen = 0;
-    while (line[llen]) llen++;
-    int slen = 0;
-    while (suffix[slen]) slen++;
-    if (llen <= slen) return 0u;
-    if (line[llen - slen - 1] != ' ' && line[llen - slen - 1] != '\t') return 0u;
-    return zsd_eq_bytes(line + llen - slen, suffix, (uint32_t)slen) ? start : 0u;
+    return start;
 }
 
 static uint32_t zsd_find_lib_base(const char *suffix, uint8_t *page_buf) {
@@ -779,21 +815,39 @@ static int zsd_fsys_resolve(struct zvc_fsys_api *api) {
     }
     uint64_t fsz = 0u;
     if (zsd_sc5(ZSD_NR_LLSEEK, fd, 0, 0, (long)(uintptr_t)&fsz, 2 /* SEEK_END */) < 0 ||
-        fsz != (uint64_t)ZSD_FSYS_FILE_LEN ||
-        zsd_sc5(ZSD_NR_LLSEEK, fd, 0, 0, (long)(uintptr_t)&fsz, 0 /* SEEK_SET */) < 0) {
+        fsz != (uint64_t)ZSD_FSYS_FILE_LEN) {
         (void)zsd_sc1(ZSD_NR_CLOSE, fd);
         zsd_munmap_anon(page, 4096u);
         return -1;
     }
-    int rrc = zsd_read_exact(fd, page, 4096u);
-    (void)zsd_sc1(ZSD_NR_CLOSE, fd);
-    if (rrc != 0 || zsd_fnv1a_step(2166136261u, page, 4096u) != ZSD_FSYS_FNV4096) {
+    uint32_t base = 0u;
+#if defined(__arm__) && !defined(ZSD_CUSTOM_SYSCALLS)
+    base = zsd_find_lib_base(ZSD_FSYS_PATH, page);
+    if (base) {
+        (void)zsd_sc1(ZSD_NR_CLOSE, fd);
         zsd_munmap_anon(page, 4096u);
-        return -2;
+        if (zsd_fnv1a_step(2166136261u, (const uint8_t *)(uintptr_t)base, 4096u) != ZSD_FSYS_FNV4096) {
+            return -2;
+        }
+    } else
+#endif
+    {
+        if (zsd_sc5(ZSD_NR_LLSEEK, fd, 0, 0, (long)(uintptr_t)&fsz, 0 /* SEEK_SET */) < 0) {
+            (void)zsd_sc1(ZSD_NR_CLOSE, fd);
+            zsd_munmap_anon(page, 4096u);
+            return -1;
+        }
+        int rrc = zsd_read_exact(fd, page, 4096u);
+        (void)zsd_sc1(ZSD_NR_CLOSE, fd);
+        if (rrc != 0 || zsd_fnv1a_step(2166136261u, page, 4096u) != ZSD_FSYS_FNV4096) {
+            zsd_munmap_anon(page, 4096u);
+            return -2;
+        }
+#if !(defined(__arm__) && !defined(ZSD_CUSTOM_SYSCALLS))
+        base = zsd_find_lib_base(ZSD_FSYS_PATH, page);
+#endif
+        zsd_munmap_anon(page, 4096u);
     }
-
-    uint32_t base = zsd_find_lib_base(ZSD_FSYS_PATH, page);
-    zsd_munmap_anon(page, 4096u);
     if (!base) return -3;
 
     static const uint8_t SIG_GET_MOUNTS[8] = {0x26, 0x49, 0x01, 0x20, 0xf8, 0xb5, 0x79, 0x44};

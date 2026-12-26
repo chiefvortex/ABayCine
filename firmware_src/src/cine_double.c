@@ -400,6 +400,7 @@ static void dbl_start_blend(struct cine_app *app) {
         return;
     }
     if (jdec_open(&w->dec_b, &w->fs, app->dbl_path_b) != 0) {
+        app->dbl_pair_ok = 0;
         dbl_abort_job(app, "Failed to open Photo B (Baseline JPG?)");
         return;
     }
@@ -602,7 +603,6 @@ static void dbl_activate_row(struct cine_app *app, int row, int dir) {
     } else if (row == 2) {
         app->dbl_mix_idx = (app->dbl_mix_idx + 10 + dir) % 10;
     } else {
-        dbl_scan_pair(app);
         dbl_start_blend(app);
     }
     app->dirty = 1u;
