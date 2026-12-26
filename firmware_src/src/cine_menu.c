@@ -250,32 +250,19 @@ static const char *guide_str(int g) {
 
 /* Compute exact frame rectangle (gx, gy, gw, gh) inside 640x480 screen for all 16 ratios */
 static void guide_rect(int g, int *gx, int *gy, int *gw, int *gh) {
-    /* Ratio * 100 for exact integer math (screen is 640x480, 16:9 live area ~640x360, 3:2 ~640x426) */
-    static const uint16_t kRatio100[GUIDE_COUNT] = {
-        0, 276, 239, 235, 200, 190, 185, 178, 166, 150, 143, 137, 133, 125, 100, 80, 56
+    static const int16_t kGuideRect[GUIDE_COUNT][4] __attribute__((aligned(4))) = {
+        {   0,  36, 640, 408 }, {   0, 125, 640, 231 }, {   0, 107, 640, 267 },
+        {   0, 104, 640, 272 }, {   0,  80, 640, 320 }, {   0,  72, 640, 336 },
+        {   0,  68, 640, 345 }, {   0,  61, 640, 359 }, {   0,  48, 640, 385 },
+        {   0,  36, 640, 408 }, {   0,  36, 640, 408 }, {   0,  36, 640, 408 },
+        {   0,  36, 640, 408 }, {  65,  36, 510, 408 }, { 116,  36, 408, 408 },
+        { 157,  36, 326, 408 }, { 206,  36, 228, 408 }
     };
-    *gx = 0; *gy = 36; *gw = 640; *gh = 408;
-    if (g <= GUIDE_OFF || g >= GUIDE_COUNT) return;
-    int r = (int)kRatio100[g];
-    if (r >= 133) {
-        /* Widescreen letterbox (full width 640, compute height) */
-        int h = (640 * 100) / r;
-        if (h > 408) h = 408;
-        if (h < 120) h = 120;
-        *gx = 0;
-        *gw = 640;
-        *gh = h;
-        *gy = 240 - (h / 2);
-    } else {
-        /* Portrait / Square pillarbox (height 408, compute width) */
-        int w = (408 * r) / 100;
-        if (w > 640) w = 640;
-        if (w < 160) w = 160;
-        *gy = 36;
-        *gh = 408;
-        *gw = w;
-        *gx = 320 - (w / 2);
-    }
+    const int16_t *rc = kGuideRect[((unsigned)g < (unsigned)GUIDE_COUNT) ? g : 0];
+    *gx = (int)rc[0];
+    *gy = (int)rc[1];
+    *gw = (int)rc[2];
+    *gh = (int)rc[3];
 }
 
 static void get_item_label_val(const struct cine_app *app, int tab, int item,
@@ -689,28 +676,51 @@ void cine_big6_render(struct cine_app *app) {
 
     /* 3. Middle VENICE Charcoal Telemetry Band (y = 140..340) */
     char tcg[24];
-    int hh = app->tel_rec_sec / 3600;
-    int mm = (app->tel_rec_sec % 3600) / 60;
-    int ss = app->tel_rec_sec % 60;
-    int tp = cine_str_append(tcg, 0, sizeof(tcg), "TCG  ");
-    if (hh < 10) tp = cine_str_append(tcg, tp, sizeof(tcg), "0");
-    tp = cine_uint_append(tcg, tp, sizeof(tcg), (uint32_t)hh);
-    tp = cine_str_append(tcg, tp, sizeof(tcg), ":");
-    if (mm < 10) tp = cine_str_append(tcg, tp, sizeof(tcg), "0");
-    tp = cine_uint_append(tcg, tp, sizeof(tcg), (uint32_t)mm);
-    tp = cine_str_append(tcg, tp, sizeof(tcg), ":");
-    if (ss < 10) tp = cine_str_append(tcg, tp, sizeof(tcg), "0");
-    (void)cine_uint_append(tcg, tp, sizeof(tcg), (uint32_t)ss);
+    uint32_t sec = (app->tel_rec_sec > 0) ? (uint32_t)app->tel_rec_sec : 0u;
+    uint32_t tm = (uint32_t)(((uint64_t)sec * 0x88888889ULL) >> 37);
+    uint32_t ss = sec - tm * 60u;
+    uint32_t hh = (uint32_t)(((uint64_t)tm * 0x88888889ULL) >> 37);
+    uint32_t mm = tm - hh * 60u;
+    uint32_t m10 = (mm * 205u) >> 11, s10 = (ss * 205u) >> 11;
+    tcg[0] = 'T'; tcg[1] = 'C'; tcg[2] = 'G'; tcg[3] = ' '; tcg[4] = ' ';
+    int tp = 5;
+    if (hh < 100u) {
+        uint32_t h10 = (hh * 205u) >> 11;
+        tcg[5] = (char)('0' + h10);
+        tcg[6] = (char)('0' + (hh - h10 * 10u));
+        tp = 7;
+    } else {
+        tp = cine_uint_append(tcg, 5, sizeof(tcg), hh);
+    }
+    tcg[tp]     = ':';
+    tcg[tp + 1] = (char)('0' + m10);
+    tcg[tp + 2] = (char)('0' + (mm - m10 * 10u));
+    tcg[tp + 3] = ':';
+    tcg[tp + 4] = (char)('0' + s10);
+    tcg[tp + 5] = (char)('0' + (ss - s10 * 10u));
+    tcg[tp + 6] = '\0';
     ui_text(ui, 18, 152, 330, 44, tcg, CINE_COL_TEXT_WHITE, HALIGN_LEFT, 1.18f);
 
     /* Right Top: Batt % */
     char bat_buf[18];
-    if (app->tel_batt >= 0) {
-        int bp = cine_str_append(bat_buf, 0, sizeof(bat_buf), "Batt  ");
-        bp = cine_uint_append(bat_buf, bp, sizeof(bat_buf), (uint32_t)app->tel_batt);
-        (void)cine_str_append(bat_buf, bp, sizeof(bat_buf), "%");
+    bat_buf[0] = 'B'; bat_buf[1] = 'a'; bat_buf[2] = 't';
+    bat_buf[3] = 't'; bat_buf[4] = ' '; bat_buf[5] = ' ';
+    if (app->tel_batt < 0) {
+        bat_buf[6] = '-'; bat_buf[7] = '-'; bat_buf[8] = '\0';
+    } else if (app->tel_batt < 10) {
+        bat_buf[6] = (char)('0' + app->tel_batt);
+        bat_buf[7] = '%'; bat_buf[8] = '\0';
+    } else if (app->tel_batt < 100) {
+        uint32_t b = (uint32_t)app->tel_batt, b10 = (b * 205u) >> 11;
+        bat_buf[6] = (char)('0' + b10);
+        bat_buf[7] = (char)('0' + (b - b10 * 10u));
+        bat_buf[8] = '%'; bat_buf[9] = '\0';
+    } else if (app->tel_batt == 100) {
+        bat_buf[6] = '1'; bat_buf[7] = '0'; bat_buf[8] = '0';
+        bat_buf[9] = '%'; bat_buf[10] = '\0';
     } else {
-        (void)cine_str_append(bat_buf, 0, sizeof(bat_buf), "Batt  --");
+        int bp = cine_uint_append(bat_buf, 6, sizeof(bat_buf), (uint32_t)app->tel_batt);
+        bat_buf[bp] = '%'; bat_buf[bp + 1] = '\0';
     }
     const unsigned char *bat_col = (app->tel_batt >= 0 && app->tel_batt <= 15)
         ? CINE_COL_RED : CINE_COL_TEXT_WHITE;
@@ -963,12 +973,23 @@ void cine_hud_render(struct cine_app *app) {
 
         /* Right: Battery % */
         char bat_buf[16];
-        if (app->tel_batt >= 0) {
-            int bp = cine_str_append(bat_buf, 0, sizeof(bat_buf), "BAT ");
-            bp = cine_uint_append(bat_buf, bp, sizeof(bat_buf), (uint32_t)app->tel_batt);
-            (void)cine_str_append(bat_buf, bp, sizeof(bat_buf), "%");
+        bat_buf[0] = 'B'; bat_buf[1] = 'A'; bat_buf[2] = 'T'; bat_buf[3] = ' ';
+        if (app->tel_batt < 0) {
+            bat_buf[4] = '-'; bat_buf[5] = '-'; bat_buf[6] = '\0';
+        } else if (app->tel_batt < 10) {
+            bat_buf[4] = (char)('0' + app->tel_batt);
+            bat_buf[5] = '%'; bat_buf[6] = '\0';
+        } else if (app->tel_batt < 100) {
+            uint32_t b = (uint32_t)app->tel_batt, b10 = (b * 205u) >> 11;
+            bat_buf[4] = (char)('0' + b10);
+            bat_buf[5] = (char)('0' + (b - b10 * 10u));
+            bat_buf[6] = '%'; bat_buf[7] = '\0';
+        } else if (app->tel_batt == 100) {
+            bat_buf[4] = '1'; bat_buf[5] = '0'; bat_buf[6] = '0';
+            bat_buf[7] = '%'; bat_buf[8] = '\0';
         } else {
-            (void)cine_str_append(bat_buf, 0, sizeof(bat_buf), "BAT --");
+            int bp = cine_uint_append(bat_buf, 4, sizeof(bat_buf), (uint32_t)app->tel_batt);
+            bat_buf[bp] = '%'; bat_buf[bp + 1] = '\0';
         }
         const unsigned char *bat_col = (app->tel_batt >= 0 && app->tel_batt <= 15)
             ? CINE_COL_RED : CINE_COL_TEAL;
@@ -992,16 +1013,27 @@ void cine_hud_render(struct cine_app *app) {
 
         /* 2. IRIS (F-number x 100) */
         if (app->tel_fnum100 > 0) {
-            int w = app->tel_fnum100 / 100;
-            int d = (app->tel_fnum100 % 100) / 10;
-            int ap = cine_str_append(v_ap, 0, sizeof(v_ap), "F");
-            ap = cine_uint_append(v_ap, ap, sizeof(v_ap), (uint32_t)w);
-            if (w < 10) {
-                ap = cine_str_append(v_ap, ap, sizeof(v_ap), ".");
-                (void)cine_uint_append(v_ap, ap, sizeof(v_ap), (uint32_t)d);
+            uint32_t fv = (uint32_t)app->tel_fnum100;
+            v_ap[0] = 'F';
+            if (fv < 1000u) {
+                uint32_t t = (fv * 205u) >> 11;
+                uint32_t w = (t * 205u) >> 11;
+                v_ap[1] = (char)('0' + w);
+                v_ap[2] = '.';
+                v_ap[3] = (char)('0' + (t - w * 10u));
+                v_ap[4] = '\0';
+            } else if (fv < 10000u) {
+                uint32_t w = (fv * 5243u) >> 19;
+                uint32_t w10 = (w * 205u) >> 11;
+                v_ap[1] = (char)('0' + w10);
+                v_ap[2] = (char)('0' + (w - w10 * 10u));
+                v_ap[3] = '\0';
+            } else {
+                uint32_t w = (uint32_t)(((uint64_t)fv * 0x51EB851FULL) >> 37);
+                (void)cine_uint_append(v_ap, 1, sizeof(v_ap), w);
             }
         } else {
-            (void)cine_str_append(v_ap, 0, sizeof(v_ap), "F--");
+            v_ap[0] = 'F'; v_ap[1] = '-'; v_ap[2] = '-'; v_ap[3] = '\0';
         }
 
         /* 3. ISO */

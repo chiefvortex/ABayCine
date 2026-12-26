@@ -109,7 +109,8 @@ static int tel_model_get_int2(int model_id, int info_id,
                               uint32_t key1, int *out1,
                               uint32_t key2, int *out2) {
     uint32_t plist[8];
-    cine_memset(plist, 0, sizeof(plist));
+    plist[0] = 0u; plist[1] = 0u; plist[2] = 0u; plist[3] = 0u;
+    plist[4] = 0u; plist[5] = 0u; plist[6] = 0u; plist[7] = 0u;
     ((fn_plist_ctor_t)FN_PLIST_CTOR)(plist, 0u);
     int ok = ((fn_vm_get_info_t)FN_VM_GET_INFO)(model_id, info_id, plist, (const void *)0);
     int got = 0;
@@ -134,10 +135,15 @@ static int tel_model_get_int2(int model_id, int info_id,
 }
 
 /* Read exact 0..100% battery via Model 7, Info 1 (in: Key 0x107 = 1 -> out: Key 0x10c) */
-static int tel_read_battery_pct(void) {
+static inline void tel_zero8(uint32_t *p) {
+    p[0] = 0u; p[1] = 0u; p[2] = 0u; p[3] = 0u;
+    p[4] = 0u; p[5] = 0u; p[6] = 0u; p[7] = 0u;
+}
+
+static void *tel_clone_batt_slot1(void) {
     /* Clone a valid PrmNumber from Model 7 Info 0 Key 0x100 so we never need operator new */
     uint32_t sample_list[8];
-    cine_memset(sample_list, 0, sizeof(sample_list));
+    tel_zero8(sample_list);
     ((fn_plist_ctor_t)FN_PLIST_CTOR)(sample_list, 0u);
     void *cloned = (void *)0;
     if (((fn_vm_get_info_t)FN_VM_GET_INFO)(7, 0, sample_list, (const void *)0)) {
@@ -150,13 +156,46 @@ static int tel_read_battery_pct(void) {
         }
     }
     ((fn_plist_dtor_t)FN_PLIST_DTOR)(sample_list);
+    if (cloned) *(int32_t *)((uint8_t *)cloned + 16) = 1; /* Battery slot 1 */
+    return cloned;
+}
+
+static int tel_read_battery_pct(void) {
+    struct cine_app *app = CINE_APP;
+    if (app && app->magic == CINE_MAGIC) {
+        if (app->tel_batt >= 0 && app->tel_batt_cache_ms != 0u &&
+            (app->tel_slow_last_ms - app->tel_batt_cache_ms) < 5000u) {
+            return app->tel_batt;
+        }
+        if (!app->tel_batt_in_ok) {
+            void *cloned = tel_clone_batt_slot1();
+            if (!cloned) return -1;
+            tel_zero8(app->tel_batt_in);
+            ((fn_plist_ctor_t)FN_PLIST_CTOR)(app->tel_batt_in, 0u);
+            ((fn_plist_add_t)FN_PLIST_ADD)(app->tel_batt_in, 0x107u, cloned);
+            app->tel_batt_in_ok = 1u;
+        }
+        uint32_t out_list[8];
+        tel_zero8(out_list);
+        ((fn_plist_ctor_t)FN_PLIST_CTOR)(out_list, 0u);
+        int pct = -1;
+        if (((fn_vm_get_info_t)FN_VM_GET_INFO)(7, 1, out_list, app->tel_batt_in)) {
+            void *p = ((fn_plist_get_t)FN_PLIST_GET)(out_list, 0x10cu, 1u);
+            if (p && (uintptr_t)p >= 0x10000u) {
+                int v = *(const int32_t *)((const uint8_t *)p + 16);
+                if (v >= 0 && v <= 100) pct = v;
+            }
+        }
+        ((fn_plist_dtor_t)FN_PLIST_DTOR)(out_list);
+        app->tel_batt_cache_ms = (pct >= 0) ? app->tel_slow_last_ms : 0u;
+        return pct;
+    }
+
+    void *cloned = tel_clone_batt_slot1();
     if (!cloned) return -1;
-
-    *(int32_t *)((uint8_t *)cloned + 16) = 1; /* Battery slot 1 */
-
     uint32_t in_list[8], out_list[8];
-    cine_memset(in_list, 0, sizeof(in_list));
-    cine_memset(out_list, 0, sizeof(out_list));
+    tel_zero8(in_list);
+    tel_zero8(out_list);
     ((fn_plist_ctor_t)FN_PLIST_CTOR)(in_list, 0u);
     ((fn_plist_ctor_t)FN_PLIST_CTOR)(out_list, 0u);
     ((fn_plist_add_t)FN_PLIST_ADD)(in_list, 0x107u, cloned);
@@ -181,7 +220,7 @@ static int tel_read_battery_pct(void) {
  */
 static int tel_read_audio_lr(int *out_l, int *out_r, int *pk_l, int *pk_r) {
     uint32_t out_list[8];
-    cine_memset(out_list, 0, sizeof(out_list));
+    tel_zero8(out_list);
     ((fn_plist_ctor_t)FN_PLIST_CTOR)(out_list, 0u);
     int got = 0;
     if (((fn_vm_get_info_t)FN_VM_GET_INFO)(154, 2, out_list, (const void *)0)) {
@@ -198,7 +237,7 @@ static int tel_read_audio_lr(int *out_l, int *out_r, int *pk_l, int *pk_r) {
     ((fn_plist_dtor_t)FN_PLIST_DTOR)(out_list);
 
     if (got && pk_l && pk_r) {
-        cine_memset(out_list, 0, sizeof(out_list));
+        tel_zero8(out_list);
         ((fn_plist_ctor_t)FN_PLIST_CTOR)(out_list, 0u);
         if (((fn_vm_get_info_t)FN_VM_GET_INFO)(154, 3, out_list, (const void *)0)) {
             void *p = ((fn_plist_get_t)FN_PLIST_GET)(out_list, 0x105u, 6u);
@@ -224,7 +263,11 @@ static int tel_audio_to_segs(int raw) {
         1480u, 2100u, 2960u, 4180u, 5900u,
         8350u, 11800u, 16650u, 23500u, 30500u
     };
-    int s = 0;
+    if (raw < 260) return 0;
+    int s = (raw >= 4180) ? 9 : 1;
+    if (raw >= (int)kThr[s + 3]) s += 4;
+    if (raw >= (int)kThr[s + 1]) s += 2;
+    if (s < 15) return s + (raw >= (int)kThr[s]);
     while (s < 15 && raw >= (int)kThr[s]) s++;
     return s;
 }
@@ -251,7 +294,12 @@ void cine_tel_init(struct cine_app *app) {
 }
 
 void cine_tel_release_locks(struct cine_app *app) {
-    if (!app->vu2_base) {
+    if (app && app->tel_batt_in_ok) {
+        ((fn_plist_dtor_t)FN_PLIST_DTOR)(app->tel_batt_in);
+        app->tel_batt_in_ok = 0u;
+        app->tel_batt_cache_ms = 0u;
+    }
+    if (!app || !app->vu2_base) {
         app->rec_ae_locked = 0;
         app->rec_awb_locked = 0;
         return;
@@ -366,8 +414,10 @@ void cine_tel_tick(struct cine_app *app) {
         }
 
         /* Aperture (DataService::read(0) -> uint16[0] = fnum * 100, uint16[5] = valid) */
-        uint8_t ds_buf[40];
-        cine_memset(ds_buf, 0, sizeof(ds_buf));
+        uint32_t ds_w[10];
+        ds_w[0] = 0u; ds_w[1] = 0u; ds_w[2] = 0u; ds_w[3] = 0u; ds_w[4] = 0u;
+        ds_w[5] = 0u; ds_w[6] = 0u; ds_w[7] = 0u; ds_w[8] = 0u; ds_w[9] = 0u;
+        uint8_t *ds_buf = (uint8_t *)(void *)ds_w;
         ((fn_ds_read_t)FN_DATA_SERVICE_READ)(0, ds_buf);
         uint16_t ap_valid = *(const uint16_t *)(ds_buf + 10);
         int32_t fnum100 = ap_valid ? (int32_t)(*(const uint16_t *)(ds_buf + 0)) : 0;

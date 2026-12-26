@@ -209,6 +209,9 @@ struct cine_app {
     int32_t   tel_wb_mode;     /* 1=AWB, 2=DAY, ..., 14=CTEMP */
     int32_t   tel_wb_kelvin;   /* e.g. 5500 */
     int32_t   tel_batt;        /* 0..100, -1=unknown */
+    uint32_t  tel_batt_in[8];  /* persistent Model 7 Info 1 input ParamList */
+    uint32_t  tel_batt_cache_ms;/* slow-tick timestamp of last valid 0..100% read */
+    uint32_t  tel_batt_in_ok;  /* 1 once tel_batt_in holds cloned PrmNumber(1) */
     int32_t   tel_audio_l;     /* CH1 audio level (0..15 segments, PPM smoothed) */
     int32_t   tel_audio_r;     /* CH2 audio level (0..15 segments, PPM smoothed) */
     int32_t   tel_audio_pk_l;  /* CH1 Sony hardware peak hold (0..15) */
