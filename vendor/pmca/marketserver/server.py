@@ -16,14 +16,37 @@ class HttpHandler(BaseHTTPRequestHandler):
   pass
 
  def output(self, mimeType, data, filename=None):
-  self.send_response(200)
-  self.send_header('Connection', 'Keep-Alive')
-  self.send_header('Content-Type', mimeType)
-  self.send_header('Content-Length', len(data))
+  self.close_connection = False
+  if type(data) is bytes:
+   mv = None
+   n = len(data)
+  else:
+   mv = data if isinstance(data, memoryview) else memoryview(data)
+   if mv.format != 'B' or mv.ndim != 1:
+    mv = mv.cast('B')
+   n = len(mv)
+  if getattr(self, 'request_version', None) == 'HTTP/0.9':
+   self.wfile.write(data if mv is None else mv)
+   return
+  proto = getattr(self, 'protocol_version', 'HTTP/1.0')
   if filename:
-   self.send_header('Content-Disposition', 'attachment;filename="%s"' % filename)
-  self.end_headers()
-  self.wfile.write(data)
+   hdr = ('%s 200 OK\r\nConnection: Keep-Alive\r\nContent-Type: %s\r\nContent-Length: %d\r\nContent-Disposition: attachment;filename="%s"\r\n\r\n' % (proto, mimeType, n, filename)).encode('latin-1', 'strict')
+  else:
+   hdr = ('%s 200 OK\r\nConnection: Keep-Alive\r\nContent-Type: %s\r\nContent-Length: %d\r\n\r\n' % (proto, mimeType, n)).encode('latin-1', 'strict')
+  if not n:
+   self.wfile.write(hdr)
+  elif len(hdr) + n <= 16384:
+   self.wfile.write(hdr + (data if mv is None else mv))
+  else:
+   if mv is None:
+    mv = memoryview(data)
+   split = max(0, 16384 - len(hdr))
+   if split:
+    self.wfile.write(hdr + mv[:split])
+    self.wfile.write(mv[split:])
+   else:
+    self.wfile.write(hdr)
+    self.wfile.write(mv)
 
  def do_POST(self):
   self.server.handlePost(self, self.rfile.read(int(self.headers['Content-Length'])))
