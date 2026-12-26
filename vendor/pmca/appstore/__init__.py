@@ -50,9 +50,18 @@ class App(object):
    for dict in GithubApi(release['user'], release['repo']).getReleases():
     asset = self._findGithubAsset(dict.get('assets', []))
     if asset:
+     ts = dict.get('created_at')
+     date = None
+     if isinstance(ts, str) and len(ts) == 20 and ts[4] == '-' and ts[7] == '-' and ts[10] == 'T' and ts[13] == ':' and ts[16] == ':' and ts[19] == 'Z':
+      try:
+       date = datetime.fromisoformat(ts[:19])
+      except ValueError:
+       pass
+     if date is None:
+      date = datetime.strptime(ts, '%Y-%m-%dT%H:%M:%SZ')
      return {
       'version': dict.get('name') or dict.get('tag_name'),
-      'date': datetime.strptime(dict.get('created_at'), '%Y-%m-%dT%H:%M:%SZ'),
+      'date': date,
       'desc': dict.get('body'),
       'url': asset,
      }

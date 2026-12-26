@@ -8,8 +8,14 @@ import os
 
 from . import *
 
-iokit = cdll.LoadLibrary(find_library('IOKit'))
-cf = cdll.LoadLibrary(find_library('CoreFoundation'))
+try:
+ iokit = cdll.LoadLibrary('/System/Library/Frameworks/IOKit.framework/IOKit')
+except OSError:
+ iokit = cdll.LoadLibrary(find_library('IOKit'))
+try:
+ cf = cdll.LoadLibrary('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation')
+except OSError:
+ cf = cdll.LoadLibrary(find_library('CoreFoundation'))
 
 kIOMasterPortDefault = c_void_p.in_dll(iokit, 'kIOMasterPortDefault')
 
