@@ -1486,7 +1486,26 @@ def cmd_snapdiff(a=None, b=None):
     base = os.path.join(EVIDENCE_DIR, 'snapshots')
     if not os.path.isdir(base):
         die(' cam.py snapshot')
-    dirs = sorted(d for d in os.listdir(base) if os.path.isdir(os.path.join(base, d)))
+    if a and b:
+        dirs = ()
+    else:
+        top1 = top2 = None
+        with os.scandir(base) as it:
+            for entry in it:
+                name = entry.name
+                if top2 is not None and name <= top2:
+                    continue
+                try:
+                    if not entry.is_dir():
+                        continue
+                except OSError:
+                    continue
+                if top1 is None or name >= top1:
+                    top2 = top1
+                    top1 = name
+                else:
+                    top2 = name
+        dirs = [] if top1 is None else ([top1] if top2 is None else [top2, top1])
     if not a:
         if len(dirs) < 2:
             die('')
