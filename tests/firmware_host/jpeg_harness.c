@@ -47,7 +47,10 @@ static void init_fs(struct dbl_fsys *fs) {
 
 static int decode(struct dbl_fsys *fs, const char *path, uint8_t **out, struct jdec *d) {
     int rc = jdec_open(d, fs, path);
-    if (rc != 0) return rc;
+    if (rc != 0) {
+        jdec_close(d); /* as dbl_abort_job does after a failed open */
+        return rc;
+    }
     uint32_t stride = (uint32_t)d->width * 3u;
     *out = calloc((size_t)d->mcus_y * d->mcu_h, stride);
     for (uint32_t y = 0; rc == 0 && d->cur_mcu_y < d->mcus_y; y += d->mcu_h) {
@@ -58,11 +61,15 @@ static int decode(struct dbl_fsys *fs, const char *path, uint8_t **out, struct j
 }
 
 static int blend(struct dbl_fsys *fs, char **argv) {
-    struct jdec *a = malloc(sizeof(*a)), *b = malloc(sizeof(*b));
+    struct jdec *a = calloc(1, sizeof(*a)), *b = calloc(1, sizeof(*b));
     struct jenc *e = malloc(sizeof(*e));
     int mode = atoi(argv[3]), dct = atoi(argv[4]), rc = 0;
     if (dct) {
-        if (jdec_open(a, fs, argv[0]) || jdec_open(b, fs, argv[1])) return -100;
+        if (jdec_open(a, fs, argv[0]) || jdec_open(b, fs, argv[1])) {
+            jdec_close(a);
+            jdec_close(b);
+            return -100;
+        }
         uint8_t hv = (uint8_t)((a->comp[0].h << 4) | a->comp[0].v);
         if (jenc_open_sub(e, fs, argv[2], a->width, a->height, hv)) return -101;
         while (rc == 0 && a->cur_mcu_y < a->mcus_y) rc = dbl_dct_blend_mcu_row(a, b, e, 256u);
@@ -81,7 +88,8 @@ static int blend(struct dbl_fsys *fs, char **argv) {
         free(pa);
         free(pb);
     }
-    if (rc == 0) rc = jenc_close(e);
+    int close_rc = jenc_close(e);
+    if (rc == 0) rc = close_rc;
     free(a); free(b); free(e);
     return rc;
 }

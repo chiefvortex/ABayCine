@@ -130,11 +130,12 @@ int cine_ogtag_install(struct cine_app *app) {
         *(uint32_t *)(dst + 4) = target;
         dst[8] = 0x00u; dst[9] = 0xbfu; dst[10] = 0x00u; dst[11] = 0xbfu;
     } else {
-        /* 2-byte aligned: nop; ldr.w pc, [pc, #0]; nop; .word target (Align(hit+2+4,4) = hit+8!) */
+        /* 2-byte aligned: nop; ldr.w pc, [pc, #0]; .word target; nop
+         * The ldr.w sits at hit+2 (4-byte aligned), so its literal is Align(hit+2+4, 4) = hit+6. */
         dst[0] = 0x00u; dst[1] = 0xbfu;
         dst[2] = 0xdfu; dst[3] = 0xf8u; dst[4] = 0x00u; dst[5] = 0xf0u;
-        dst[6] = 0x00u; dst[7] = 0xbfu;
-        *(uint32_t *)(dst + 8) = target;
+        *(uint32_t *)(dst + 6) = target;
+        dst[10] = 0x00u; dst[11] = 0xbfu;
     }
     (void)cine_sc3(OGT_NR_CACHEFLUSH, (long)hit, (long)(hit + 12u), 0);
     (void)ogt_protect_site(hit, OGT_PROT_RX);

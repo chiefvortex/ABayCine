@@ -278,10 +278,16 @@ def parse_bin_file(path: str) -> list[dict[str, Any]]:
     ver, cnt, rsz = struct.unpack_from("<III", buf, 8)
     if ver != 1 or cnt < 1 or cnt > ZVC_MAX_SLOTS or rsz != ZVC_REC_BYTES:
         raise ValueError(f"Header ZVLOOK01 không hợp lệ (ver={ver}, cnt={cnt})")
+    # Same length and CRC checks as the camera, so a damaged pack is never re-signed as valid on export
+    end = 20 + cnt * ZVC_REC_BYTES
+    if len(buf) != end + 4 or zlib.crc32(buf[:end]) != struct.unpack_from("<I", buf, end)[0]:
+        raise ValueError(f"{p.name}: gói ZVLOOK01 bị hỏng (sai độ dài hoặc CRC32)")
 
     looks: list[dict[str, Any]] = []
     for i in range(cnt):
         rec = buf[20 + i * ZVC_REC_BYTES : 20 + (i + 1) * ZVC_REC_BYTES]
+        if zlib.crc32(rec[:-4]) != struct.unpack_from("<I", rec, ZVC_REC_BYTES - 4)[0]:
+            raise ValueError(f"{p.name}: LUT {i + 1} bị hỏng (sai CRC32)")
         lid = rec[:32].split(b"\x00", 1)[0].decode("utf-8", errors="ignore") or f"look_{i+1}"
         name = rec[32:100].split(b"\x00", 1)[0].decode("utf-8", errors="ignore") or lid
         has_grid = struct.unpack_from("<I", rec, 100)[0]

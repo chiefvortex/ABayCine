@@ -1,4 +1,4 @@
-"""Regression tests for the High-severity fixes H-01..H-05 and H-11..H-14.
+"""Regression tests for the High-severity fixes H-01..H-05 and H-11..H-14, and the follow-up fixes.
 
 No test talks to a camera: the USB library is replaced by a stub and shell commands run in a tempdir.
 Run with: python3 -m unittest discover -s tests -v
@@ -20,6 +20,7 @@ import sys
 import tempfile
 import types
 import unittest
+import zlib
 from pathlib import Path
 from unittest import mock
 
@@ -302,6 +303,111 @@ class DeployerCase(CamCase):
         self.assertFalse([c for c in self.cmds if re.search(r"\b(mkdir|chmod|rm|printf)\b", c)])
 
 
+class InstallModeDispatch(unittest.TestCase):
+    def install(self, mode):
+        api = app_mod.Api()
+        with mock.patch.object(app_mod, "FW203Deployer") as deployer:
+            deployer.return_value.install_ram.return_value = "ram done"
+            deployer.return_value.install_autoboot.return_value = "autoboot done"
+            return api.install_mod(mode), deployer
+
+    def test_unknown_mode_never_opens_the_camera(self):
+        for mode in ("", None, "flash", "RAM"):
+            with self.subTest(mode=mode):
+                res, deployer = self.install(mode)
+                self.assertFalse(res["ok"])
+                self.assertIn("Invalid install mode", res["message"])
+                deployer.assert_not_called()
+
+    def test_each_mode_runs_only_its_installer(self):
+        for mode, used, unused in (("ram", "install_ram", "install_autoboot"),
+                                   ("autoboot", "install_autoboot", "install_ram")):
+            with self.subTest(mode=mode):
+                res, deployer = self.install(mode)
+                self.assertEqual(res, {"ok": True, "message": f"{mode} done"})
+                getattr(deployer.return_value, used).assert_called_once_with()
+                getattr(deployer.return_value, unused).assert_not_called()
+
+    def test_error_without_text_still_has_a_message(self):
+        with mock.patch.object(app_mod, "FW203Deployer", side_effect=TimeoutError()):
+            self.assertEqual(app_mod.Api().install_mod("ram"), {"ok": False, "message": "TimeoutError"})
+
+
+class LutPackIntegrity(unittest.TestCase):
+    def parse(self, data: bytes):
+        import lut_studio
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d) / "pack.bin"
+            p.write_bytes(data)
+            return lut_studio.parse_bin_file(str(p))
+
+    def test_shipped_packs_load(self):
+        packs = sorted((ROOT / "lut_packs_56").glob("*.BIN"))
+        self.assertEqual(sum(len(self.parse(p.read_bytes())) for p in packs), 56)
+
+    def test_damaged_packs_are_rejected(self):
+        good = sorted((ROOT / "lut_packs_56").glob("*.BIN"))[0].read_bytes()
+        flipped = good[:200] + bytes([good[200] ^ 1]) + good[201:]
+        refreshed = flipped[:-4] + struct.pack("<I", zlib.crc32(flipped[:-4]))  # only the record CRC is wrong
+        for name, data in (("file crc", flipped), ("record crc", refreshed),
+                           ("truncated", good[:6000]), ("extra bytes", good + b"\0")):
+            with self.subTest(name), self.assertRaisesRegex(ValueError, "ZVLOOK01|CRC32"):
+                self.parse(data)
+
+
+@unittest.skipUnless(NODE, "node not available")
+class UiBehaviour(unittest.TestCase):
+    """Runs functions cut out of ui/index.html against a minimal fake DOM."""
+
+    def run_js(self, names: tuple[str, ...], body: str):
+        html = (ROOT / "ui" / "index.html").read_text(encoding="utf-8")
+        funcs = [re.search(rf"^    (?:async )?function {n}\(.*?^    \}}$", html, re.S | re.M).group(0)
+                 for n in names]
+        setup = """
+            const els = {}, logs = [];
+            const el = () => ({ value: '', textContent: '', disabled: false, opts: [],
+              classList: { toggle() {} }, appendChild(o) { this.opts.push(o); this.value ||= o.value; },
+              set innerHTML(v) { this.opts = []; this.value = ''; } });
+            const document = { getElementById: (id) => els[id] ||= el(), createElement: () => ({}) };
+            const I18N = { en: { usbWait: 'WAIT', usbConn: (m) => 'OK ' + m, logStartRam: 'ram...',
+              logStartAuto: 'auto...', logDone: 'RAM-DONE', logDoneAuto: 'AUTO-DONE', noSd: 'none' } };
+            let lang = 'en', busy = false, installMode = 'ram', lastUsb;
+            const addLog = (m) => logs.push(m), window = { pywebview: { api: {} } };
+        """
+        js = "\n".join([setup, *funcs, f"(async () => {{ {body} }})();"])
+        r = subprocess.run([NODE, "-e", js], capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return json.loads(r.stdout)
+
+    def test_usb_driver_error_is_shown(self):
+        out = self.run_js(("setBusy", "usbText", "pollUsb"), """
+            const seen = [];
+            for (const mode of ['USB Error: No backend', 'Disconnected']) {
+              window.pywebview.api.check_usb = async () => ({ connected: false, mode });
+              await pollUsb(); seen.push(els.usbSub.textContent);
+            }
+            console.log(JSON.stringify(seen));""")
+        self.assertEqual(out, ["USB Error: No backend", "WAIT"])
+
+    def test_done_message_matches_the_install_mode(self):
+        out = self.run_js(("setBusy", "runInstall"), """
+            window.pywebview.api.install_mod = async () => ({ ok: true });
+            await runInstall(); installMode = 'autoboot'; await runInstall();
+            console.log(JSON.stringify(logs));""")
+        self.assertEqual(out, ["ram...", "RAM-DONE", "auto...", "AUTO-DONE"])
+
+    def test_refresh_keeps_the_chosen_card(self):
+        out = self.run_js(("refreshSD",), """
+            let drives = [{ drive: 'E', label: 'E' }, { drive: 'F', label: 'F' }];
+            window.pywebview.api.list_sd_drives = async () => drives;
+            const seen = [];
+            await refreshSD(); seen.push(els.sdSelect.value);
+            els.sdSelect.value = 'F'; await refreshSD(); seen.push(els.sdSelect.value);
+            drives = [drives[0]]; await refreshSD(); seen.push(els.sdSelect.value);
+            console.log(JSON.stringify(seen));""")
+        self.assertEqual(out, ["E", "F", "E"])
+
+
 class H02Restore(DeployerCase):
     def installed(self, *other_lines):
         self.boot_dir.mkdir()
@@ -521,11 +627,15 @@ def _adapt_firmware(dst: Path) -> None:
             stubs.append(f"{ret} {name}({params}) {{ {'' if ret == 'void' else 'return 0;'} }}")
     stubs.append("uint32_t cine_orig_event_push(void *mgr, void *ev, int notify) { return 0; }")
     (dst / "stubs.h").write_text("\n".join(stubs) + "\n")
+    # Same stubs as a separate, overridable object for harnesses that replace only some of them
+    (dst / "stubs_weak.c").write_text('#include "cine_state.h"\n' + "".join(
+        f"__attribute__((weak)) {s}\n" for s in stubs))
 
 
 @unittest.skipUnless(CLANG, "clang not available")
 class HostHarnessCase(unittest.TestCase):
     harness = ""
+    extra_sources: tuple[str, ...] = ()
 
     @classmethod
     def setUpClass(cls):
@@ -538,7 +648,8 @@ class HostHarnessCase(unittest.TestCase):
         r = subprocess.run(
             [CLANG, "-std=gnu11", "-g", "-O1", "-w", "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
              "-fno-sanitize=shift-base",
-             f"-I{cls.dir}", str(HOST / cls.harness), "-o", str(cls.exe)], capture_output=True, text=True)
+             f"-I{cls.dir}", str(HOST / cls.harness), *(str(cls.dir / s) for s in cls.extra_sources),
+             "-o", str(cls.exe)], capture_output=True, text=True)
         if r.returncode:
             raise AssertionError(r.stderr)
 
@@ -553,6 +664,17 @@ class H11OpenGateHook(HostHarnessCase):
     harness = "life_harness.c"
 
     def test_hook_survives_off_on_cycles(self):
+        # The harness decodes the written ldr.w: literal at hit+4 (4-byte aligned) or hit+6 (2-byte only)
+        for offset in ("0x4ff8", "0x4ffa"):
+            with self.subTest(offset):
+                self.assertEqual(self.run_harness(offset), "OK\n")
+
+
+class CameraMenu(HostHarnessCase):
+    harness = "menu_harness.c"
+    extra_sources = ("stubs_weak.c",)
+
+    def test_label_guides_hud_and_reset(self):
         self.assertEqual(self.run_harness(), "OK\n")
 
 
@@ -628,6 +750,58 @@ class H12JpegHuffman(HostHarnessCase):
                     rc, rgb = self.decode(out.read_bytes())
                     self.assertEqual(rc, 0)
                     self.assertGradient(rgb, 18)
+
+
+class JpegRejects(HostHarnessCase):
+    """Inputs the baseline decoder must refuse with a negative code, without crashing."""
+    harness = "jpeg_harness.c"
+    SOF = JPEG_420.index(b"\xff\xc0")
+    SOS = JPEG_420.index(b"\xff\xda")
+
+    def assertRefused(self, data: bytes):
+        bad, good, out = self.dir / "bad.jpg", self.dir / "good.jpg", self.dir / "out.bin"
+        bad.write_bytes(data)
+        good.write_bytes(JPEG_420)
+        self.assertRegex(self.run_harness("decode", bad, out), r"^rc=-")
+        self.assertRegex(self.run_harness("thumb", bad), r"^rc=-")
+        for first, second in ((bad, good), (good, bad)):
+            for dct in (0, 1):
+                if dct and first == good and data[:-2] != JPEG_420[:-2]:
+                    continue  # the DCT harness only unwinds two opens or a mid-scan error
+                self.assertRegex(self.run_harness("blend", first, second, out, 1, dct), r"^rc=-")
+
+    def patched(self, at: int, *values: int) -> bytes:
+        data = bytearray(JPEG_420)
+        data[at : at + len(values)] = bytes(values)
+        return bytes(data)
+
+    def test_non_baseline_frames(self):
+        for marker in (0xC1, 0xC2, 0xC3, 0xC9, 0xCA):
+            with self.subTest(hex(marker)):
+                self.assertRefused(self.patched(self.SOF + 1, marker))
+
+    def test_scan_without_usable_frame_or_tables(self):
+        sof_len = int.from_bytes(JPEG_420[self.SOF + 2 : self.SOF + 4], "big")
+        selectors = self.SOS + 6  # table selector byte of the first scan component
+        for name, data in (
+            ("no SOF", JPEG_420[: self.SOF] + JPEG_420[self.SOF + 2 + sof_len :]),
+            ("zero sampling", self.patched(self.SOF + 11, 0x00)),
+            ("undefined table", self.patched(selectors, 0x33)),
+            ("table id out of range", self.patched(selectors, 0x44)),
+        ):
+            with self.subTest(name):
+                self.assertRefused(data)
+
+    def test_truncated_scan_is_not_reported_as_success(self):
+        for name, data in (("mid-scan", JPEG_420[:-60]), ("last bytes", JPEG_420[:-8])):
+            with self.subTest(name):
+                self.assertRefused(data)
+
+    def test_data_after_eoi_is_ignored(self):
+        bad, out = self.dir / "tail.jpg", self.dir / "out.bin"
+        bad.write_bytes(JPEG_420 + bytes(4096))
+        self.assertRegex(self.run_harness("decode", bad, out), r"^rc=0 ")
+        self.assertEqual(self.run_harness("blend", bad, bad, out, 1, 1), "rc=0\n")
 
 
 class LibFinder(HostHarnessCase):

@@ -1,4 +1,5 @@
 /* Host harness for the Open Gate tkhd hook across cine_life(0/1) (src/main.c + src/cine_ogtag.c).
+ * Args: <offset of the hooked prologue in the text page, 2- or 4-byte aligned>.
  * The fake libmpr.so text page is really read-only unless the code under test mprotects it. */
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,7 +10,8 @@
 
 #define CHECK(c) do { if (!(c)) { fprintf(stderr, "%s:%d: %s\n", __FILE__, __LINE__, #c); exit(1); } } while (0)
 #define TEXT_BYTES 65536u
-#define SITE_OFF   0x4ff8u /* the 12 patched bytes straddle a 4 KiB page */
+
+static uint32_t g_site_off; /* 0x4ff8 / 0x4ffa: the 12 patched bytes straddle a 4 KiB page */
 
 uint8_t __smod_bss[sizeof(struct cine_app)] __attribute__((aligned(16)));
 
@@ -25,7 +27,7 @@ long mock_sc(long nr, const long *a, int n) {
     case 125:                                  /* mprotect */
         if (g_fail_mprotect) return -13;
         CHECK((a[0] & 0xfff) == 0 && (a[1] & 0xfff) == 0);
-        CHECK((uint8_t *)a[0] <= g_text + SITE_OFF && (uint8_t *)(a[0] + a[1]) >= g_text + SITE_OFF + 12);
+        CHECK((uint8_t *)a[0] <= g_text + g_site_off && (uint8_t *)(a[0] + a[1]) >= g_text + g_site_off + 12);
         return mprotect(g_text, TEXT_BYTES, (a[2] & 2) ? PROT_READ | PROT_WRITE : PROT_READ);
     case 192: {                                /* mmap2 */
         CHECK(a[1] == 4096 && a[2] == 7);
@@ -85,7 +87,33 @@ static uint32_t fake_tkhd(uint32_t r0, uint32_t r1, uint32_t r2, uint32_t r3, ui
     return 1234u;
 }
 
-int main(void) {
+/* Literal address the CPU reads for `ldr.w pc, [pc, #imm12]` at insn: Align(insn + 4, 4) + imm12 */
+static const uint8_t *ldr_pc_literal(const uint8_t *insn) {
+    CHECK(((uintptr_t)insn & 1u) == 0u);
+    CHECK(insn[0] == 0xdfu && insn[1] == 0xf8u && (insn[3] & 0xf0u) == 0xf0u);
+    uint32_t imm12 = (uint32_t)insn[2] | ((uint32_t)(insn[3] & 0x0fu) << 8);
+    return (const uint8_t *)(((uintptr_t)insn + 4u) & ~(uintptr_t)3u) + imm12;
+}
+
+/* Both jumps must load their 32-bit target from a word inside the bytes that were written */
+static void check_jumps(const uint8_t *site, const uint8_t *tramp) {
+    int off2 = ((uintptr_t)site & 3u) != 0u;
+    if (off2) CHECK(site[0] == 0x00u && site[1] == 0xbfu); /* leading nop */
+    const uint8_t *lit = ldr_pc_literal(site + (off2 ? 2 : 0));
+    CHECK(lit == site + (off2 ? 6 : 4));
+    uint32_t word;
+    memcpy(&word, lit, 4);
+    CHECK(word == ((uint32_t)(uintptr_t)&og_tkhd_c | 1u));
+
+    lit = ldr_pc_literal(tramp + 12);
+    CHECK(lit == tramp + 16);
+    memcpy(&word, lit, 4);
+    CHECK(word == ((uint32_t)(uintptr_t)(site + 12) | 1u));
+}
+
+int main(int argc, char **argv) {
+    CHECK(argc == 2);
+    g_site_off = (uint32_t)strtoul(argv[1], NULL, 0);
     struct cine_app *app = CINE_APP;
     uint32_t desc[32] = { 0 };
     desc[0x5c / 4] = 0x0f000000u;
@@ -93,7 +121,7 @@ int main(void) {
 
     g_text = mmap(NULL, TEXT_BYTES, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
     CHECK(g_text != MAP_FAILED);
-    memcpy(g_text + SITE_OFF, kProl, 12);
+    memcpy(g_text + g_site_off, kProl, 12);
     CHECK(mprotect(g_text, TEXT_BYTES, PROT_READ) == 0);
 
     /* No trampoline: must return instead of jumping to 0x1 */
@@ -109,11 +137,12 @@ int main(void) {
     for (int cycle = 0; cycle < 2; cycle++) {
         CHECK(cine_ogtag_install(app) == 1);
         CHECK(app->og_tkhd_hooked && app->og_tkhd_tramp && g_trampolines == 1);
-        CHECK(memcmp(g_text + SITE_OFF, kProl, 12) != 0);
+        CHECK(memcmp(g_text + g_site_off, kProl, 12) != 0);
+        check_jumps(g_text + g_site_off, (const uint8_t *)app->og_tkhd_tramp);
 
         int flushes = g_flushes;
         CHECK(cine_life(0) == 0);
-        CHECK(memcmp(g_text + SITE_OFF, kProl, 12) == 0);
+        CHECK(memcmp(g_text + g_site_off, kProl, 12) == 0);
         CHECK(g_flushes > flushes && g_trampolines == 0);
         CHECK(!app->og_tkhd_hooked && !app->og_tkhd_site && !app->og_tkhd_tramp);
         CHECK(cine_life(1) == 0);
@@ -126,7 +155,7 @@ int main(void) {
     CHECK(cine_life(0) == 0);
     CHECK(app->og_tkhd_hooked && app->og_tkhd_tramp == tramp && g_trampolines == 1);
     CHECK(cine_life(1) == 0);
-    CHECK(app->og_tkhd_hooked && app->og_tkhd_tramp == tramp && app->og_tkhd_site == (uintptr_t)g_text + SITE_OFF);
+    CHECK(app->og_tkhd_hooked && app->og_tkhd_tramp == tramp && app->og_tkhd_site == (uintptr_t)g_text + g_site_off);
     g_fail_mprotect = 0;
 
     /* The hook rewrites the 4K aspect only while the mod is on with Open Gate enabled */
@@ -140,7 +169,7 @@ int main(void) {
     app->og_tkhd_tramp = tramp;
 
     CHECK(cine_life(0) == 0);
-    CHECK(memcmp(g_text + SITE_OFF, kProl, 12) == 0 && g_trampolines == 0);
+    CHECK(memcmp(g_text + g_site_off, kProl, 12) == 0 && g_trampolines == 0);
     puts("OK");
     return 0;
 }

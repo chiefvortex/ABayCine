@@ -386,6 +386,10 @@ static void lp_select_slot(struct cine_app *app, int32_t slot) {
     lp_sync_scroll(app);
 }
 
+void cine_lp_off(struct cine_app *app) {
+    lp_commit_slot(app, 0);
+}
+
 static void lp_reveal_cursor(struct cine_app *app) {
     if (app->lp_cursor > 0 && lp_filtered_pos(app, app->lp_cursor) < 0) {
         app->lp_filter = LP_FILTER_ALL;

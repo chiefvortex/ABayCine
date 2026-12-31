@@ -14,6 +14,8 @@ def main() -> None:
     ico = (HERE / "ui" / "abaycine.ico").as_posix()
     if not Path(ico).exists():
         raise SystemExit(f"Icon not found: {ico}")
+    if (HERE / "vendor" / "data").exists():
+        raise SystemExit("vendor/data holds camera flash dumps; move it out before building a release")
 
     cmd = [
         sys.executable, "-m", "PyInstaller",

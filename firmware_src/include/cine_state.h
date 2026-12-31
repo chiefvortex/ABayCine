@@ -303,6 +303,7 @@ int32_t cine_lp_apply_slot(struct cine_app *app, int32_t slot);
 void cine_lp_reset_active_adj(struct cine_app *app);
 void cine_lp_set_param(struct cine_app *app, int idx, int32_t val);
 void cine_lp_toggle_ab(struct cine_app *app);
+void cine_lp_off(struct cine_app *app);
 
 void cine_dbl_init(struct cine_app *app);
 void cine_dbl_open(struct cine_app *app);

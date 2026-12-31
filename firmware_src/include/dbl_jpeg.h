@@ -71,6 +71,7 @@ struct jdec {
     uint32_t         pos;
     uint32_t         len;
     int              eof;
+    int              eoi_seen;
     int              err;
 
     uint32_t         bitbuf;
@@ -199,17 +200,20 @@ static int jdec_read_dht(struct jdec *d, int rem) {
 static inline void jdec_ensure_bits(struct jdec *d, int need) {
     while (d->bitcnt < need) {
         int c = 0;
-        if (!d->rst_seen) {
+        if (!d->rst_seen && !d->eoi_seen) {
             c = jdec_get_byte(d);
-            if (c < 0) { c = 0; }
-            else if (c == 0xFF) {
+            if (c == 0xFF) {
                 int next = jdec_get_byte(d);
                 while (next == 0xFF) next = jdec_get_byte(d);
-                if (next != 0x00) {
+                if (next < 0) c = -1;
+                else if (next != 0x00) {
                     if (next >= 0xD0 && next <= 0xD7) d->rst_seen = 1;
+                    else if (next == 0xD9) d->eoi_seen = 1; /* zero-pad the lookahead from here on */
                     c = 0;
                 }
             }
+            /* Running out of data before EOI means a truncated file or a failed SD read */
+            if (c < 0) { d->err = 1; c = 0; }
         }
         d->bitbuf = (d->bitbuf << 8) | (uint32_t)c;
         d->bitcnt += 8;
@@ -370,6 +374,13 @@ static int jdec_decode_block(struct jdec *d, struct jdec_comp *c, uint8_t *out, 
     return 0;
 }
 
+/* Release the handle on a failed open, so a later jdec_close() cannot close it again */
+static int jdec_fail(struct jdec *d, int rc) {
+    d->fs->base.close(d->fh);
+    d->fh = 0;
+    return rc;
+}
+
 static int jdec_open(struct jdec *d, struct dbl_fsys *fs, const char *path) {
     uint8_t *p = (uint8_t *)d;
     for (uint32_t i = 0; i < sizeof(*d); i++) p[i] = 0;
@@ -380,22 +391,21 @@ static int jdec_open(struct jdec *d, struct dbl_fsys *fs, const char *path) {
 
     /* Check SOI (0xFFD8) */
     if (jdec_get_byte(d) != 0xFF || jdec_get_byte(d) != 0xD8) {
-        fs->base.close(d->fh);
-        return -2;
+        return jdec_fail(d, -2);
     }
 
     for (;;) {
         int c = jdec_get_byte(d);
-        if (c < 0) { fs->base.close(d->fh); return -3; }
+        if (c < 0) return jdec_fail(d, -3);
         if (c != 0xFF) continue;
         while ((c = jdec_get_byte(d)) == 0xFF) {}
-        if (c < 0) { fs->base.close(d->fh); return -3; }
+        if (c < 0) return jdec_fail(d, -3);
 
-        if (c == 0xD9) { fs->base.close(d->fh); return -4; }
+        if (c == 0xD9) return jdec_fail(d, -4);
         if (c == 0x01 || (c >= 0xD0 && c <= 0xD7)) continue;
 
         int seg_len = jdec_get_be16(d);
-        if (seg_len < 2) { fs->base.close(d->fh); return -5; }
+        if (seg_len < 2) return jdec_fail(d, -5);
         int rem = seg_len - 2;
 
         if (c == 0xDB) { /* DQT */
@@ -408,6 +418,9 @@ static int jdec_open(struct jdec *d, struct dbl_fsys *fs, const char *path) {
                     else      { d->qt[tq][i] = (uint16_t)jdec_get_byte(d); rem -= 1; }
                 }
             }
+        } else if (c >= 0xC1 && c <= 0xCF && c != 0xC4 && c != 0xC8) {
+            /* Extended, progressive, lossless or arithmetic frames: only baseline is decoded */
+            return jdec_fail(d, -10);
         } else if (c == 0xC0) { /* SOF0 Baseline DCT */
             (void)jdec_get_byte(d); /* precision = 8 */
             d->height = (uint16_t)jdec_get_be16(d);
@@ -415,8 +428,7 @@ static int jdec_open(struct jdec *d, struct dbl_fsys *fs, const char *path) {
             d->ncomp  = (uint8_t)jdec_get_byte(d);
             rem -= 6;
             if (d->ncomp != 3 || d->width == 0 || d->width > DBL_MAX_WIDTH || d->height == 0) {
-                fs->base.close(d->fh);
-                return -6;
+                return jdec_fail(d, -6);
             }
             d->hmax = 1; d->vmax = 1;
             for (int i = 0; i < 3; i++) {
@@ -426,10 +438,11 @@ static int jdec_open(struct jdec *d, struct dbl_fsys *fs, const char *path) {
                 d->comp[i].v = (uint8_t)(hv & 0x0F);
                 d->comp[i].tq = (uint8_t)jdec_get_byte(d);
                 rem -= 3;
+                if (d->comp[i].h == 0 || d->comp[i].v == 0) return jdec_fail(d, -7);
                 if (d->comp[i].h > d->hmax) d->hmax = d->comp[i].h;
                 if (d->comp[i].v > d->vmax) d->vmax = d->comp[i].v;
             }
-            if (d->hmax > 2 || d->vmax > 2) { fs->base.close(d->fh); return -7; }
+            if (d->hmax > 2 || d->vmax > 2) return jdec_fail(d, -7);
             d->mcu_w = (uint16_t)(d->hmax * 8u);
             d->mcu_h = (uint16_t)(d->vmax * 8u);
             d->mcus_x = (uint16_t)((d->width + d->mcu_w - 1u) / d->mcu_w);
@@ -437,9 +450,7 @@ static int jdec_open(struct jdec *d, struct dbl_fsys *fs, const char *path) {
             if (rem > 0) (void)jdec_skip(d, rem);
         } else if (c == 0xC4) { /* DHT */
             if (jdec_read_dht(d, rem) != 0) {
-                fs->base.close(d->fh);
-                d->fh = 0;
-                return -9;
+                return jdec_fail(d, -9);
             }
         } else if (c == 0xDD) { /* DRI */
             d->restart_interval = (uint16_t)jdec_get_be16(d);
@@ -454,17 +465,23 @@ static int jdec_open(struct jdec *d, struct dbl_fsys *fs, const char *path) {
                 rem -= 2;
                 for (int k = 0; k < 3; k++) {
                     if (d->comp[k].id == cs) {
-                        d->comp[k].td = (uint8_t)((tdta >> 4) & 3);
-                        d->comp[k].ta = (uint8_t)(tdta & 3);
+                        d->comp[k].td = (uint8_t)((tdta >> 4) & 0x0F);
+                        d->comp[k].ta = (uint8_t)(tdta & 0x0F);
                     }
                 }
             }
             if (rem > 0) (void)jdec_skip(d, rem);
+            /* No usable SOF0 before the scan would divide by zero downstream */
+            if (d->width == 0 || d->height == 0 || d->mcu_w == 0 || d->mcu_h == 0) return jdec_fail(d, -11);
+            for (int k = 0; k < 3; k++) {
+                uint8_t td = d->comp[k].td, ta = d->comp[k].ta;
+                if (td >= 4 || ta >= 4 || !d->dc_ht[td].valid || !d->ac_ht[ta].valid) return jdec_fail(d, -12);
+            }
             d->bitbuf = 0;
             d->bitcnt = 0;
             return 0; /* Ready to stream MCU rows! */
         } else {
-            if (jdec_skip(d, rem) != 0) { fs->base.close(d->fh); return -8; }
+            if (jdec_skip(d, rem) != 0) return jdec_fail(d, -8);
         }
     }
 }

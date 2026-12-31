@@ -35,12 +35,15 @@ class Api:
             return {"ok": True, "message": action(dep)}
         except (Exception, SystemExit) as exc:
             # An escaped SystemExit would end pywebview's worker thread and leave the UI busy forever.
-            return {"ok": False, "message": str(exc)}
+            return {"ok": False, "message": str(exc) or type(exc).__name__}
         finally:
             if dep is not None:
                 dep.tr.reset_conn()
 
     def install_mod(self, mode: str) -> dict:
+        # Checked before any USB connection: an unknown mode must never reach the persistent Auto-Boot install.
+        if mode not in ("ram", "autoboot"):
+            return {"ok": False, "message": f"Invalid install mode: {mode!r} (expected 'ram' or 'autoboot')"}
         return self._run_deployer(
             lambda dep: dep.install_ram() if mode == "ram" else dep.install_autoboot()
         )

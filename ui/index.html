@@ -953,6 +953,7 @@
         logStartRam: 'Starting Pure-RAM deploy (FW 2.03)...',
         logStartAuto: 'Starting Auto-Boot install (FW 2.03)...',
         logDone: 'DONE! Unplug USB cable and enjoy on your Sony α7C.',
+        logDoneAuto: 'DONE! Unplug USB, then pull the battery for 5s. Auto-Boot loads on the next start.',
         logRestStart: 'Restoring 100% factory stock...',
         logRestDone: 'RESTORED 100% STOCK! Power off, pull battery for 5s, and reboot.',
       },
@@ -1023,6 +1024,7 @@
         logStartRam: 'Bắt đầu nạp thử lên RAM (FW 2.03)...',
         logStartAuto: 'Bắt đầu cài Auto-Boot (FW 2.03)...',
         logDone: 'HOÀN TẤT! Rút cáp USB và sử dụng ngay trên máy ảnh.',
+        logDoneAuto: 'HOÀN TẤT! Rút cáp USB, rồi tháo pin 5 giây. Auto-Boot sẽ nạp ở lần khởi động sau.',
         logRestStart: 'Đang khôi phục về zin 100%...',
         logRestDone: 'ĐÃ KHÔI PHỤC VỀ ZIN 100%! Tắt máy, tháo pin 5 giây rồi bật lại.',
       }
@@ -1067,7 +1069,7 @@
       sls[0].textContent = t.lblStr;
       sls[1].textContent = t.lblSplit;
       document.getElementById('logReadyLine').textContent = t.logReady;
-      document.getElementById('usbSub').textContent = lastUsb.connected ? t.usbConn(lastUsb.mode) : t.usbWait;
+      document.getElementById('usbSub').textContent = usbText(t, lastUsb);
     }
 
     function switchTab(t) {
@@ -1108,6 +1110,12 @@
       document.getElementById('btnRestore').disabled = b;
     }
 
+    function usbText(t, st) {
+      if (st.connected) return t.usbConn(st.mode);
+      // Show a driver or permission problem instead of asking the user to replug the cable
+      return String(st.mode || '').startsWith('USB Error') ? st.mode : t.usbWait;
+    }
+
     async function pollUsb() {
       if (!window.pywebview || !window.pywebview.api) return;
       try {
@@ -1115,24 +1123,20 @@
         lastUsb = st;
         const box = document.getElementById('usbBox');
         const sub = document.getElementById('usbSub');
-        if (st.connected) {
-          box.classList.add('on');
-          sub.textContent = I18N[lang].usbConn(st.mode);
-        } else {
-          box.classList.remove('on');
-          sub.textContent = I18N[lang].usbWait;
-        }
+        box.classList.toggle('on', !!st.connected);
+        sub.textContent = usbText(I18N[lang], st);
       } catch (e) {}
     }
 
     async function runInstall() {
       if (busy) return;
       setBusy(true);
-      addLog(installMode === 'autoboot' ? I18N[lang].logStartAuto : I18N[lang].logStartRam);
+      const mode = installMode; // the toggle may change while the install runs
+      addLog(mode === 'autoboot' ? I18N[lang].logStartAuto : I18N[lang].logStartRam);
       try {
-        const res = await window.pywebview.api.install_mod(installMode);
+        const res = await window.pywebview.api.install_mod(mode);
         if (res && res.ok) {
-          addLog(I18N[lang].logDone, 'log-ok');
+          addLog(mode === 'autoboot' ? I18N[lang].logDoneAuto : I18N[lang].logDone, 'log-ok');
         } else {
           addLog('Lỗi: ' + (res && res.message ? res.message : 'Không rõ nguyên nhân'), 'log-err');
         }
@@ -1240,6 +1244,7 @@
       const drives = await window.pywebview.api.list_sd_drives();
       for (const id of ['sdSelect', 'sdSelectSound']) {
         const sel = document.getElementById(id);
+        const chosen = sel.value;
         sel.innerHTML = '';
         if (!drives || !drives.length) {
           sel.innerHTML = `<option value="">${I18N[lang].noSd}</option>`;
@@ -1251,6 +1256,8 @@
           opt.textContent = d.label;
           sel.appendChild(opt);
         }
+        // Keep the chosen card: falling back to the first drive would write to the wrong one
+        if (drives.some(d => d.drive === chosen)) sel.value = chosen;
       }
     }
 

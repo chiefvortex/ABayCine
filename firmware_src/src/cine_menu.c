@@ -29,6 +29,14 @@ void cine_menu_init(struct cine_app *app) {
     app->opt_swipe_menu = 1;
 }
 
+/* True when the running recording format is one cine_venc really lifts to 10-bit 4:2:2 */
+static int venc_422_active(const struct cine_app *app) {
+    int is_50m = (app->tel_mov_br == 10);
+    int is_100m = (app->tel_mov_br == 14);
+    return (app->venc_422 >= 2 && app->tel_mov_fmt == 11 && is_100m) ||
+           (app->venc_422 >= 1 && app->tel_mov_fmt == 10 && (is_50m || (is_100m && app->tel_mov_fps == 4)));
+}
+
 static void venc_send_cmd(char c0, char c1) {
     const char buf[2] = { c0, c1 };
     (void)cine_proc_write("/proc/cine_venc", buf, sizeof(buf));
@@ -117,8 +125,11 @@ static void cine_menu_activate_item(struct cine_app *app, int tab, int item) {
             venc_send_cmd('B', '0');
             venc_send_cmd('C', '0');
             app->frame_guide = GUIDE_OFF;
+            app->matte_dim = 0;
             app->center_mark = 0;
             app->rec_tally = 0;
+            cine_lp_off(app);
+            if (app->dbl_auto_stage > 0) cine_dbl_toggle_auto(app);
         }
     }
     app->dirty = 1u;
@@ -315,16 +326,15 @@ static void guide_rect(int g, int *gx, int *gy, int *gw, int *gh) {
     *gx = 0; *gy = 36; *gw = 640; *gh = 408;
     if (g <= GUIDE_OFF || g >= GUIDE_COUNT) return;
     int r = (int)kRatio100[g];
-    if (r >= 133) {
+    int h = (640 * 100) / r;
+    if (h <= 408) {
         /* Widescreen letterbox (full width 640, compute height) */
-        int h = (640 * 100) / r;
-        if (h > 408) h = 408;
         *gx = 0;
         *gw = 640;
         *gh = h;
         *gy = 240 - (h / 2);
     } else {
-        /* Portrait / Square pillarbox (height 408, compute width) */
+        /* 3:2 and narrower pillarbox (height 408, compute width) */
         int w = (408 * r) / 100;
         *gy = 36;
         *gh = 408;
@@ -361,7 +371,9 @@ static void get_item_label_val(const struct cine_app *app, int tab, int item,
     } else if (tab == CM_TAB_LOOK) {
         if (item == 0) {
             *out_name = "Open LookPicker";
-            (void)cine_str_append(val_buf, 0, val_cap, "18 LUT >");
+            /* 56 built-in looks, or the record count of the loaded SD pack */
+            int p = cine_uint_append(val_buf, 0, val_cap, (uint32_t)app->lp_active_count);
+            (void)cine_str_append(val_buf, p, val_cap, " LUT >");
         } else if (item == 1) {
             *out_name = "LUT Strength";
             int32_t slot = (app->lp_sel > 0) ? app->lp_sel : app->lp_last_sel;
@@ -720,14 +732,12 @@ void cine_big6_render(struct cine_app *app) {
         r2 = cine_uint_append(row2, r2, sizeof(row2), (uint32_t)br_mbps);
         r2 = cine_str_append(row2, r2, sizeof(row2), "M  ");
     }
-    int is_422_active = (app->venc_422 >= 2 && app->tel_mov_fmt == 11 && is_stock_100m) ||
-                        (app->venc_422 >= 1 && app->tel_mov_fmt == 10 && (is_stock_50m || (is_stock_100m && app->tel_mov_fps == 4)));
     (void)cine_str_append(row2, r2, sizeof(row2),
-                          is_422_active ? "4:2:2 10bit" : "4:2:0 8bit");
+                          venc_422_active(app) ? "4:2:2 10bit" : "4:2:0 8bit");
 
     ui_text(ui, 170, 208, 370, 28, row1, CINE_COL_TEXT_WHITE, HALIGN_LEFT, 0.78f);
     ui_text(ui, 170, 246, 370, 28, row2,
-            is_422_active ? CINE_COL_AMBER : CINE_COL_TEXT_WHITE, HALIGN_LEFT, 0.78f);
+            venc_422_active(app) ? CINE_COL_AMBER : CINE_COL_TEXT_WHITE, HALIGN_LEFT, 0.78f);
 
     /* Vertical 2-Channel VENICE / FX6 Audio VU Meter (15 native Sony dB segments + Peak Hold) */
     static const unsigned char COL_VU_OFF[4]  = {  24,  24,  26, 255 };
@@ -884,13 +894,14 @@ void cine_hud_render(struct cine_app *app) {
         /* Codec / VENC Badge */
         char cod_buf[24];
         int cp = cine_str_append(cod_buf, 0, sizeof(cod_buf), venc_short_br_str(app->venc_bitrate));
-        if (app->venc_422) {
+        int on_422 = venc_422_active(app);
+        if (on_422) {
             (void)cine_str_append(cod_buf, cp, sizeof(cod_buf), " 10b422");
         }
         ui_rect(ui, 130, 5, 152, 24, CINE_COL_BG_CARD,
-                (app->venc_bitrate || app->venc_422) ? CINE_COL_AMBER : CINE_COL_BORDER, 1);
+                (app->venc_bitrate || on_422) ? CINE_COL_AMBER : CINE_COL_BORDER, 1);
         ui_text(ui, 132, 5, 148, 24, cod_buf,
-                (app->venc_bitrate || app->venc_422) ? CINE_COL_AMBER : CINE_COL_TEXT_WHITE,
+                (app->venc_bitrate || on_422) ? CINE_COL_AMBER : CINE_COL_TEXT_WHITE,
                 HALIGN_CENTER, 0.66f);
 
         /* Live Lock Badges (AWB-L / AE-L) */
