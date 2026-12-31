@@ -17,7 +17,7 @@
 
 | ✨ What You Get on Sony α7C FW 2.03 (Hardware-Verified) | Highlights |
 | :--- | :--- |
-| 🎨 **56 Built-in 3D LUTs + 10-Axis Live Tune *(NEW v4.5)*** | Sony CL (12) · Fuji/GR (18) · Kodak/Leica (18) · ARRI/HNCS (8) in RAM + `STR/CON/HI/SHD/FAD/SAT` + `B-A/G-M/SP-S/SP-H` + Luxury HUD |
+| 🎨 **56 Built-in 3D LUTs + 10-Axis Live Tune *(NEW v4.5)*** | Sony CL (12) · Fuji/GR (18) · Lumix/Pentax/Leica/ARRI-style (18) · ARRI/HNCS (8) in RAM + `STR/CON/HI/SHD/FAD/SAT` + `B-A/G-M/SP-S/SP-H` + Luxury HUD |
 | 🎞️ **Open Gate 3:2 + Auto `3:2` MP4 Tag** | Full IMX410 3:2 sensor readout at 4K 24p NTSC (works simultaneously with 4K 200M 4:2:2!) |
 | 🎥 **4K 200Mbps High 4:2:2 (10-bit Coded)** | Up to `200 Mbps` 4K & `194/200 Mbps` 1080p, `High 4:2:2@L5.1` (`yuv422p10le`) |
 | 🌈 **Hardware LCD False Color (Monitor-Only)** | `REC.709 / S-LOG3 / ATOMOS / SKIN` + 15-step IRE Legend directly on rear LCD (`0xF3445000`) |
@@ -59,7 +59,7 @@ Adjustable live inside **`3 CINE → Bitrate`** and **`3 CINE → Chroma 10b 4:2
   - **100% Honest Technical Details:** **True 4:2:2 chroma subsampling** + **10-bit H.264 encoder pipeline** (`yuv422p10le`, reduces compression banding). The BIONZ X ISP YUV input remains **8-bit** (not True 10-bit sensor readout like BIONZ XR bodies).
 
 #### 2. Open Gate 3:2 (4K 24p Full-Sensor Readout) — NEW in v4.4! (Hardware Verified!)
-- Toggle inside **`3 CINE → Open Gate 3:2`** (`OFF` / `ON (4K24)`).
+- Toggle inside **`3 CINE → Open Gate 3:2`** (`OFF` / `ON (4K24)`, shown as `ON 3:2 TAG` once the MP4 aspect tag hook is active).
 - Reads the **full 3:2 height of the IMX410 sensor** at **XAVC S 4K 24p (NTSC)** and squeezes it into a standard `3840×2160` file (works simultaneously with **4K 200M High 4:2:2 10-bit** — hardware verified on real α7C FW 2.03!).
 - **How to Use Safely (IMPORTANT — Why you must follow this exact order):**
   1. Set camera to **NTSC**, **XAVC S 4K · 24p 100M**.
@@ -83,7 +83,7 @@ Adjustable live inside **`3 CINE → Bitrate`** and **`3 CINE → Chroma 10b 4:2
 
 #### 3. 56 Built-in 3D LUTs + 10-Axis Live Tune + Custom 3D `.CUBE` Studio — NEW in v4.5! (Hardware Verified!)
 - **56 Built-in Hardware 3D LUT Film Simulations (Embedded in RAM — No SD Card Required!):**
-  - Full **405-word (`5×9×9`) YCbCr hardware 3D LUTs** baked into the BIONZ X ISP pipeline (saved directly into out-of-camera JPEGs & MP4 video; RAW `.ARW` stays 100% untouched): **Sony Creative Look (12)** · **Fuji & Ricoh GR (18)** · **Kodak / Leica / Lumix (18)** · **ARRI / Hasselblad HNCS (8)**.
+  - Full **405-word (`5×9×9`) YCbCr hardware 3D LUTs** baked into the BIONZ X ISP pipeline (saved directly into out-of-camera JPEGs & MP4 video; RAW `.ARW` stays 100% untouched): **Sony Creative Look (12)** · **Fuji & Ricoh GR (18)** · **Lumix (7) / Pentax (5) / Leica (1) / ARRI-style (5)** · **ARRI / Hasselblad HNCS (8)**.
   - Swap or format SD cards freely on shoots without ever losing your 56 built-in film looks!
 - **10 Live Hardware Color Tune Axes (Unlimited Updates via `/proc/cine_lut`):**
   - **Page 1/2 (Base ISP):** `STR (10–100%)`, `CON (-9..+9)`, `HI (-9..+9)`, `SHD (-9..+9)`, `FAD (0..9)`, `SAT (-9..+9)`.
@@ -110,24 +110,24 @@ Adjustable live inside **`3 CINE → Bitrate`** and **`3 CINE → Chroma 10b 4:2
 | :---: |
 | ![BIG 6 Home Screen](docs/images/cam_big6_home.jpg) |
 
-#### 6. ABayCine 5-Tab On-Camera Menu & LookPicker (18 LUTs + 6-Axis ISP Tune)
+#### 6. ABayCine 5-Tab On-Camera Menu & LookPicker (56 LUTs + 10-Axis Tune)
 - **5-Tab Floating Menu** (Open via **Trash/C** in Live View or **Swipe Down** from top edge; never replaces Sony's stock menu):
   - **`1 HUD`:** 16 transparent **Aspect Guides** (`2.76:1`, `2.39:1`, `16:9`, `4:5`, `9:16`, etc.), **Guide Matte** (`LINE` / `DIM 50%`), **Markers** (`CROSS`, `CORNERS`, `BOTH`), and **Cinema HUD** (`OFF`, `BIG 6 HOME`, `MINI HUD`, `REC TALLY`).
-  - **`2 LOOK`:** Open **LookPicker (18 Film LUTs)**, quick **LUT Strength** (`10%–100%`), **A/B Bypass LUT** (`ORIG` vs `LUT ON`), and **Disable LUT**.
-  - **`3 CINE`:** **Bitrate** (`STOCK`, `150/100/150`, `200/120/180`), **1080p 10b 4:2:2** toggle, **REC Auto Lock** (`OFF / AWB / AE / AWB+AE`), and **Reset All Mods**.
+  - **`2 LOOK`:** Open **LookPicker (56 Film LUTs)**, quick **LUT Strength** (`10%–100%`), **A/B Bypass LUT** (`ORIG` vs `LUT ON`), and **False Color LCD** (`OFF` / `REC.709` / `S-LOG3` / `ATOMOS` / `SKIN`).
+  - **`3 CINE`:** **Bitrate** (`STOCK`, `150/100/150`, `200/194/200`), **Chroma 10b 4:2:2** (`OFF / 1080p / 4K + HD`), **REC Auto Lock** (`OFF / AWB / AE / AWB+AE`), and **Open Gate 3:2**.
   - **`4 PHOTO`:** **Double Exposure (24MP)**, **Auto 2-Shot**, **Preview Double**, and **Focus Bracketing** (`SOON`).
-  - **`5 SYS`:** Toggle **Trash/C → Menu**, **Swipe Left → Look**, **Swipe Top → Menu**, and **Close**.
-- **LookPicker (`2 LOOK` or Swipe Right from left edge):** Switch between **18 built-in Film LUTs**, fine-tune **6 hardware ISP axes** (`Contrast`, `Saturation`, `Highlight`, `Shadow`, `Fade`, `Strength`), or **Import** custom `.BIN` packs from `SD:/ZVC/`. *(LUTs are baked directly into the hardware BIONZ X ISP pipeline — they are saved straight into **out-of-camera JPEGs** and MP4 video on your SD card, while RAW `.ARW` remains 100% untouched.)*
+  - **`5 SYS`:** Toggle **Trash/C → Menu**, **Swipe Left → Look** (swipe right from the left edge), **Swipe Top → Menu**, and run **Reset All Mods**.
+- **LookPicker (`2 LOOK` or Swipe Right from left edge):** Switch between **56 built-in Film LUTs**, fine-tune **10 axes** (`STR`, `CON`, `HI`, `SHD`, `FAD`, `SAT`, `B-A`, `G-M`, `SP-S`, `SP-H`), or **Import** custom `.BIN` packs from `SD:/ZVC/`. *(LUTs are baked directly into the hardware BIONZ X ISP pipeline — they are saved straight into **out-of-camera JPEGs** and MP4 video on your SD card, while RAW `.ARW` remains 100% untouched.)*
 
 | In-Camera JPEG Sample (`Leica High-Contrast BW` LUT) |
 | :---: |
 | ![JPEG Sample 1](docs/images/sample_lut_jpeg_1.jpg) |
 
-| `1 HUD` (2.76:1 + Dim 50%) | `2 LOOK` (18 LUTs) | `3 CINE` (Bitrate & 4:2:2) | `4 PHOTO` (Double Exposure) |
+| `1 HUD` (2.76:1 + Dim 50%) | `2 LOOK` (Look List) | `3 CINE` (Bitrate & 4:2:2) | `4 PHOTO` (Double Exposure) |
 | :---: | :---: | :---: | :---: |
 | ![HUD](docs/images/cam_aspect_276.jpg) | ![Look List](docs/images/cam_look_list.jpg) | ![Cine Menu](docs/images/cam_menu_cine.jpg) | ![Photo Menu](docs/images/cam_menu_photo.jpg) |
 
-| LookPicker 6-Axis ISP Tune | LookPicker Import (`/ZVC/`) | Double Exposure Studio | `5 SYS` Settings |
+| LookPicker Tune | LookPicker Import (`/ZVC/`) | Double Exposure Studio | `5 SYS` Settings |
 | :---: | :---: | :---: | :---: |
 | ![Look Tune](docs/images/cam_look_tune.jpg) | ![Look Import](docs/images/cam_look_import.jpg) | ![Double Studio](docs/images/cam_double_studio.jpg) | ![Sys Menu](docs/images/cam_menu_sys.jpg) |
 
@@ -167,7 +167,7 @@ Adjustable live inside **`3 CINE → Bitrate`** and **`3 CINE → Chroma 10b 4:2
 <a id="tiếng-việt"></a>
 ## 🇻🇳 Tiếng Việt — A Bảy Cine (α7C Cine)
 
-> **A Bảy Cine (`ABayCine`)** — Bộ công cụ mở khóa tính năng quay phim & chụp ảnh mã nguồn mở (chạy trên RAM 100%, không ghi Flash) dành riêng cho **Sony α7C (`ILCE-7C`) Firmware `2.03`**.
+> **A Bảy Cine (`ABayCine`)** — Bộ công cụ mở khóa tính năng quay phim & chụp ảnh mã nguồn mở (chế độ **Pure RAM** chạy 100% trên RAM, không ghi Flash; chế độ **Auto-Boot** có ghi Flash) dành riêng cho **Sony α7C (`ILCE-7C`) Firmware `2.03`**.
 
 ### ✨ Tính năng chính
 
@@ -177,11 +177,11 @@ Chỉnh ngay trong **`3 CINE → Bitrate`** và **`3 CINE → Chroma 10b 4:2:2`*
 - **`Chroma 10b 4:2:2` (`OFF` / `1080p` / `4K + HD`):** Đã kiểm chứng thực tế trên α7C FW 2.03 quay **4K 24p/30p High 4:2:2 10-bit @ 198–207 Mb/s** mượt mà! *(4:2:2 thật + encoder 10-bit giảm banding; đầu vào ISP BIONZ X vẫn 8-bit).*
 
 #### 2. Quay Open Gate 3:2 (4K 24p Full cảm biến) & Hardware LCD False Color — MỚI ở v4.4!
-- **`3 CINE → Open Gate 3:2` (`OFF` / `ON (4K24)`):** Đọc **full chiều cao 3:2 cảm biến IMX410** ở `XAVC S 4K 24p 100M` (NTSC), chạy chung mượt mà với **4K 200M 4:2:2**! **Lưu ý QUAN TRỌNG:** chỉ bật/tắt khi xoay vòng chế độ ở **Chụp ảnh (`P/A/S/M`)**, sau đó xoay sang **Movie** để máy nạp cảm biến mới; **không bật/tắt khi đang đứng sẵn trong chế độ Quay phim** và **không đổi sang 30p/HD/120p/PAL lúc đang ON** *(vì cảm biến IMX410 chỉ đọc bảng timing lúc vừa vào Movie và bảng R726 chỉ khớp 4K 24p NTSC — làm ngược dễ gây lệch timing, không ăn hiệu ứng hoặc treo máy; nếu lỡ treo chỉ cần rút pin → gạt ON 5s xả tụ → OFF → đợi 10s → lắp pin lại là về zin 100%)*. Hậu kỳ tạo timeline `3840×2560`, tắt Uniform Scale, kéo **Scale Height = `118.52%`**.
+- **`3 CINE → Open Gate 3:2` (`OFF` / `ON (4K24)`, hiện `ON 3:2 TAG` khi hook gắn thẻ 3:2 đã chạy):** Đọc **full chiều cao 3:2 cảm biến IMX410** ở `XAVC S 4K 24p 100M` (NTSC), chạy chung mượt mà với **4K 200M 4:2:2**! **Lưu ý QUAN TRỌNG:** chỉ bật/tắt khi xoay vòng chế độ ở **Chụp ảnh (`P/A/S/M`)**, sau đó xoay sang **Movie** để máy nạp cảm biến mới; **không bật/tắt khi đang đứng sẵn trong chế độ Quay phim** và **không đổi sang 30p/HD/120p/PAL lúc đang ON** *(vì cảm biến IMX410 chỉ đọc bảng timing lúc vừa vào Movie và bảng R726 chỉ khớp 4K 24p NTSC — làm ngược dễ gây lệch timing, không ăn hiệu ứng hoặc treo máy; nếu lỡ treo chỉ cần rút pin → gạt ON 5s xả tụ → OFF → đợi 10s → lắp pin lại là về zin 100%)*. Hậu kỳ tạo timeline `3840×2560`, tắt Uniform Scale, kéo **Scale Height = `118.52%`**.
 - **`2 LOOK → False Color LCD` (`OFF` / `REC.709` / `S-LOG3` / `ATOMOS` / `SKIN`):** Chạy trực tiếp trên **phần cứng màn LCD (VPH `0xF3445000`)**, **0% ảnh hưởng file quay/chụp**, kèm thanh chú thích **15 mức xám IRE (`20–100`)** ngay ngoài Live View!
 
 #### 3. 56 Màu 3D LUT Tích Hợp Sẵn + Chỉnh Màu 10 Trục Sống + 3D `.CUBE` Studio — MỚI ở v4.5!
-- **56 màu 3D LUT phần cứng (`405-word`) nạp sẵn trong RAM (không cần thẻ SD!):** Gồm **Sony Creative Look (12)** · **Fuji & Ricoh GR (18)** · **Kodak / Leica / Lumix (18)** · **ARRI / Hasselblad HNCS (8)** — rút thẻ hay format thẻ thoải mái không bao giờ mất màu! (Màu ăn thẳng vào JPEG & MP4, file RAW `.ARW` vẫn giữ nguyên zin).
+- **56 màu 3D LUT phần cứng (`405-word`) nạp sẵn trong RAM (không cần thẻ SD!):** Gồm **Sony Creative Look (12)** · **Fuji & Ricoh GR (18)** · **Lumix (7) / Pentax (5) / Leica (1) / ARRI-style (5)** · **ARRI / Hasselblad HNCS (8)** — rút thẻ hay format thẻ thoải mái không bao giờ mất màu! (Màu ăn thẳng vào JPEG & MP4, file RAW `.ARW` vẫn giữ nguyên zin).
 - **Đủ 10 trục chỉnh màu sống không giới hạn lần chỉnh (`/proc/cine_lut`):**
   - **Trang 1/2:** `STR (10–100%)`, `CON`, `HI`, `SHD`, `FAD`, `SAT`.
   - **Trang 2/2:** `B-A` (Ấm/Lạnh), `G-M` (Xanh/Hồng), `SP-S` (Split Shadow), `SP-H` (Split Highlight), `RESET`, `A/B`.
@@ -203,14 +203,14 @@ Chỉnh ngay trong **`3 CINE → Bitrate`** và **`3 CINE → Chroma 10b 4:2:2`*
 - **`MINI HUD` Live View + `REC Tally` thật (`1 HUD → Cinema HUD → MINI HUD / REC TALLY`):** Thanh thông số nhỏ gọn ngoài Live View + viền đỏ báo quay thật.
 - **Khóa tự động AWB/AE khi bấm quay (`3 CINE → REC Auto Lock`):** Tự động khóa Cân bằng trắng (`AWB`), Phơi sáng (`AE`) hoặc cả hai (`AWB+AE`) ngay khi bấm REC và tự mở khóa khi dừng quay *(đã tích hợp, chưa test thực tế)*.
 
-#### 6. Menu nổi 5 Tab trên máy & LookPicker (18 LUTs + Chỉnh ISP 6 trục)
+#### 6. Menu nổi 5 Tab trên máy & LookPicker (56 LUTs + Chỉnh màu 10 trục)
 - **Menu nổi 5 Tab** (Mở bằng nút **Thùng rác/C** ngoài Live View hoặc **Vuốt từ mép trên xuống**; không làm mất Menu zin của Sony):
   - **`1 HUD`:** 16 khung **Aspect Guides** trong suốt (`2.76:1`, `2.39:1`, `16:9`, `4:5`, `9:16`...), **Guide Matte** (`LINE` / `DIM 50%`), **Markers** (`CROSS`, `CORNERS`, `BOTH`) và **Cinema HUD** (`OFF`, `BIG 6 HOME`, `MINI HUD`, `REC TALLY`).
-  - **`2 LOOK`:** Mở **LookPicker (18 Film LUTs)**, chỉnh nhanh **LUT Strength** (`10%–100%`), **A/B Bypass LUT** (so sánh gốc vs LUT) và **Disable LUT**.
-  - **`3 CINE`:** **Bitrate** (`STOCK`, `150/100/150`, `200/120/180`), bật/tắt **1080p 10b 4:2:2**, **REC Auto Lock** (`OFF / AWB / AE / AWB+AE`) và **Reset All Mods**.
+  - **`2 LOOK`:** Mở **LookPicker (56 Film LUTs)**, chỉnh nhanh **LUT Strength** (`10%–100%`), **A/B Bypass LUT** (so sánh gốc vs LUT) và **False Color LCD** (`OFF` / `REC.709` / `S-LOG3` / `ATOMOS` / `SKIN`).
+  - **`3 CINE`:** **Bitrate** (`STOCK`, `150/100/150`, `200/194/200`), **Chroma 10b 4:2:2** (`OFF / 1080p / 4K + HD`), **REC Auto Lock** (`OFF / AWB / AE / AWB+AE`) và **Open Gate 3:2**.
   - **`4 PHOTO`:** **Double Exposure (24MP)**, **Auto 2-Shot**, **Preview Double** và **Focus Bracketing** (`SOON`).
-  - **`5 SYS`:** Bật/tắt phím tắt **Trash/C → Menu**, **Swipe Left → Look**, **Swipe Top → Menu** và **Close**.
-- **LookPicker (`2 LOOK` hoặc Vuốt từ mép trái sang):** Chọn nhanh **18 màu phim điện ảnh**, tinh chỉnh **6 trục ISP phần cứng** (`Contrast`, `Saturation`, `Highlight`, `Shadow`, `Fade`, `Strength`), hoặc **Import** gói `.BIN` từ thẻ `SD:/ZVC/`.
+  - **`5 SYS`:** Bật/tắt phím tắt **Trash/C → Menu**, **Swipe Left → Look** (vuốt từ mép trái sang phải), **Swipe Top → Menu** và nút **Reset All Mods**.
+- **LookPicker (`2 LOOK` hoặc Vuốt từ mép trái sang):** Chọn nhanh **56 màu phim điện ảnh**, tinh chỉnh **10 trục** (`STR`, `CON`, `HI`, `SHD`, `FAD`, `SAT`, `B-A`, `G-M`, `SP-S`, `SP-H`), hoặc **Import** gói `.BIN` từ thẻ `SD:/ZVC/`.
 
 #### 7. Bộ mở rộng cộng đồng FW 2.03 (`Tab 7 Mods` — 100% tiếng Anh) & Tạo Tiếng Màn Trập
 > *Lưu ý nguồn gốc & kiểm thử: Các module dưới đây (`ScreenCal`, `SoftSkinMenu`, `ShutterSound`, `AspectCrop`, `MenuTouchFull`, `MenuA7C2`) được **port/tích hợp lại và Việt/Anh hóa từ dự án nguồn mở của cộng đồng** (xem mục Ghi nhận nguồn mở bên dưới), **không phải do ABayCine tự viết mới**. Trạng thái test thực tế: **`SoftSkinMenu`** đã test bật/tắt chạy bình thường ✅; **`ScreenCal`** mới mở thử menu (chưa test kỹ); **`ShutterSound`** và **`AspectCrop`** **chưa test thực tế**.*

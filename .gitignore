@@ -3,3 +3,5 @@ __pycache__/
 build/
 dist/
 *.spec
+# cam.py backup output: raw camera flash partitions, including certificates
+vendor/data/

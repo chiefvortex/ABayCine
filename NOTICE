@@ -1,7 +1,7 @@
 ABayCine — Third-Party Licenses & Acknowledgments
 =================================================
 
-This project is released under the MIT License (see LICENSE).
+This project is released under the GNU General Public License v3.0 (see LICENSE).
 It builds upon and incorporates open-source components and research from:
 
 1. Sony-PMCA-RE (vendor/pmca)
@@ -22,6 +22,6 @@ It builds upon and incorporates open-source components and research from:
    - FW 2.03 live Playback state flag (libObj + 0x13E90D0) used for the native
      Playback Trash/Delete guard in CineA7C_v3.mod.
 
-4. Linux Kernel Module Note (kernel/cine_venc.c)
+4. Linux Kernel Module Note (firmware_src/kernel/cine_venc.c)
    - The standalone kernel module cine_venc.c declares MODULE_LICENSE("GPL")
      for compatibility with the Sony ILCE-7C Linux 3.0.27 kernel symbol loader.

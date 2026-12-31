@@ -1,17 +1,19 @@
 /* MIT License - See NOTICE in src/mods/look_picker/
  * zvc_sd.h: Independent clean-room read-only SD (/ZVC/) & ZVLOOK01 bundle parser
- * for Sony ILCE-7C FW 2.00 (freestanding ARMv7 Thumb-2, zero libc, zero SD writes).
+ * for Sony ILCE-7C FW 2.03 (freestanding ARMv7 Thumb-2, zero libc, zero SD writes).
  *
  * Supports:
  *   1. Mounted SD directories (/mnt/mmca1/ZVC, /media/mmca1/ZVC, /mnt/sd/ZVC, /tmp_bt/ZVC)
- *   2. Raw block-device read-only fallback (/dev/mmca1, /dev/mmca10p1, /dev/mmcblk0p1, /dev/mmca10)
+ *   2. Sony's own libInfraFsys.so file API (A:/ZVC/, B:/ZVC/), the normal route on the camera
+ *   3. Raw block-device read-only fallback (/dev/mmca1, /dev/mmca, /dev/mmcblk0p1, /dev/mmcblk0)
  *      with MBR + FAT32 (LFN+8.3) + 64-bit exFAT (> 4 GiB offset safe via _llseek)
- *   3. Strict ZVLOOK01 bundle & zvc_fl4.ko hardware range validation + 2048 B packet builder
+ *   4. Strict ZVLOOK01 bundle & zvc_fl4.ko hardware range validation + 2048 B packet builder
  */
 #ifndef ZVC_SD_H
 #define ZVC_SD_H
 
 #include <stdint.h>
+#include "a7c_fw203.h"
 
 #define ZVC_MAX_PACKS         12
 #define ZVC_PACK_NAME_CAP     32
@@ -25,25 +27,13 @@
 #define ZSD_FAT32_EOC         0x0ffffff8u
 #define ZSD_EXFAT_EOC         0xfffffff8u
 
-/* Verified ARM32 Linux EABI open() flags & syscall numbers */
+/* Verified ARM32 Linux EABI open() flags */
 #define ZSD_O_RDONLY          0
 #define ZSD_O_NONBLOCK        0x0800
 #define ZSD_O_DIRECTORY       0x4000
 #define ZSD_O_NOFOLLOW        0x8000
 #define ZSD_O_LARGEFILE       0x20000
 
-#define ZSD_PROT_RW           0x3
-#define ZSD_MAP_PRIV_ANON     0x22
-
-#define ZSD_NR_READ           3
-#define ZSD_NR_OPEN           5
-#define ZSD_NR_CLOSE          6
-#define ZSD_NR_MUNMAP         91
-#define ZSD_NR_LLSEEK         140
-#define ZSD_NR_MMAP2          192
-#define ZSD_NR_GETDENTS64     217
-
-#define ZSD_SRC_NONE          0u
 #define ZSD_SRC_FS            1u
 #define ZSD_SRC_BLK_FAT32     2u
 #define ZSD_SRC_BLK_EXFAT     3u
@@ -69,7 +59,6 @@
 #define ZSD_ERR_CRC_REC       -6
 #define ZSD_ERR_DUP_ID        -7
 #define ZSD_ERR_RANGE         -8
-#define ZSD_ERR_NOMEM         -9
 
 struct zvc_fs_info {
     uint8_t  is_exfat;
@@ -138,66 +127,15 @@ static const char ZSD_BLK_DEVS[4][20] = {
     "/dev/mmcblk0"
 };
 
-static long zsd_sc1(long n, long a) {
-    register long r0 __asm__("r0") = a;
-    register long r7 __asm__("r7") = n;
-    __asm__ volatile("svc #0" : "+r"(r0) : "r"(r7) : "memory");
-    return r0;
-}
-
-static long zsd_sc3(long n, long a, long b, long c) {
-    register long r0 __asm__("r0") = a;
-    register long r1 __asm__("r1") = b;
-    register long r2 __asm__("r2") = c;
-    register long r7 __asm__("r7") = n;
-    __asm__ volatile("svc #0" : "+r"(r0) : "r"(r1), "r"(r2), "r"(r7) : "memory");
-    return r0;
-}
-
-static long zsd_sc5(long n, long a, long b, long c, long d, long e) {
-    register long r0 __asm__("r0") = a;
-    register long r1 __asm__("r1") = b;
-    register long r2 __asm__("r2") = c;
-    register long r3 __asm__("r3") = d;
-    register long r4 __asm__("r4") = e;
-    register long r7 __asm__("r7") = n;
-    __asm__ volatile("svc #0"
-                     : "+r"(r0)
-                     : "r"(r1), "r"(r2), "r"(r3), "r"(r4), "r"(r7)
-                     : "memory");
-    return r0;
-}
-
 static void *zsd_mmap_anon(uint32_t bytes) {
-    register long r0 __asm__("r0") = 0;
-    register long r1 __asm__("r1") = (long)bytes;
-    register long r2 __asm__("r2") = ZSD_PROT_RW;
-    register long r3 __asm__("r3") = ZSD_MAP_PRIV_ANON;
-    register long r4 __asm__("r4") = -1;
-    register long r5 __asm__("r5") = 0;
-    register long r7 __asm__("r7") = ZSD_NR_MMAP2;
-    __asm__ volatile("svc #0"
-                     : "+r"(r0)
-                     : "r"(r1), "r"(r2), "r"(r3), "r"(r4), "r"(r5), "r"(r7)
-                     : "memory");
-    if ((uint32_t)r0 >= 0xfffff001u) return 0;
-    return (void *)(uintptr_t)r0;
+    long p = cine_sc6(CINE_NR_MMAP2, 0, (long)bytes, CINE_PROT_RW, CINE_MAP_PRIV_ANON, -1, 0);
+    if ((uint32_t)p >= 0xfffff001u) return 0;
+    return (void *)(uintptr_t)p;
 }
 
 static void zsd_munmap_anon(void *ptr, uint32_t bytes) {
     if (!ptr || !bytes) return;
-    (void)zsd_sc3(ZSD_NR_MUNMAP, (long)(uintptr_t)ptr, (long)bytes, 0);
-}
-
-static void zsd_zero(void *dst, uint32_t n) {
-    uint8_t *p = (uint8_t *)dst;
-    for (uint32_t i = 0; i < n; i++) p[i] = 0u;
-}
-
-static void zsd_copy(void *dst, const void *src, uint32_t n) {
-    uint8_t *d = (uint8_t *)dst;
-    const uint8_t *s = (const uint8_t *)src;
-    for (uint32_t i = 0; i < n; i++) d[i] = s[i];
+    (void)cine_sc3(CINE_NR_MUNMAP, (long)(uintptr_t)ptr, (long)bytes, 0);
 }
 
 static int zsd_eq_bytes(const void *a, const void *b, uint32_t n) {
@@ -235,38 +173,13 @@ static int zsd_streq_ci(const char *a, const char *b) {
     return *a == '\0' && *b == '\0';
 }
 
-static int zsd_ends_with_bin(const char *s) {
+/* Case-insensitive check for a 3-letter extension, passed as lower-case letters */
+static int zsd_ends_with_ext(const char *s, char a, char b, char c) {
     int n = 0;
     while (s[n]) n++;
     if (n < 5) return 0;
-    return s[n - 4] == '.' && zsd_lower(s[n - 3]) == 'b' &&
-           zsd_lower(s[n - 2]) == 'i' && zsd_lower(s[n - 1]) == 'n';
-}
-
-static int zsd_utf8_copy(char *dst, int cap, const char *src) {
-    int i = 0;
-    int last_good = 0;
-    if (cap <= 0) return 0;
-    while (src[i] && i < cap - 1) {
-        uint8_t c = (uint8_t)src[i];
-        int seq_len = 1;
-        if (c < 0x80u) seq_len = 1;
-        else if ((c & 0xE0u) == 0xC0u) seq_len = 2;
-        else if ((c & 0xF0u) == 0xE0u) seq_len = 3;
-        else if ((c & 0xF8u) == 0xF0u) seq_len = 4;
-        else break;
-        if (i + seq_len > cap - 1) break;
-        int ok = 1;
-        for (int k = 0; k < seq_len; k++) {
-            if (!src[i + k]) { ok = 0; break; }
-            dst[i + k] = src[i + k];
-        }
-        if (!ok) break;
-        i += seq_len;
-        last_good = i;
-    }
-    dst[last_good] = '\0';
-    return last_good;
+    return s[n - 4] == '.' && zsd_lower(s[n - 3]) == a &&
+           zsd_lower(s[n - 2]) == b && zsd_lower(s[n - 1]) == c;
 }
 
 static int zsd_utf16_append_utf8(char *dst, int pos, int cap, uint32_t ch) {
@@ -310,7 +223,7 @@ static int zsd_read_exact(int fd, uint8_t *out, uint32_t bytes) {
     uint32_t got = 0u;
     int retries = 0;
     while (got < bytes) {
-        long r = zsd_sc3(ZSD_NR_READ, fd, (long)(uintptr_t)(out + got), (long)(bytes - got));
+        long r = cine_sc3(CINE_NR_READ, fd, (long)(uintptr_t)(out + got), (long)(bytes - got));
         if (r == -4 || r == -11) {
             if (++retries > 16) return (int)r;
             continue;
@@ -331,8 +244,8 @@ static int zsd_read_sectors(int fd, uint8_t *out, uint32_t part_lba,
     uint64_t abs_lba = (uint64_t)part_lba + (uint64_t)lba;
     uint64_t off = abs_lba << 9;
     uint64_t res = 0u;
-    long lrc = zsd_sc5(ZSD_NR_LLSEEK, fd, (long)(uint32_t)(off >> 32), (long)(uint32_t)off,
-                       (long)(uintptr_t)&res, 0);
+    long lrc = cine_sc6(CINE_NR_LLSEEK, fd, (long)(uint32_t)(off >> 32), (long)(uint32_t)off,
+                        (long)(uintptr_t)&res, 0, 0);
     if (lrc < 0) {
         return (int)lrc;
     }
@@ -414,7 +327,7 @@ static int zsd_try_parse_vbr(struct zvc_fs_info *fs, const uint8_t *sec, uint32_
 
 __attribute__((noinline))
 static int zsd_parse_fs(int fd, struct zvc_sd_ctx *ctx) {
-    zsd_zero(&ctx->fs, sizeof(ctx->fs));
+    cine_memset(&ctx->fs, 0, sizeof(ctx->fs));
     int io = zsd_read_sectors(fd, ctx->sec_buf, 0u, 0u, 1u, 0u);
     if (io != 0) {
         ctx->last_io_err = io;
@@ -449,11 +362,11 @@ static int zsd_parse_fs(int fd, struct zvc_sd_ctx *ctx) {
 static void zsd_add_blk_pack(struct zvc_sd_ctx *ctx, const char *name,
                              uint32_t cluster, uint32_t bytes, uint8_t no_fat_chain) {
     if (ctx->pack_count >= ZVC_MAX_PACKS) return;
-    if (name[0] == '.' || !zsd_ends_with_bin(name)) return;
+    if (name[0] == '.' || !zsd_ends_with_ext(name, 'b', 'i', 'n')) return;
     if (bytes < ZVC_BUNDLE_MIN_BYTES || bytes > ZVC_BUNDLE_MAX_BYTES) return;
     struct zvc_pack_entry *pe = &ctx->packs[ctx->pack_count++];
-    zsd_zero(pe, sizeof(*pe));
-    (void)zsd_utf8_copy(pe->name, ZVC_PACK_NAME_CAP, name);
+    cine_memset(pe, 0, sizeof(*pe));
+    (void)cine_utf8_copy(pe->name, 0, ZVC_PACK_NAME_CAP, name, ZVC_PACK_NAME_CAP - 1);
     pe->src_kind = ctx->fs.is_exfat ? ZSD_SRC_BLK_EXFAT : ZSD_SRC_BLK_FAT32;
     pe->dir_idx = (uint8_t)ctx->blk_dev_idx;
     pe->no_fat_chain = no_fat_chain;
@@ -467,7 +380,7 @@ static int zsd_scan_fat32_dir(int fd, struct zvc_sd_ctx *ctx, uint32_t start_clu
     static const uint8_t lfn_off[13] = {1, 3, 5, 7, 9, 14, 16, 18, 20, 22, 24, 28, 30};
     uint16_t lfn16[65];
     char name_utf8[96];
-    zsd_zero(lfn16, sizeof(lfn16));
+    cine_memset(lfn16, 0, sizeof(lfn16));
     uint32_t remaining = 0u, sequence = 0u;
     uint8_t checksum = 0u;
     uint32_t cluster = start_clu;
@@ -492,7 +405,7 @@ static int zsd_scan_fat32_dir(int fd, struct zvc_sd_ctx *ctx, uint32_t start_clu
                     if (e[0] & 0x40u) {
                         sequence = remaining = (order <= 5u) ? order : 0u;
                         checksum = e[13];
-                        zsd_zero(lfn16, sizeof(lfn16));
+                        cine_memset(lfn16, 0, sizeof(lfn16));
                     }
                     if (!order || order != remaining || e[13] != checksum) {
                         sequence = 0u;
@@ -559,7 +472,7 @@ static int zsd_scan_exfat_dir(int fd, struct zvc_sd_ctx *ctx, uint32_t start_clu
     uint64_t valid_len = 0u, data_len = 0u;
     char name_utf8[96];
     int name_pos = 0;
-    zsd_zero(name_utf8, sizeof(name_utf8));
+    cine_memset(name_utf8, 0, sizeof(name_utf8));
 
     while (cluster < ZSD_EXFAT_EOC && secs_seen < 256u) {
         if (!zsd_valid_cluster(&ctx->fs, cluster)) return -1;
@@ -634,14 +547,26 @@ static void zsd_build_fs_path(char *dst, int cap, uint8_t dir_idx, const char *n
     dst[p] = '\0';
 }
 
+/* Check a ZVLOOK01 file header. Returns 0 and the slot count, or ZSD_ERR_MAGIC / ZSD_ERR_COUNT. */
+static int zsd_check_bundle_hdr(const uint8_t *hdr, uint32_t *out_cnt) {
+    if (!zsd_eq_bytes(hdr, "ZVLOOK01", 8u)) return ZSD_ERR_MAGIC;
+    uint32_t cnt = zsd_le32(hdr + 12);
+    *out_cnt = cnt;
+    if (zsd_le32(hdr + 8) != 1u || cnt < 1u || cnt > ZVC_BUNDLE_MAX_SLOTS ||
+        zsd_le32(hdr + 16) != ZVC_BUNDLE_REC_BYTES) {
+        return ZSD_ERR_COUNT;
+    }
+    return 0;
+}
+
 __attribute__((noinline))
 static void zsd_scan_mounted_dir(struct zvc_sd_ctx *ctx, uint8_t dir_idx) {
-    int dfd = (int)zsd_sc3(ZSD_NR_OPEN, (long)(uintptr_t)ZSD_MOUNT_DIRS[dir_idx],
+    int dfd = (int)cine_sc3(CINE_NR_OPEN, (long)(uintptr_t)ZSD_MOUNT_DIRS[dir_idx],
                            ZSD_O_RDONLY | ZSD_O_DIRECTORY | ZSD_O_NONBLOCK, 0);
     if (dfd < 0) return;
 
     for (;;) {
-        long nread = zsd_sc3(ZSD_NR_GETDENTS64, dfd, (long)(uintptr_t)ctx->dent_buf,
+        long nread = cine_sc3(CINE_NR_GETDENTS64, dfd, (long)(uintptr_t)ctx->dent_buf,
                              (long)sizeof(ctx->dent_buf));
         if (nread <= 0) break;
         long pos = 0;
@@ -652,32 +577,27 @@ static void zsd_scan_mounted_dir(struct zvc_sd_ctx *ctx, uint8_t dir_idx) {
             uint8_t dtype = de[18];
             const char *dname = (const char *)(de + 19);
             pos += (long)reclen;
-            if (dtype == 4u || dname[0] == '.' || !zsd_ends_with_bin(dname)) continue;
+            if (dtype == 4u || dname[0] == '.' || !zsd_ends_with_ext(dname, 'b', 'i', 'n')) continue;
 
             char fpath[96];
             zsd_build_fs_path(fpath, (int)sizeof(fpath), dir_idx, dname);
-            int ffd = (int)zsd_sc3(ZSD_NR_OPEN, (long)(uintptr_t)fpath,
+            int ffd = (int)cine_sc3(CINE_NR_OPEN, (long)(uintptr_t)fpath,
                                    ZSD_O_RDONLY | ZSD_O_NONBLOCK | ZSD_O_NOFOLLOW, 0);
             if (ffd < 0) continue;
             uint8_t hdr[ZVC_BUNDLE_HDR_BYTES];
             int hok = (zsd_read_exact(ffd, hdr, ZVC_BUNDLE_HDR_BYTES) == 0);
-            (void)zsd_sc1(ZSD_NR_CLOSE, ffd);
-            if (!hok || !zsd_eq_bytes(hdr, "ZVLOOK01", 8u)) continue;
-            uint32_t ver = zsd_le32(hdr + 8);
-            uint32_t cnt = zsd_le32(hdr + 12);
-            uint32_t rsz = zsd_le32(hdr + 16);
-            if (ver != 1u || cnt < 1u || cnt > ZVC_BUNDLE_MAX_SLOTS || rsz != ZVC_BUNDLE_REC_BYTES) {
-                continue;
-            }
+            (void)cine_sc3(CINE_NR_CLOSE, ffd, 0, 0);
+            uint32_t cnt;
+            if (!hok || zsd_check_bundle_hdr(hdr, &cnt) != 0) continue;
             struct zvc_pack_entry *pe = &ctx->packs[ctx->pack_count++];
-            zsd_zero(pe, sizeof(*pe));
-            (void)zsd_utf8_copy(pe->name, ZVC_PACK_NAME_CAP, dname);
+            cine_memset(pe, 0, sizeof(*pe));
+            (void)cine_utf8_copy(pe->name, 0, ZVC_PACK_NAME_CAP, dname, ZVC_PACK_NAME_CAP - 1);
             pe->src_kind = ZSD_SRC_FS;
             pe->dir_idx = dir_idx;
             pe->bytes = ZVC_BUNDLE_HDR_BYTES + cnt * ZVC_BUNDLE_REC_BYTES + 4u;
         }
     }
-    (void)zsd_sc1(ZSD_NR_CLOSE, dfd);
+    (void)cine_sc3(CINE_NR_CLOSE, dfd, 0, 0);
 }
 
 static void zsd_record_diag(struct zvc_sd_ctx *ctx, uint32_t code) {
@@ -727,14 +647,14 @@ static uint32_t zsd_parse_maps_line(const char *line, const char *suffix) {
 }
 
 static uint32_t zsd_find_lib_base(const char *suffix, uint8_t *page_buf) {
-    int fd = (int)zsd_sc3(ZSD_NR_OPEN, (long)(uintptr_t)"/proc/self/maps",
+    int fd = (int)cine_sc3(CINE_NR_OPEN, (long)(uintptr_t)"/proc/self/maps",
                           ZSD_O_RDONLY | ZSD_O_NOFOLLOW, 0);
     if (fd < 0) return 0u;
     char *line = (char *)(page_buf + 512u);
     int lp = 0;
     uint32_t found = 0u;
     while (!found) {
-        long n = zsd_sc3(ZSD_NR_READ, fd, (long)(uintptr_t)page_buf, 512);
+        long n = cine_sc3(CINE_NR_READ, fd, (long)(uintptr_t)page_buf, 512);
         if (n == -4 || n == -11) continue;
         if (n <= 0) break;
         for (long i = 0; i < n && !found; i++) {
@@ -748,7 +668,7 @@ static uint32_t zsd_find_lib_base(const char *suffix, uint8_t *page_buf) {
             }
         }
     }
-    (void)zsd_sc1(ZSD_NR_CLOSE, fd);
+    (void)cine_sc3(CINE_NR_CLOSE, fd, 0, 0);
     return found;
 }
 
@@ -766,27 +686,27 @@ static int zsd_fsys_resolve(struct zvc_fsys_api *api) {
         api->find_first && api->find_next && api->get_mounts) {
         return 0;
     }
-    zsd_zero(api, sizeof(*api));
+    cine_memset(api, 0, sizeof(*api));
 
     uint8_t *page = (uint8_t *)zsd_mmap_anon(4096u);
     if (!page) return -5;
 
-    int fd = (int)zsd_sc3(ZSD_NR_OPEN, (long)(uintptr_t)ZSD_FSYS_PATH,
+    int fd = (int)cine_sc3(CINE_NR_OPEN, (long)(uintptr_t)ZSD_FSYS_PATH,
                           ZSD_O_RDONLY | ZSD_O_NOFOLLOW, 0);
     if (fd < 0) {
         zsd_munmap_anon(page, 4096u);
         return -1;
     }
     uint64_t fsz = 0u;
-    if (zsd_sc5(ZSD_NR_LLSEEK, fd, 0, 0, (long)(uintptr_t)&fsz, 2 /* SEEK_END */) < 0 ||
+    if (cine_sc6(CINE_NR_LLSEEK, fd, 0, 0, (long)(uintptr_t)&fsz, 2 /* SEEK_END */, 0) < 0 ||
         fsz != (uint64_t)ZSD_FSYS_FILE_LEN ||
-        zsd_sc5(ZSD_NR_LLSEEK, fd, 0, 0, (long)(uintptr_t)&fsz, 0 /* SEEK_SET */) < 0) {
-        (void)zsd_sc1(ZSD_NR_CLOSE, fd);
+        cine_sc6(CINE_NR_LLSEEK, fd, 0, 0, (long)(uintptr_t)&fsz, 0 /* SEEK_SET */, 0) < 0) {
+        (void)cine_sc3(CINE_NR_CLOSE, fd, 0, 0);
         zsd_munmap_anon(page, 4096u);
         return -1;
     }
     int rrc = zsd_read_exact(fd, page, 4096u);
-    (void)zsd_sc1(ZSD_NR_CLOSE, fd);
+    (void)cine_sc3(CINE_NR_CLOSE, fd, 0, 0);
     if (rrc != 0 || zsd_fnv1a_step(2166136261u, page, 4096u) != ZSD_FSYS_FNV4096) {
         zsd_munmap_anon(page, 4096u);
         return -2;
@@ -824,40 +744,39 @@ static int zsd_fsys_resolve(struct zvc_fsys_api *api) {
 
 static void zsd_build_fsys_path(char *dst, int cap, char drv, const char *name) {
     int p = 0;
-    if (p < cap - 7) {
-        dst[p++] = drv;
-        dst[p++] = ':';
-        dst[p++] = '/';
-        dst[p++] = 'Z';
-        dst[p++] = 'V';
-        dst[p++] = 'C';
-        dst[p++] = '/';
-    }
+    dst[p++] = drv;
+    dst[p++] = ':';
+    dst[p++] = '/';
+    dst[p++] = 'Z';
+    dst[p++] = 'V';
+    dst[p++] = 'C';
+    dst[p++] = '/';
     while (*name && p < cap - 1) dst[p++] = *name++;
     dst[p] = '\0';
 }
 
+/* Display name of a find_first/find_next entry; falls back to the 8.3 name */
+static const char *zsd_dta_name(const uint8_t *dta) {
+    uint32_t disp_addr = zsd_le32(dta + 0x00u);
+    const char *s83 = (const char *)(dta + 0x4a2u);
+    uint32_t dta_base = (uint32_t)(uintptr_t)dta;
+    if (disp_addr >= dta_base && disp_addr < dta_base + ZSD_FSYS_DTA_BYTES) {
+        const char *cand = (const char *)(uintptr_t)disp_addr;
+        if (cand[0]) return cand;
+    }
+    return s83;
+}
+
 __attribute__((noinline))
 static int zsd_scan_fsys(struct zvc_sd_ctx *ctx) {
-    int res_rc = zsd_fsys_resolve(&ctx->fsys);
-    if (res_rc != 0) {
-        ctx->diag_code = 0xD0000000u | (uint32_t)(-res_rc);
-        return -1;
-    }
+    if (zsd_fsys_resolve(&ctx->fsys) != 0) return -1;
 
     uint32_t mask = ctx->fsys.get_mounts();
-    if ((mask & 0x03u) == 0u) {
-        ctx->diag_code = 0xE1000000u | (mask & 0xffu);
-        return 0;
-    }
+    if ((mask & 0x03u) == 0u) return 0;
 
     uint8_t *dta = (uint8_t *)zsd_mmap_anon(4096u);
-    if (!dta) {
-        ctx->diag_code = 0xE10000FFu;
-        return 0;
-    }
+    if (!dta) return 0;
 
-    uint32_t last_ff_rc = 0u;
     for (int di = 0; di < 2 && ctx->pack_count == 0; di++) {
         if (!(mask & (1u << di))) continue;
         char drv = (char)('A' + di);
@@ -865,32 +784,24 @@ static int zsd_scan_fsys(struct zvc_sd_ctx *ctx) {
         zsd_build_fsys_path(pat, (int)sizeof(pat), drv, "*");
         int rc = ctx->fsys.find_first(pat, 0x80u, dta);
         if (rc != 0) {
-            last_ff_rc = (uint32_t)rc;
             zsd_build_fsys_path(pat, (int)sizeof(pat), drv, "*.*");
             rc = ctx->fsys.find_first(pat, 0x80u, dta);
-            if (rc != 0) last_ff_rc = (uint32_t)rc;
         }
         int iters = 0;
         while (rc == 0 && ctx->pack_count < ZVC_MAX_PACKS && iters < 256) {
             iters++;
-            uint32_t disp_addr = zsd_le32(dta + 0x00u);
             const char *s83 = (const char *)(dta + 0x4a2u);
-            const char *disp = s83;
-            uint32_t dta_base = (uint32_t)(uintptr_t)dta;
-            if (disp_addr >= dta_base && disp_addr < dta_base + ZSD_FSYS_DTA_BYTES) {
-                const char *cand = (const char *)(uintptr_t)disp_addr;
-                if (cand[0]) disp = cand;
-            }
+            const char *disp = zsd_dta_name(dta);
             uint32_t sz_lo = zsd_le32(dta + 0x08u);
             uint32_t sz_hi = zsd_le32(dta + 0x0cu);
             uint8_t attr = dta[0x26u];
 
             if (!(attr & 0x1Eu) && sz_hi == 0u &&
                 sz_lo >= ZVC_BUNDLE_MIN_BYTES && sz_lo <= ZVC_BUNDLE_MAX_BYTES &&
-                disp[0] && disp[0] != '.' && zsd_ends_with_bin(disp)) {
+                disp[0] && disp[0] != '.' && zsd_ends_with_ext(disp, 'b', 'i', 'n')) {
                 struct zvc_pack_entry *pe = &ctx->packs[ctx->pack_count++];
-                zsd_zero(pe, sizeof(*pe));
-                (void)zsd_utf8_copy(pe->name, ZVC_PACK_NAME_CAP, disp);
+                cine_memset(pe, 0, sizeof(*pe));
+                (void)cine_utf8_copy(pe->name, 0, ZVC_PACK_NAME_CAP, disp, ZVC_PACK_NAME_CAP - 1);
                 if (s83[0]) {
                     int k = 0;
                     while (s83[k] && k < 15) { pe->short_name[k] = s83[k]; k++; }
@@ -905,37 +816,28 @@ static int zsd_scan_fsys(struct zvc_sd_ctx *ctx) {
     }
     zsd_munmap_anon(dta, 4096u);
 
-    if (ctx->pack_count > 0) {
-        ctx->diag_code = 0xE4000000u | ((uint32_t)ctx->pack_count & 0xffffu);
-        return ctx->pack_count;
-    }
-    ctx->diag_code = last_ff_rc ? (0xE2000000u | (last_ff_rc & 0x00ffffffu)) : 0xE3000000u;
-    return 0;
+    return ctx->pack_count;
 }
 
 __attribute__((noinline))
 static int zvc_sd_scan(struct zvc_sd_ctx *ctx) {
-    zsd_zero(ctx, sizeof(*ctx));
+    cine_memset(ctx, 0, sizeof(*ctx));
     ctx->blk_dev_idx = -1;
 
     for (uint8_t d = 0u; d < 4u; d++) {
         zsd_scan_mounted_dir(ctx, d);
-        if (ctx->pack_count > 0) {
-            ctx->diag_code = (0xF0u << 24) | ((uint32_t)d << 16) | (uint32_t)ctx->pack_count;
-            return ctx->pack_count;
-        }
+        if (ctx->pack_count > 0) return ctx->pack_count;
     }
 
     int fsys_rc = zsd_scan_fsys(ctx);
     if (fsys_rc >= 0) {
-        /* libInfraFsys.so resolved & verified (E1/E2/E3/E4): return immediately.
+        /* libInfraFsys.so resolved & verified: return immediately.
          * Never fall through to raw /dev/mmca* opens while im.elf/PrFILE/mmc_drv owns SD. */
         return ctx->pack_count;
     }
-    ctx->diag_code = 0u;
 
     for (int d = 0; d < 4; d++) {
-        int fd = (int)zsd_sc3(ZSD_NR_OPEN, (long)(uintptr_t)ZSD_BLK_DEVS[d],
+        int fd = (int)cine_sc3(CINE_NR_OPEN, (long)(uintptr_t)ZSD_BLK_DEVS[d],
                               ZSD_O_RDONLY | ZSD_O_NOFOLLOW | ZSD_O_LARGEFILE, 0);
         if (fd < 0) {
             zsd_record_diag(ctx, ((uint32_t)d << 24) | 0x010000u | ((uint32_t)(-fd) & 0xffffu));
@@ -946,7 +848,7 @@ static int zvc_sd_scan(struct zvc_sd_ctx *ctx) {
         int prc = zsd_parse_fs(fd, ctx);
         if (prc == 0) {
             struct zvc_pack_entry zvc_dir;
-            zsd_zero(&zvc_dir, sizeof(zvc_dir));
+            cine_memset(&zvc_dir, 0, sizeof(zvc_dir));
             int found = ctx->fs.is_exfat
                             ? zsd_scan_exfat_dir(fd, ctx, ctx->fs.root_cluster, 0u, "ZVC", &zvc_dir)
                             : zsd_scan_fat32_dir(fd, ctx, ctx->fs.root_cluster, "ZVC", &zvc_dir);
@@ -957,7 +859,7 @@ static int zvc_sd_scan(struct zvc_sd_ctx *ctx) {
                     (void)zsd_scan_fat32_dir(fd, ctx, zvc_dir.cluster, 0, 0);
                 }
                 ctx->diag_code = ((uint32_t)d << 24) | 0x040000u | ((uint32_t)ctx->pack_count & 0xffffu);
-                (void)zsd_sc1(ZSD_NR_CLOSE, fd);
+                (void)cine_sc3(CINE_NR_CLOSE, fd, 0, 0);
                 return ctx->pack_count;
             }
             uint32_t sub = (found < 0 ? 0x8000u : 0u) | ((uint32_t)(-ctx->last_io_err) & 0x0fffu);
@@ -966,7 +868,7 @@ static int zvc_sd_scan(struct zvc_sd_ctx *ctx) {
             uint32_t sub = (uint32_t)(-prc) & 0xffffu;
             zsd_record_diag(ctx, ((uint32_t)d << 24) | 0x020000u | sub);
         }
-        (void)zsd_sc1(ZSD_NR_CLOSE, fd);
+        (void)cine_sc3(CINE_NR_CLOSE, fd, 0, 0);
     }
     return ctx->pack_count;
 }
@@ -983,11 +885,11 @@ static int zvc_sd_read_pack(struct zvc_sd_ctx *ctx, int idx,
     if (pe->src_kind == ZSD_SRC_FS) {
         char fpath[96];
         zsd_build_fs_path(fpath, (int)sizeof(fpath), pe->dir_idx, pe->name);
-        int fd = (int)zsd_sc3(ZSD_NR_OPEN, (long)(uintptr_t)fpath,
+        int fd = (int)cine_sc3(CINE_NR_OPEN, (long)(uintptr_t)fpath,
                               ZSD_O_RDONLY | ZSD_O_NONBLOCK | ZSD_O_NOFOLLOW, 0);
         if (fd < 0) return ZSD_ERR_IO;
         int rc = zsd_read_exact(fd, out_buf, pe->bytes);
-        (void)zsd_sc1(ZSD_NR_CLOSE, fd);
+        (void)cine_sc3(CINE_NR_CLOSE, fd, 0, 0);
         if (rc != 0) return ZSD_ERR_IO;
         *out_len = pe->bytes;
         return 0;
@@ -1023,7 +925,7 @@ static int zvc_sd_read_pack(struct zvc_sd_ctx *ctx, int idx,
     if (pe->src_kind != ZSD_SRC_BLK_FAT32 && pe->src_kind != ZSD_SRC_BLK_EXFAT) {
         return ZSD_ERR_IO;
     }
-    int fd = (int)zsd_sc3(ZSD_NR_OPEN, (long)(uintptr_t)ZSD_BLK_DEVS[pe->dir_idx & 3u],
+    int fd = (int)cine_sc3(CINE_NR_OPEN, (long)(uintptr_t)ZSD_BLK_DEVS[pe->dir_idx & 3u],
                           ZSD_O_RDONLY | ZSD_O_NOFOLLOW | ZSD_O_LARGEFILE, 0);
     if (fd < 0) return ZSD_ERR_IO;
 
@@ -1060,7 +962,7 @@ static int zvc_sd_read_pack(struct zvc_sd_ctx *ctx, int idx,
                     break;
                 }
                 uint32_t take = (rem < ZSD_SECTOR) ? rem : ZSD_SECTOR;
-                zsd_copy(out_buf + pos, ctx->sec_buf, take);
+                cine_memcpy(out_buf + pos, ctx->sec_buf, take);
                 pos += take;
                 rem -= take;
                 cur_lba += 1u;
@@ -1074,23 +976,18 @@ static int zvc_sd_read_pack(struct zvc_sd_ctx *ctx, int idx,
             break;
         }
     }
-    (void)zsd_sc1(ZSD_NR_CLOSE, fd);
+    (void)cine_sc3(CINE_NR_CLOSE, fd, 0, 0);
     if (err != 0) return err;
     *out_len = pe->bytes;
     return 0;
 }
 
 __attribute__((noinline))
-static int zvc_bundle_validate(const uint8_t *buf, uint32_t len,
-                               uint32_t *out_count, uint32_t *out_crc) {
+static int zvc_bundle_validate(const uint8_t *buf, uint32_t len, uint32_t *out_count) {
     if (!buf || len < ZVC_BUNDLE_MIN_BYTES || len > ZVC_BUNDLE_MAX_BYTES) return ZSD_ERR_SIZE;
-    if (!zsd_eq_bytes(buf, "ZVLOOK01", 8u)) return ZSD_ERR_MAGIC;
-    uint32_t ver = zsd_le32(buf + 8);
-    uint32_t cnt = zsd_le32(buf + 12);
-    uint32_t rsz = zsd_le32(buf + 16);
-    if (ver != 1u || cnt < 1u || cnt > ZVC_BUNDLE_MAX_SLOTS || rsz != ZVC_BUNDLE_REC_BYTES) {
-        return ZSD_ERR_COUNT;
-    }
+    uint32_t cnt;
+    int hrc = zsd_check_bundle_hdr(buf, &cnt);
+    if (hrc != 0) return hrc;
     uint32_t body_len = ZVC_BUNDLE_HDR_BYTES + cnt * ZVC_BUNDLE_REC_BYTES;
     if (len != body_len + 4u) return ZSD_ERR_SIZE;
 
@@ -1133,7 +1030,6 @@ static int zvc_bundle_validate(const uint8_t *buf, uint32_t len,
     }
 
     *out_count = cnt;
-    *out_crc = stored_fcrc;
     return 0;
 }
 
@@ -1145,12 +1041,12 @@ static void zvc_bundle_build_pkt(const uint8_t *rec, uint32_t slot_idx, uint8_t 
     pkt2048[1] = (uint8_t)((slot_idx >> 8) & 0xffu);
     pkt2048[2] = (uint8_t)((slot_idx >> 16) & 0xffu);
     pkt2048[3] = (uint8_t)((slot_idx >> 24) & 0xffu);
-    zsd_copy(pkt2048 + 4u, rec + 100u, 4u);
-    zsd_copy(pkt2048 + 8u, rec + 112u, 18u);
-    zsd_copy(pkt2048 + 26u, rec + 132u, 16u);
+    cine_memcpy(pkt2048 + 4u, rec + 100u, 4u);
+    cine_memcpy(pkt2048 + 8u, rec + 112u, 18u);
+    cine_memcpy(pkt2048 + 26u, rec + 132u, 16u);
     pkt2048[42] = 0u;
     pkt2048[43] = 0u;
-    zsd_copy(pkt2048 + 44u, rec + 148u, 2004u);
+    cine_memcpy(pkt2048 + 44u, rec + 148u, 2004u);
 }
 
 #endif /* ZVC_SD_H */
